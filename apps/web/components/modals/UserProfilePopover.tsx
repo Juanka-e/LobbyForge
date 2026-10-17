@@ -247,7 +247,7 @@ export function UserProfilePopover({
         </ProfileBanner>
 
         <div className="relative px-4 pb-4">
-          <div className="-mt-[46px] flex items-start gap-3">
+          <div className="relative -mt-[46px] flex items-start gap-3">
             <ProfileAvatar
               name={view.displayName}
               avatarUrl={view.avatarUrl}

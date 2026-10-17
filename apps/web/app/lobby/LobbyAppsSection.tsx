@@ -44,8 +44,8 @@ export function LobbyAppsSection({
 
   return (
     <div>
-      <div className="flex items-center justify-between px-2 mb-2">
-        <h3 className="font-label-xs uppercase tracking-wider text-text-muted font-bold">
+      <div className="flex items-center justify-between px-2 mb-1.5">
+        <h3 className="text-[12px] font-semibold uppercase leading-4 tracking-[0.04em] text-text-secondary">
           {t('lobby.apps.title')}
         </h3>
         {appSettingsHref ? (
@@ -83,11 +83,11 @@ export function LobbyAppsSection({
         >
           stadia_controller
         </span>
-        <span className="font-label-sm truncate">
+        <span className="truncate text-[15px] font-medium">
           {apps.length > 0 ? t('lobby.apps.playTogether') : t('lobby.apps.title')}
         </span>
         {apps.length > 0 ? (
-          <span className="ml-auto rounded-full bg-surface-container-high px-1.5 py-0.5 font-label-xs text-[10px] text-text-muted">
+          <span className="ml-auto rounded-full bg-surface-container-high px-1.5 py-0.5 font-label-xs text-[10px] text-text-muted" data-testid="lobby-apps-count">
             {apps.length}
           </span>
         ) : null}

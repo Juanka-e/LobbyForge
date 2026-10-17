@@ -39,6 +39,7 @@ import { CorePermission, hasPermission } from '@lobbyforge/core';
 import { listPluginSummariesServer } from '@/lib/plugin-server-registry';
 import { listPluginSummaries } from '@/lib/plugin-registry';
 import { getUserPresenceInChannel, getUserPresenceInServer, setUserPresence } from '@/lib/redis';
+import { readLobbyVersion } from '@/lib/member-bus';
 import { LobbyVoiceProvider } from './LobbyVoiceProvider';
 import { LobbyVoiceChannels } from './LobbyVoiceChannels';
 import { VoiceStatusIcon } from './VoiceStatusIcon';
@@ -47,6 +48,7 @@ import { VoiceResumeStrip } from './VoiceResumeStrip';
 import { LobbyTextChannels } from './LobbyTextChannels';
 import { LobbyMainArea } from './LobbyMainArea';
 import { LobbyMembersClient } from './LobbyMembersClient';
+import { LobbyStructureSync } from './LobbyStructureSync';
 import { LobbyServerMenu } from './LobbyServerMenu';
 import { LobbyAppsSection } from './LobbyAppsSection';
 import { LobbyJoinRequestActions } from './LobbyJoinRequestActions';
@@ -187,6 +189,11 @@ interface LobbyData {
   installedApps: InstalledApp[];
   /** The server's enabled bots — listed in the members panel with the BOT badge. */
   bots: LobbyBot[];
+  /**
+   * The lobby-structure counter read BEFORE the channels and apps
+   * (docs/REALTIME.md "Lobby structure"); null when Redis could not say.
+   */
+  structureVersion?: number | null;
 }
 
 export interface InstalledApp {
@@ -452,6 +459,9 @@ async function loadLiveData(
   // beta-review (S3): everything below is serialized into the page, so
   // it must be authorized for THIS viewer — no viewer, no data.
   if (!currentUserId) return null;
+  // First, so a change made while this render reads the channels and apps
+  // shows up as a newer number (one extra render), never as a missed one.
+  const structureVersion = await readLobbyVersion(serverId);
   const channels: ChannelRow[] = await listChannelsForServer(db, serverId);
   // Don't bail on empty channels — a freshly set-up server may have no
   // channels yet. Return an empty LobbyData so the UI shows empty states
@@ -689,6 +699,7 @@ async function loadLiveData(
     canCreatePolls,
     installedApps,
     bots: botRows.filter((bot) => bot.enabled).map((bot) => toLobbyBot(bot, t)),
+    structureVersion,
   };
 }
 
@@ -1060,14 +1071,18 @@ function LobbyShell({
         </div>
       </div>
       {data.isLive && data.serverId ? (
-        <LobbyMembersClient
-          serverId={data.serverId}
-          initialMembers={data.members}
-          voiceChannelIds={data.voiceChannels.map((c) => c.id)}
-          currentUserId={data.currentUserId}
-          bots={data.bots}
-          botSettingsHref={data.adminLinks.botSettings}
-        />
+        <>
+          {/* New channels and apps reach this lobby without a reload (docs/REALTIME.md). */}
+          <LobbyStructureSync serverId={data.serverId} currentUserId={data.currentUserId} version={data.structureVersion ?? null} />
+          <LobbyMembersClient
+            serverId={data.serverId}
+            initialMembers={data.members}
+            voiceChannelIds={data.voiceChannels.map((c) => c.id)}
+            currentUserId={data.currentUserId}
+            bots={data.bots}
+            botSettingsHref={data.adminLinks.botSettings}
+          />
+        </>
       ) : (
         <MembersPanel data={data} />
       )}
@@ -1442,7 +1457,7 @@ async function ChannelGroup({
   return (
     <div>
       <div className="flex items-center justify-between mb-2 group cursor-pointer">
-        <h3 className="font-label-xs uppercase tracking-wider group-hover:text-text-secondary transition-colors text-text-secondary">
+        <h3 className="text-[12px] font-semibold uppercase leading-4 tracking-[0.04em] group-hover:text-text-primary transition-colors text-text-secondary">
           {title}
         </h3>
         <span className="material-symbols-outlined text-[16px] opacity-0 group-hover:opacity-100 transition-opacity text-text-secondary">
@@ -1597,13 +1612,15 @@ async function MembersPanel({ data }: { data: LobbyData }) {
 
   return (
     <aside
-      className="w-[200px] lg:w-[230px] flex-shrink-0 bg-surface-dim border-l border-border-subtle hidden lg:flex flex-col h-full z-20 overflow-y-auto p-4 animate-fade-in-left"
+      className="w-[200px] lg:w-[240px] flex-shrink-0 bg-surface-dim border-l border-border-subtle hidden lg:flex flex-col h-full z-20 overflow-y-auto px-2 py-4 animate-fade-in-left"
     >
       {data.members.length === 0 ? (
-        <p className="font-label-xs text-text-muted italic">{t('lobby.roster.empty')}</p>
+        <p className="px-2 text-[12px] text-text-secondary italic">{t('lobby.roster.empty')}</p>
       ) : null}
+      <div className="space-y-5">
         <MemberSection label={t('lobby.roster.onlineGroup', { count: online.length })} members={online} locale={t.locale} />
         <MemberSection label={t('lobby.roster.offlineGroup', { count: offline.length })} members={offline} locale={t.locale} dimmed />
+      </div>
     </aside>
   );
 }
@@ -1624,15 +1641,12 @@ function MemberSection({
   // Same rule as LobbyMembersClient: offline rows fade the avatar and dot
   // only, so the name keeps text-secondary's 4.5:1+ in every theme.
   return (
-    <div className="mb-6">
-      <h3 className="font-label-xs uppercase tracking-wider mb-2 flex items-center gap-2 text-text-secondary">
-        <span>{label}</span>
-        <div className="h-[1px] flex-1 bg-border-subtle" />
-      </h3>
-      <ul className="space-y-1">
+    <section>
+      <h3 className="mb-1 truncate px-2 text-[12px] font-semibold uppercase leading-4 tracking-[0.04em] text-text-secondary">{label}</h3>
+      <ul className="space-y-px">
         {members.map((m) => (
           <li key={m.id}>
-            <div className="flex items-center gap-3 px-2 py-1.5 rounded-md hover:bg-surface-container/50 cursor-pointer group">
+            <div className="flex items-center gap-2.5 px-2 py-[5px] rounded-md hover:bg-surface-container/60 cursor-pointer group">
               <div
                 className={
                   dimmed
@@ -1640,7 +1654,7 @@ function MemberSection({
                     : 'w-8 h-8 rounded-full bg-secondary-container relative flex-shrink-0 overflow-hidden'
                 }
               >
-                <span className="absolute inset-0 flex items-center justify-center text-label-sm font-bold text-text-primary">
+                <span className="absolute inset-0 flex items-center justify-center text-[13px] font-semibold text-text-primary">
                   {initialOf(m.name, { locale })}
                 </span>
                 {m.status !== 'offline' ? (
@@ -1651,12 +1665,12 @@ function MemberSection({
                   </div>
                 )}
               </div>
-              <span className="font-label-sm text-text-secondary truncate flex-1">{m.name}</span>
+              <span className="text-[14px] font-medium leading-5 text-text-secondary truncate flex-1">{m.name}</span>
             </div>
           </li>
         ))}
       </ul>
-    </div>
+    </section>
   );
 }
 

@@ -11,7 +11,8 @@
  *   activity-state:{serverId}:{sessionId}
  *   chat:{serverId}:{channelId}
  *   presence:{serverId}
- *   members:{serverId}   (member/role changes — a "re-fetch these" signal)
+ *   members:{serverId}   (member/role changes — a "re-fetch these" signal;
+ *                        also the lobby's bare channels-/apps-changed)
  *   dm:{channelId}
  *   user:{userId}        (Bot API v2 §4.3 — only that user's own session)
  *

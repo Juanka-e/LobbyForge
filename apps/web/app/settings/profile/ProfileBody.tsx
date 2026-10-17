@@ -319,18 +319,30 @@ export default function ProfileBody({
               )}
             </div>
           </div>
-          <div className="px-6 pb-6 -mt-12 flex items-end justify-between gap-4">
+          {/* `relative`: the band above is positioned, so without it the band
+              (and its shade) painted over the avatar's top half. */}
+          <div className="relative px-6 pb-6 -mt-12 flex items-end justify-between gap-4" data-preview-identity>
             <div className="flex min-w-0 items-end gap-4">
-              <div
-                className="size-24 flex-none rounded-full border-4 border-surface bg-surface-variant overflow-hidden flex items-center justify-center text-text-secondary text-2xl font-medium"
-                style={accentColor ? { boxShadow: `0 0 0 2px ${accentColor}` } : undefined}
-              >
-                {avatarUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element -- User avatars may be validated data URLs.
-                  <img src={avatarUrl} alt={displayName} className="w-full h-full object-cover" />
-                ) : (
-                  <span aria-hidden>{initial}</span>
-                )}
+              {/* Drawn like the profile card's avatar: a cut-out in the page
+                  colour, and the profile colour as a thin ring inside it —
+                  never outside, where it ran into the band. */}
+              <div className="relative size-24 flex-none" data-preview-avatar>
+                <div className="size-full rounded-full border-[6px] border-surface bg-surface-variant overflow-hidden flex items-center justify-center text-text-secondary text-2xl font-medium">
+                  {avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- User avatars may be validated data URLs.
+                    <img src={avatarUrl} alt={displayName} className="w-full h-full object-cover" />
+                  ) : (
+                    <span aria-hidden>{initial}</span>
+                  )}
+                </div>
+                {accentColor ? (
+                  <span
+                    aria-hidden
+                    data-preview-accent-ring
+                    className="pointer-events-none absolute inset-[5px] rounded-full"
+                    style={{ boxShadow: `0 0 0 2px ${accentColor}` }}
+                  />
+                ) : null}
               </div>
               <div className="min-w-0 pb-1">
                 <p className="truncate text-lg font-bold text-text-primary">{displayName}</p>

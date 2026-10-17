@@ -1,6 +1,7 @@
 /**
  * Member bus — "these members changed, re-read them" signals for the lobby
- * (docs/PROFILES.md "Live updates").
+ * (docs/PROFILES.md "Live updates"), and "the lobby itself changed" ones
+ * (docs/REALTIME.md "Lobby structure").
  *
  * Topic shape: `lf:{env}:members:{serverId}`; the WS gateway forwards it to
  * `members:{serverId}` subscribers (any member of the server).
@@ -9,15 +10,26 @@
  * profile is projected per viewer (profile visibility, blocks), so the
  * lobby re-reads the named members from
  * `GET /api/servers/{id}/lobby-members?ids=…` instead of trusting a
- * broadcast. The gateway drops anything but the three shapes below.
+ * broadcast. The gateway drops anything but the shapes below.
  *
- *   members-changed  joined, or profile / nickname / roles / timeout changed
- *   members-removed  left, kicked or banned
- *   roles-changed    a role itself changed (name, colour, icon, grouping,
- *                    order) or was deleted — re-read the whole list
+ *   members-changed   joined, or profile / nickname / roles / timeout changed
+ *   members-removed   left, kicked or banned
+ *   roles-changed     a role itself changed (name, colour, icon, grouping,
+ *                     order) or was deleted — re-read the whole list
+ *   channels-changed  a channel was made, renamed, moved, restricted or
+ *                     deleted — the lobby renders itself again
+ *   apps-changed      an app was enabled, disabled or removed — likewise
  *
  * Fire-and-forget: a Redis blip never fails the request that changed
  * something; the lobby also re-reads everything after a reconnect.
+ *
+ * The three lobby-structure signals (roles, channels, apps) first bump a
+ * per-server counter, `lf:{env}:lobby-version:{serverId}`. The gateway
+ * replays nothing, so a lobby that went live after the signal never hears
+ * it; it compares the counter its page render read with
+ * `GET /api/servers/{id}/lobby-version` instead (docs/REALTIME.md "Lobby
+ * structure"). Bumped BEFORE the publish: a lobby that went live in between
+ * sees the new number, one that was live earlier hears the event.
  */
 import { listServerIdsForUser } from '@lobbyforge/db';
 import { getDb } from './db';
@@ -28,7 +40,7 @@ export const MEMBER_EVENT_MAX_IDS = 100;
 
 export type MemberBusEvent =
   | { type: 'members-changed' | 'members-removed'; userIds: string[] }
-  | { type: 'roles-changed' };
+  | { type: 'roles-changed' | 'channels-changed' | 'apps-changed' };
 
 function envPrefix(): string {
   return process.env.NODE_ENV || 'dev';
@@ -45,6 +57,38 @@ function publish(serverId: string, event: MemberBusEvent): void {
     });
   } catch (err) {
     console.warn(`[member-bus] publish failed for ${serverId}: ${(err as Error).message}`);
+  }
+}
+
+export function lobbyVersionKey(serverId: string): string {
+  return `lf:${envPrefix()}:lobby-version:${serverId}`;
+}
+
+/** Bump the lobby's structure counter, then publish (even when the bump failed). */
+function publishStructure(serverId: string, event: MemberBusEvent): void {
+  let bump: Promise<unknown>;
+  try {
+    bump = sharedRedis.incr(lobbyVersionKey(serverId));
+  } catch (err) {
+    bump = Promise.reject(err);
+  }
+  bump
+    .catch((err: Error) => console.warn(`[member-bus] lobby version not bumped for ${serverId}: ${err.message}`))
+    .finally(() => publish(serverId, event));
+}
+
+/**
+ * How many times the server's lobby structure changed; 0 before the first
+ * change, null when Redis cannot say (the lobby then skips the comparison).
+ */
+export async function readLobbyVersion(serverId: string): Promise<number | null> {
+  try {
+    const value = await sharedRedis.get(lobbyVersionKey(serverId));
+    if (value === null) return 0;
+    const version = Number(value);
+    return Number.isSafeInteger(version) && version >= 0 ? version : null;
+  } catch {
+    return null;
   }
 }
 
@@ -67,7 +111,21 @@ export function publishMembersRemoved(serverId: string, userIds: readonly string
 
 /** A role changed or went away: every member list of the server re-reads. */
 export function publishRolesChanged(serverId: string): void {
-  publish(serverId, { type: 'roles-changed' });
+  publishStructure(serverId, { type: 'roles-changed' });
+}
+
+/**
+ * A channel was made, renamed, moved, restricted or deleted: every open
+ * lobby of the server renders again (each with its own visibility rules),
+ * so the sidebar shows it without a reload.
+ */
+export function publishChannelsChanged(serverId: string): void {
+  publishStructure(serverId, { type: 'channels-changed' });
+}
+
+/** An app was enabled, disabled or removed: the lobbies' Activities lists follow. */
+export function publishAppsChanged(serverId: string): void {
+  publishStructure(serverId, { type: 'apps-changed' });
 }
 
 /**

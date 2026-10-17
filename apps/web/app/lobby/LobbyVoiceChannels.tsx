@@ -278,8 +278,8 @@ export function LobbyVoiceChannels({
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-2 group cursor-pointer">
-        <h3 className="font-label-xs uppercase tracking-wider group-hover:text-text-secondary transition-colors text-text-secondary">
+      <div className="flex items-center justify-between px-2 mb-1.5 group cursor-pointer">
+        <h3 className="text-[12px] font-semibold uppercase leading-4 tracking-[0.04em] text-text-secondary group-hover:text-text-primary transition-colors">
           {t('lobbyMain.voice.heading')}
         </h3>
         {/* A hint that channels can be added — only for those who can. */}
@@ -363,7 +363,7 @@ export function LobbyVoiceChannels({
                   >
                     volume_up
                   </span>
-                  <span className="font-label-sm font-medium truncate">{c.name}</span>
+                  <span className="text-[15px] font-medium truncate">{c.name}</span>
                   {isConnecting ? (
                     <span className="text-[10px] uppercase tracking-wider text-text-muted ml-1">
                       {t('lobbyMain.voice.connecting')}
@@ -445,8 +445,8 @@ export function LobbyVoiceChannels({
                         <span
                           className={
                             u.isSpeaking
-                              ? 'font-label-sm text-text-primary flex-1 truncate'
-                              : 'font-label-sm text-text-secondary flex-1 truncate'
+                              ? 'text-[14px] text-text-primary flex-1 truncate'
+                              : 'text-[14px] text-text-secondary flex-1 truncate'
                           }
                         >
                           {u.name}

@@ -54,7 +54,7 @@ socket cannot connect polls the session GET every 5 s instead.
 | `activity-state:{serverId}:{sessionId}` | `lf:{env}:activity-state:{serverId}:{sessionId}` | activity `actions` + `end` routes (and the GET when it fires timers) | ws-gateway |
 | `chat:{serverId}:{channelId}` | `lf:{env}:chat:{serverId}:{channelId}` | messages `POST` route | ws-gateway (chat UI is M20+) |
 | `presence:{serverId}` | `lf:{env}:presence:{serverId}` | presence `POST` route | ws-gateway — a content-free "re-fetch" signal |
-| `members:{serverId}` | `lf:{env}:members:{serverId}` | `lib/member-bus.ts` (joins, kick/leave, ban, timeout, roles, role edits, nicknames, profiles) | ws-gateway — `members-changed` / `members-removed { userIds }`, `roles-changed`; nothing else passes ([PROFILES.md](./PROFILES.md#live-updates)) |
+| `members:{serverId}` | `lf:{env}:members:{serverId}` | `lib/member-bus.ts` (joins, kick/leave, ban, timeout, roles, role edits, nicknames, profiles; channel and app changes) | ws-gateway — `members-changed` / `members-removed { userIds }`, `roles-changed`, `channels-changed`, `apps-changed`; nothing else passes ([PROFILES.md](./PROFILES.md#live-updates), [Lobby structure](#lobby-structure)) |
 | `dm:{channelId}` | `lf:{env}:dm:{channelId}` | DM messages `POST` route | ws-gateway — participants with DM access |
 | `user:{userId}` | `lf:{env}:user-events:{userId}` | Bot API v2 (ephemeral interaction answers); `dm_activity` (DM list); `mention` (channel badges) | ws-gateway — only the session whose uid matches |
 
@@ -79,6 +79,50 @@ waits for the previous one), and each frame carries the `status` and
 triggered the read. `useActivitySession` ignores a frame whose `revision`
 is lower than the one it already shows (a frame without `revision` is
 applied as before).
+
+## Lobby structure
+
+The lobby's channel list and its Activities section are live, like its
+member rows. The channel routes (`POST /api/servers/{id}/channels`, `PATCH`
+and `DELETE …/channels/{channelId}`) publish `channels-changed` after a
+channel is made, renamed, moved, restricted or deleted; the apps route
+(`POST` / `DELETE /api/servers/{id}/apps`) publishes `apps-changed` after an
+app is enabled, disabled or removed. Both go out on `members:{serverId}`
+with no content at all — not the channel, not its name, not the app — and
+the gateway drops any field a publisher adds.
+
+`app/lobby/LobbyStructureSync.tsx` listens and renders the lobby again with
+`router.refresh()`: the server works out each viewer's channels exactly as
+on the first render (role-restricted channels stay hidden from those who
+may not see them), and client state — the open channel, a draft, the voice
+call, an open settings window — stays as it is. A burst settles into one
+render (250 ms, plus up to 750 ms at random so a big community does not
+render in the same instant). The same happens on `roles-changed` and on a
+`members-changed` that names the viewer (either can show or hide a
+restricted channel).
+
+The gateway replays nothing, so a change made between the page render and
+the subscription — or while the socket was down — would be lost. The three
+structure signals therefore first bump a per-server counter in Redis
+(`lf:{env}:lobby-version:{serverId}`, then the publish). The page render
+reads the counter before it reads the channels and apps, and each time the
+topic goes live the lobby compares that number with
+`GET /api/servers/{id}/lobby-version` (owner or member only; a count and
+nothing else; 503 without Redis). A different number renders again; the
+same number renders nothing, so a reconnect costs one small request rather
+than a whole render. Without a number (Redis was down for the render, or
+the check fails) a reconnect renders again to be safe. Not covered: a role
+handed to the viewer while their socket was down (that is a member signal,
+not a structure one) shows its channels at the next render.
+
+A refresh re-renders the root layout too, which sends the same language
+catalogue as a new object. `I18nProvider` keeps the previous object when
+the words are the same, so `t` keeps its identity and the effects that list
+it (chat subscriptions, history reads) do not run again.
+
+When the open text channel is renamed, the chat header follows; when it is
+deleted or hidden from the viewer, the chat moves to the first channel left
+(`LobbyTextChannels`). A DM or a voice room on screen stays where it is.
 
 ## Wire protocol (WebSocket)
 
@@ -222,8 +266,9 @@ next `open` and again on `hello`. The backoff starts over only on
   reconnect or restored `access_revoked`), and on the next microtask for a
   subscriber that joins a topic already live. Anything that shows state
   re-reads it there; the lobby's member rows, DM list, open channel and DM,
-  and the activity panel all do. `onReconnect` remains for listeners that
-  are not tied to one topic.
+  and the activity panel all do, and the lobby's channels and apps render
+  again after a reconnect ([Lobby structure](#lobby-structure)).
+  `onReconnect` remains for listeners that are not tied to one topic.
 
 The default URL is `ws://{window.location.hostname}:19521` (HTTPS pages use the same-origin `/ws` proxy instead). Override
 via `NEXT_PUBLIC_WS_URL` (the env var the build reads).

@@ -2,6 +2,13 @@
 
 All notable changes to the LobbyForge monorepo skeleton.
 
+## [Unreleased] - Lobby polish - 2026-10-17
+
+- **The members panel reads better.** Names were 16px and the group headings 16px capitals: the `font-label-*` classes name a font, not a size. Names are now 14px and headings 12px; a custom status shows under the name, a guest says so on the same line, someone in voice gets a speaker glyph, and the separator lines and the role-coloured ring around each avatar are gone (the name keeps the role colour). The sidebar's group headings follow the same scale (docs/PROFILES.md "The members panel").
+- **The profile preview no longer covers its own avatar.** In Settings → Profile the band is positioned, so it painted over the avatar's top half; with an opaque profile colour that looked like the colour spilling over the photo. The avatar row now stacks above it, and the colour ring sits inside the avatar's cut-out as on the card instead of outside, where it ran into the band.
+- **New channels and apps show up without a reload** (docs/REALTIME.md "Lobby structure"). Making, renaming, moving, restricting or deleting a channel, and enabling, disabling or removing an app, now publish a bare `channels-changed` / `apps-changed` on `members:{serverId}`; every open lobby renders again with its own channel visibility. That covers the owner's own lobby behind the settings window too. A renamed open channel shows its new name; a deleted one moves the chat to the first channel left. A change made just after a lobby opened, or while its connection was down, is caught up through a per-community counter (`GET /api/servers/{id}/lobby-version`); a reconnect with nothing new costs one small request, not a render. The language catalogue keeps its identity across such a render, so open chats are not resubscribed.
+- New `e2e/lobby-polish.spec.ts` covers all three against a compose stack.
+
 ## [0.2.0-rc.12] - 2026-10-16
 
 rc.11 plus the two entries below: "Handles, pronouns, profile colours, mentions and live members" and "Fixes from the profile-fields e2e run". Update with `lfctl update apply`. Migration 0050 is expand-only, and the ws-gateway must restart with the web image (see the upgrade notes below).

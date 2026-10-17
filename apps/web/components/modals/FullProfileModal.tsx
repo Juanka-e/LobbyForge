@@ -167,7 +167,7 @@ export function FullProfileModal({
             </ProfileBanner>
 
             <div className="px-5 pb-5 sm:px-6">
-              <div className="-mt-[60px] flex flex-wrap items-end justify-between gap-3">
+              <div className="relative -mt-[60px] flex flex-wrap items-end justify-between gap-3">
                 <ProfileAvatar
                   name={view.displayName}
                   avatarUrl={view.avatarUrl}

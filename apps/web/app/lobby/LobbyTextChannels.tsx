@@ -90,6 +90,22 @@ export function LobbyTextChannels({ channels, channelSettingsHref = null }: Lobb
     };
   }, []);
 
+  // The list follows the community live (LobbyStructureSync): the open
+  // channel renamed shows its new name; deleted, or no longer visible to
+  // this viewer, the chat moves to the first channel left. Only while the
+  // chat is what the centre shows — a DM or a voice room stays put.
+  const { mainViewMode, activeTextChannelName, setActiveTextChannel } = voice;
+  useEffect(() => {
+    if (mainViewMode !== 'chat' || !activeId) return;
+    const open = channels.find((c) => c.id === activeId);
+    if (open) {
+      if (open.name !== activeTextChannelName) setActiveTextChannel(open.id, open.name);
+      return;
+    }
+    const first = channels[0];
+    if (first) setActiveTextChannel(first.id, first.name);
+  }, [channels, activeId, mainViewMode, activeTextChannelName, setActiveTextChannel]);
+
   // Opening a channel reads its mentions.
   useEffect(() => {
     if (!activeId) return;
@@ -132,8 +148,8 @@ export function LobbyTextChannels({ channels, channelSettingsHref = null }: Lobb
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-2 group cursor-pointer">
-        <h3 className="font-label-xs uppercase tracking-wider group-hover:text-text-secondary transition-colors text-text-secondary">
+      <div className="flex items-center justify-between px-2 mb-1.5 group cursor-pointer">
+        <h3 className="text-[12px] font-semibold uppercase leading-4 tracking-[0.04em] text-text-secondary group-hover:text-text-primary transition-colors">
           {t('lobbyMain.text.heading')}
         </h3>
         {/* Hints that channels can be added or configured — only for those who can. */}
@@ -180,7 +196,7 @@ export function LobbyTextChannels({ channels, channelSettingsHref = null }: Lobb
                   >
                     tag
                   </span>
-                  <span className={`font-label-sm truncate ${mentionCount ? 'font-semibold' : 'font-medium'}`}>
+                  <span className={`truncate text-[15px] ${mentionCount ? 'font-semibold' : 'font-medium'}`}>
                     {c.name}
                   </span>
                 </div>

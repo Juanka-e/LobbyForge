@@ -18,6 +18,7 @@ import { withApiSecurity } from '@/lib/security-headers';
 import { CorePermission, authorizeServerPermission, hasPermission } from '@/lib/permissions';
 import { requireVerifiedEmail } from '@/lib/mail/verification';
 import { refuseTimedOutActor } from '@/lib/actor-timeout';
+import { publishChannelsChanged } from '@/lib/member-bus';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -181,6 +182,8 @@ async function handlePost(req: Request, ctx: { params: Promise<{ id: string }> }
       targetId: created.id,
       metadata: { name: body.name, type: body.type },
     }).catch((err) => console.error('[audit] channel.create failed:', (err as Error).message));
+    // Every open lobby of the server shows it without a reload (docs/REALTIME.md).
+    publishChannelsChanged(serverId);
 
     return NextResponse.json(
       { channel: toJson(created) },

@@ -108,3 +108,32 @@ describe('ProfileBody — refused uploads are explained in the viewer\'s languag
     );
   });
 });
+
+// The preview's band is positioned (its shade sits over it), so the avatar
+// row must be too, or the band paints over the avatar's top half. The
+// profile colour is a ring inside the avatar's cut-out, as on the card.
+describe('ProfileBody — preview avatar over the band', () => {
+  it('stacks the avatar row above the band and keeps the colour ring inside the cut-out', () => {
+    bannerResponds(200, {});
+    renderBody(makeUser({ accentColor: '#f43f5e' }));
+
+    const preview = screen.getByTestId('profile-preview');
+    expect(preview.querySelector('[data-preview-band="#f43f5e"]')).toBeTruthy();
+    const identity = preview.querySelector<HTMLElement>('[data-preview-identity]')!;
+    expect(identity.className.split(' ')).toContain('relative');
+    const avatar = preview.querySelector<HTMLElement>('[data-preview-avatar]')!;
+    const ring = avatar.querySelector<HTMLElement>('[data-preview-accent-ring]')!;
+    expect(ring.className).toContain('inset-[5px]');
+    expect(ring.style.boxShadow).toContain('2px');
+    // Nothing drawn outside the avatar's edge any more.
+    for (const el of [avatar, ...Array.from(avatar.children)] as HTMLElement[]) {
+      if (el !== ring) expect(el.style.boxShadow).toBe('');
+    }
+  });
+
+  it('draws no ring without a profile colour', () => {
+    bannerResponds(200, {});
+    renderBody(makeUser());
+    expect(screen.getByTestId('profile-preview').querySelector('[data-preview-accent-ring]')).toBeNull();
+  });
+});

@@ -111,7 +111,7 @@ describe('the server-rendered members fallback', () => {
     expect(section).not.toContain('group opacity-');
     expect(section).not.toContain('gap-2 opacity-');
     expect(section).toContain('overflow-hidden opacity-50');
-    expect(section).toContain('font-label-sm text-text-secondary');
+    expect(section).toContain('text-[14px] font-medium leading-5 text-text-secondary');
   });
 });
 
