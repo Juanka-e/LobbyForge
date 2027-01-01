@@ -19,12 +19,11 @@ import { authorizeChannelMessageAccess } from '@/lib/message-authorization';
 import { authorizeServerPermission } from '@/lib/permissions';
 import { refuseTimedOutActor } from '@/lib/actor-timeout';
 import { moderateMessage, moderationBlockedBody } from '@/lib/bots/moderation';
-import { messageBotJson } from '@/lib/bots/bot-i18n-server';
+import { messagesForViewer, requestTranslator } from '@/lib/chat-message-view';
 import { emitMessageEvent } from '@/lib/bots/events';
 import { publishChatMessageDelete, publishChatMessageUpdate } from '@/lib/chat-bus';
 import { requireVerifiedEmail } from '@/lib/mail/verification';
 import { readMessagePollId } from '@/lib/chat-polls';
-import { loadPollViewsForMessages } from '@/lib/chat-polls-server';
 import { MESSAGE_BODY_MAX_BYTES } from '@/lib/message-limits';
 import { mentionsEveryoneOrHere } from '@/lib/everyone-mention';
 import { MAX_MENTIONS, readMessageMentions } from '@/lib/mentions';
@@ -47,22 +46,6 @@ function getSessionSecret(): string {
     throw new Error('LOBBYFORGE_SESSION_SECRET must be set to at least 32 characters');
   }
   return secret;
-}
-
-function toJson(message: MessageRow): Record<string, unknown> {
-  return {
-    id: message.id,
-    channelId: message.channelId,
-    userId: message.userId,
-    botId: message.botId ?? null,
-    bot: messageBotJson(message),
-    content: message.content,
-    metadata: message.metadata,
-    replyToId: message.replyToId,
-    createdAt: message.createdAt.toISOString(),
-    editedAt: message.editedAt?.toISOString() ?? null,
-    deletedAt: message.deletedAt?.toISOString() ?? null,
-  };
 }
 
 interface RouteContext {
@@ -155,6 +138,17 @@ async function canMutateMessage(
   return hasPermission(permissions, CorePermission.MANAGE_MESSAGES);
 }
 
+/** The message as this viewer gets it — the same projection as in the list. */
+async function viewerJson(req: Request, serverId: string, userId: string, message: MessageRow): Promise<Record<string, unknown>> {
+  const [json] = await messagesForViewer([message], {
+    serverId,
+    userId,
+    blockedIds: await getBlockedUserIds(getDb(), userId),
+    translator: requestTranslator(req),
+  });
+  return json!;
+}
+
 async function handleGet(req: Request, ctx: RouteContext): Promise<NextResponse> {
   const { id: serverId, channelId, messageId } = await ctx.params;
 
@@ -164,18 +158,9 @@ async function handleGet(req: Request, ctx: RouteContext): Promise<NextResponse>
   try {
     const access = await loadAndAuthorize(serverId, channelId, messageId, session.uid, 'read');
     if (!access.ok) return access.response;
-    // A poll message carries its poll as this viewer sees it (the lobby
-    // refetches an edited message through here). A blocked author's poll
-    // stays out, like their words in the list.
-    const json = toJson(access.message);
-    if (readMessagePollId(access.message.metadata)) {
-      const blocked = access.message.userId
-        ? (await getBlockedUserIds(getDb(), session.uid)).has(access.message.userId)
-        : false;
-      json.poll = blocked
-        ? null
-        : ((await loadPollViewsForMessages([access.message], session.uid)).get(access.message.id) ?? null);
-    }
+    // The lobby re-reads an edited message through here, so a blocked
+    // author's words stay out exactly as they do in the list.
+    const json = await viewerJson(req, serverId, session.uid, access.message);
     return NextResponse.json(
       { message: json },
       { headers: { 'Cache-Control': 'no-store' } }
@@ -212,7 +197,7 @@ async function handlePatch(req: Request, ctx: RouteContext): Promise<NextRespons
     if (body.content === undefined && body.pinned === undefined) {
       // Nothing to update — return the current row with 200.
       return NextResponse.json(
-        { message: toJson(access.message) },
+        { message: await viewerJson(req, serverId, session.uid, access.message) },
         { headers: { 'Cache-Control': 'no-store' } }
       );
     }
@@ -346,7 +331,7 @@ async function handlePatch(req: Request, ctx: RouteContext): Promise<NextRespons
       metadata: { channelId },
     }).catch((err) => console.error('[audit] message.update failed:', (err as Error).message));
     return NextResponse.json(
-      { message: toJson(updated) },
+      { message: await viewerJson(req, serverId, session.uid, updated) },
       { headers: { 'Cache-Control': 'no-store' } }
     );
   } catch {

@@ -32,22 +32,25 @@ function render(value: unknown): string {
 }
 
 describe('getInstanceStoredImageBytes', () => {
-  it('sums users (guests split out), server banners and the logo', async () => {
-    const { db } = fakeDb([[{ all: '3000', guests: '1000' }], [{ banners: '500' }], [{ logo: '20' }]]);
+  it('sums users (guests split out), server banners, the logo and the images in chat', async () => {
+    const { db } = fakeDb([[{ all: '3000', guests: '1000' }], [{ banners: '500' }], [{ logo: '20' }], [{ bytes: '4000' }]]);
     await expect(getInstanceStoredImageBytes(db)).resolves.toEqual({
-      totalBytes: 3520,
+      totalBytes: 7520,
       userBytes: 3000,
       guestBytes: 1000,
       serverBytes: 500,
       logoBytes: 20,
+      attachmentBytes: 4000,
     });
   });
 
   it('measures with octet_length only — no image column is selected or pattern-matched', async () => {
-    const { db, fields } = fakeDb([[], [], []]);
+    const { db, fields } = fakeDb([[], [], [], []]);
     await expect(getInstanceStoredImageBytes(db)).resolves.toMatchObject({ totalBytes: 0 });
     const statements = fields.flatMap((projection) => Object.values(projection).map(render));
-    expect(statements).toHaveLength(4);
+    expect(statements).toHaveLength(5);
+    // Images in chat carry their size in a column: no byte is touched.
+    expect(statements.pop()).toContain('sum("attachments"."size_bytes")');
     for (const statement of statements) {
       expect(statement).toContain('octet_length(');
       expect(statement.toLowerCase()).not.toContain(' like ');

@@ -93,6 +93,8 @@ describe('sanitizeMemberEvent', () => {
       type: 'channels-changed',
     });
     expect(sanitizeMemberEvent({ type: 'apps-changed', pluginId: 'hushle', enabled: true })).toEqual({ type: 'apps-changed' });
+    // Naming the channel would tell everyone that a private one exists and is active.
+    expect(sanitizeMemberEvent({ type: 'unread-changed', channelId: OTHER_ID })).toEqual({ type: 'unread-changed' });
     expect(sanitizeMemberEvent({ type: 'channel-created' })).toBeNull();
   });
 });

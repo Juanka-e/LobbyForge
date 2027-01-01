@@ -94,7 +94,7 @@ export function requestSizeGuard(req: Request, maxBodyBytes = DEFAULT_MAX_BODY_B
     return NextResponse.json({ error: 'Invalid Content-Length' }, { status: 400 });
   }
   if (length > maxBodyBytes) {
-    return NextResponse.json({ error: 'Request body too large' }, { status: 413 });
+    return NextResponse.json({ error: 'Request body too large', code: 'payload_too_large' }, { status: 413 });
   }
   return null;
 }
@@ -126,7 +126,7 @@ export async function enforceBodyLimit(
     total += chunk.byteLength;
     if (total > maxBodyBytes) {
       await reader.cancel().catch(() => undefined);
-      return NextResponse.json({ error: 'Request body too large' }, { status: 413 });
+      return NextResponse.json({ error: 'Request body too large', code: 'payload_too_large' }, { status: 413 });
     }
     chunks.push(chunk);
   }

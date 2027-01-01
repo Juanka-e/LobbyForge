@@ -23,7 +23,7 @@ const db = {
   listMessagesForChannel: vi.fn(),
   getBuiltInBotForServer: vi.fn(),
 };
-vi.mock('@lobbyforge/db', () => db);
+vi.mock('@lobbyforge/db', async () => ({ ...(await import('@/lib/__tests__/chat-db-mock')).chatDbMock, ...db }));
 vi.mock('@/lib/db', () => ({ getDb: () => ({ __mockDb: true }) }));
 vi.mock('@/lib/security-headers', () => ({
   withApiSecurity: (handler: unknown) => handler,

@@ -52,9 +52,9 @@ socket cannot connect polls the session GET every 5 s instead.
 | Topic (wire) | Redis channel | Publisher | Consumer(s) |
 |---|---|---|---|
 | `activity-state:{serverId}:{sessionId}` | `lf:{env}:activity-state:{serverId}:{sessionId}` | activity `actions` + `end` routes (and the GET when it fires timers) | ws-gateway |
-| `chat:{serverId}:{channelId}` | `lf:{env}:chat:{serverId}:{channelId}` | messages `POST` route | ws-gateway (chat UI is M20+) |
+| `chat:{serverId}:{channelId}` | `lf:{env}:chat:{serverId}:{channelId}` | `lib/chat-bus.ts` (messages, polls, reactions, bots, webhooks, apps) | ws-gateway ([Chat events](#chat-events)) |
 | `presence:{serverId}` | `lf:{env}:presence:{serverId}` | presence `POST` route | ws-gateway — a content-free "re-fetch" signal |
-| `members:{serverId}` | `lf:{env}:members:{serverId}` | `lib/member-bus.ts` (joins, kick/leave, ban, timeout, roles, role edits, nicknames, profiles; channel and app changes) | ws-gateway — `members-changed` / `members-removed { userIds }`, `roles-changed`, `channels-changed`, `apps-changed`; nothing else passes ([PROFILES.md](./PROFILES.md#live-updates), [Lobby structure](#lobby-structure)) |
+| `members:{serverId}` | `lf:{env}:members:{serverId}` | `lib/member-bus.ts` (joins, kick/leave, ban, timeout, roles, role edits, nicknames, profiles; channel and app changes; messages posted and deleted) | ws-gateway — `members-changed` / `members-removed { userIds }`, `roles-changed`, `channels-changed`, `apps-changed`, `unread-changed`; nothing else passes ([PROFILES.md](./PROFILES.md#live-updates), [Lobby structure](#lobby-structure)) |
 | `dm:{channelId}` | `lf:{env}:dm:{channelId}` | DM messages `POST` route | ws-gateway — participants with DM access |
 | `user:{userId}` | `lf:{env}:user-events:{userId}` | Bot API v2 (ephemeral interaction answers); `dm_activity` (DM list); `mention` (channel badges) | ws-gateway — only the session whose uid matches |
 
@@ -79,6 +79,34 @@ waits for the previous one), and each frame carries the `status` and
 triggered the read. `useActivitySession` ignores a frame whose `revision`
 is lower than the one it already shows (a frame without `revision` is
 applied as before).
+
+## Chat events
+
+Everyone subscribed to a `chat:` topic may read the channel, and gets the
+same event — so nothing in it is one viewer's. Every event has `at`.
+
+| `type` | Carries |
+|---|---|
+| `message` | `message`: the new message, with `replyTo`, `reactions: []` and `attachments` as in the REST answer. Nobody's blocks are applied: a client hides the message, or the reply preview, when its viewer blocked that author. |
+| `message_update` | `message.id` only — the client re-reads it |
+| `message_delete` | `id` |
+| `poll_update` | `poll`: the public tally ([CHAT_POLLS.md](./CHAT_POLLS.md)) |
+| `reaction_update` | `message: { id }`, `reactions: [{ emoji, count }]` — the whole tally, without `me` — and `actorId`, who changed it. `at` is the database's time under the message's lock: the later of two is the newer tally. |
+
+Bots get messages, edits and deletions through their own feed; the gateway
+does not pass `poll_update` or `reaction_update` on to them.
+
+## Unread signal
+
+`unread-changed` on `members:{serverId}` says that a message was posted or
+deleted somewhere in the community. It names no channel — that would tell
+everyone that a private one exists and is active — so each client re-reads
+`GET /api/servers/{id}/unread`, which answers for the channels it may read.
+
+It is held back to **one per community every 3 seconds**, across all web
+processes (a Redis key with that lifetime): the first message signals at
+once, and whatever follows is covered by one more signal when the interval
+ends, so the last message of a burst is never missed.
 
 ## Lobby structure
 

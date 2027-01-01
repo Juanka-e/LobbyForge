@@ -17,7 +17,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq, gt, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import type { DbClient } from '../client.js';
-import { channels, messagePollVotes, messagePolls, messages, servers } from '../schema.js';
+import { channels, messagePollVotes, messagePolls, messages, reactions, servers } from '../schema.js';
 import type { MessageRow } from './messages.js';
 
 export interface MessagePollRow {
@@ -372,5 +372,6 @@ export async function softDeletePollMessage(db: DbClient, messageId: string, now
       throw new Error(`softDeletePollMessage: message ${messageId} not found or already deleted`);
     }
     await tx.delete(messagePolls).where(eq(messagePolls.messageId, messageId));
+    await tx.delete(reactions).where(eq(reactions.messageId, messageId));
   });
 }

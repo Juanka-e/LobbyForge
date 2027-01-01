@@ -10,9 +10,9 @@ export const CorePermission = {
   READ_MESSAGE_HISTORY: 'read_message_history',
   MENTION_EVERYONE: 'mention_everyone',
   MANAGE_MESSAGES: 'manage_messages',
-  /** Reserved: the reactions feature is not built yet (no API route).
-   *  Not shown in the roles UI until it ships — a visible no-op toggle
-   *  misleads admins. */
+  /** React to messages with an emoji (docs/MESSAGES.md "Reactions"). In the
+   *  @everyone defaults; migration 0051 gave it to every role that may send
+   *  messages. Taking one's own reaction back never needs it. */
   ADD_REACTIONS: 'add_reactions',
   CONNECT_VOICE: 'connect_voice',
   SPEAK: 'speak',

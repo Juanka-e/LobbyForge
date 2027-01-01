@@ -19,6 +19,8 @@
  *   channels-changed  a channel was made, renamed, moved, restricted or
  *                     deleted — the lobby renders itself again
  *   apps-changed      an app was enabled, disabled or removed — likewise
+ *   unread-changed    a message was posted or deleted somewhere — re-read
+ *                     `GET /api/servers/{id}/unread`
  *
  * Fire-and-forget: a Redis blip never fails the request that changed
  * something; the lobby also re-reads everything after a reconnect.
@@ -40,7 +42,7 @@ export const MEMBER_EVENT_MAX_IDS = 100;
 
 export type MemberBusEvent =
   | { type: 'members-changed' | 'members-removed'; userIds: string[] }
-  | { type: 'roles-changed' | 'channels-changed' | 'apps-changed' };
+  | { type: 'roles-changed' | 'channels-changed' | 'apps-changed' | 'unread-changed' };
 
 function envPrefix(): string {
   return process.env.NODE_ENV || 'dev';
@@ -126,6 +128,47 @@ export function publishChannelsChanged(serverId: string): void {
 /** An app was enabled, disabled or removed: the lobbies' Activities lists follow. */
 export function publishAppsChanged(serverId: string): void {
   publishStructure(serverId, { type: 'apps-changed' });
+}
+
+/** At most one `unread-changed` per server in this time, across all web processes. */
+export const UNREAD_SIGNAL_INTERVAL_MS = 3_000;
+
+/** Servers with a delayed signal on its way: it covers everything posted until it leaves. */
+const pendingUnread = new Map<string, ReturnType<typeof setTimeout>>();
+
+/**
+ * A message was posted or deleted: lobbies re-read their unread counts.
+ * The event names no channel (a private one must not show), and is held
+ * back to one per `UNREAD_SIGNAL_INTERVAL_MS`: the first message signals at
+ * once, whatever follows in the interval is covered by one more signal at
+ * its end — so the last message of a burst is never missed.
+ */
+export function publishUnreadChanged(serverId: string): void {
+  if (pendingUnread.has(serverId)) return;
+  void signalUnread(serverId, true);
+}
+
+async function signalUnread(serverId: string, mayWait: boolean): Promise<void> {
+  const key = `lf:${envPrefix()}:unread-signal:${serverId}`;
+  try {
+    if ((await sharedRedis.set(key, '1', 'PX', UNREAD_SIGNAL_INTERVAL_MS, 'NX')) === 'OK') {
+      publish(serverId, { type: 'unread-changed' });
+      return;
+    }
+    // After waiting, a taken key means another process signalled in the
+    // meantime — later than the message this one was for.
+    if (!mayWait || pendingUnread.has(serverId)) return;
+    const left = await sharedRedis.pttl(key);
+    if (pendingUnread.has(serverId)) return;
+    const timer = setTimeout(() => {
+      pendingUnread.delete(serverId);
+      void signalUnread(serverId, false);
+    }, Math.max(left, 0) + 20);
+    timer.unref?.();
+    pendingUnread.set(serverId, timer);
+  } catch (err) {
+    console.warn(`[member-bus] unread signal failed for ${serverId}: ${(err as Error).message}`);
+  }
 }
 
 /**

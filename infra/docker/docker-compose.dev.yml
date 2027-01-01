@@ -77,9 +77,14 @@ services:
     # Browser runs on the host in local development. Advertising the Docker
     # bridge/public NAT address makes same-machine ICE fail; advertise the
     # host loopback ports mapped below instead.
+    # Windows: once a page may use the microphone, the browser sends media from
+    # the network adapters' own addresses, and Windows refuses 127.0.0.1 from
+    # those ("could not connect to voice"). Set LIVEKIT_NODE_IP to an address
+    # of this machine; the WSL adapter's (`ipconfig`, usually 172.x) keeps
+    # the port away from the LAN.
     # LiveKit must LISTEN on the ports it advertises to clients, so it moves
     # inside the container too (unlike postgres/redis/web).
-    command: ["--dev", "--bind", "0.0.0.0", "--node-ip", "127.0.0.1", "--port", "19580", "--udp-port", "19582"]
+    command: ["--dev", "--bind", "0.0.0.0", "--node-ip", "${LIVEKIT_NODE_IP:-127.0.0.1}", "--port", "19580", "--udp-port", "19582"]
     environment:
       LIVEKIT_KEYS: "${LIVEKIT_API_KEY:-devkey}: ${LIVEKIT_API_SECRET:-devsecret_please_change}"
       # security-review AUTHZ-006 follow-up: LiveKit posts its room events
@@ -101,7 +106,7 @@ services:
       # stops the LAN reaching the SFU. Voice from another device needs
       # the production stack (docs/VOICE_TURN.md).
       - "127.0.0.1:19580:19580"     # HTTP signaling
-      - "127.0.0.1:19582:19582/udp" # RTC media (ICE/TCP is not published locally)
+      - "${LIVEKIT_NODE_IP:-127.0.0.1}:19582:19582/udp" # RTC media (ICE/TCP is not published locally)
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:19580/"]
       interval: 5s

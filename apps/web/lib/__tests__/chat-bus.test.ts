@@ -70,7 +70,7 @@ vi.mock('../redis', () => ({
 
 vi.mock('ioredis', () => ({ default: mocks.ioredisFactory }));
 
-import { publishChatMessage, subscribeChatMessages } from '../chat-bus.js';
+import { publishChatMessage, publishChatReactionUpdate, subscribeChatMessages } from '../chat-bus.js';
 
 const SERVER_ID = 'srv-1';
 const CHANNEL_ID = '00000000-0000-0000-0000-000000000010';
@@ -105,6 +105,27 @@ describe('chat-bus', () => {
     expect(parsed.type).toBe('message');
     expect(parsed.message.id).toBe('00000000-0000-0000-0000-000000000020');
     expect(parsed.message.content).toBe('hi');
+  });
+
+  it('publishChatReactionUpdate sends public counts only, never whose reaction is whose', async () => {
+    const { redis } = await import('../redis');
+    publishChatReactionUpdate({
+      serverId: SERVER_ID,
+      channelId: CHANNEL_ID,
+      messageId: 'm1',
+      reactions: [{ emoji: '👍', count: 2, me: true } as { emoji: string; count: number }],
+      actorId: 'u1',
+      at: new Date('2027-01-01T00:00:00Z'),
+    });
+    const [topic, raw] = (redis.publish as unknown as ReturnType<typeof vi.fn>).mock.calls[0];
+    expect(topic).toBe(`lf:test:chat:${SERVER_ID}:${CHANNEL_ID}`);
+    expect(JSON.parse(raw)).toEqual({
+      type: 'reaction_update',
+      message: { id: 'm1' },
+      reactions: [{ emoji: '👍', count: 2 }],
+      actorId: 'u1',
+      at: '2027-01-01T00:00:00.000Z',
+    });
   });
 
   it('subscribeChatMessages receives publishes forwarded to the subscriber', async () => {

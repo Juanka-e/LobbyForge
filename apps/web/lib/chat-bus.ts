@@ -18,7 +18,9 @@
  */
 import Redis from 'ioredis';
 import { redis as sharedRedis } from './redis';
+import { publishUnreadChanged } from './member-bus';
 import type { ChatPollUpdate, ChatPollView } from './chat-polls';
+import type { MessageAttachment, MessageReaction, ReplyPreview } from './chat/types';
 
 function envPrefix(): string {
   return process.env.NODE_ENV || 'dev';
@@ -56,6 +58,15 @@ export interface ChatMessagePayload {
    * it — the gateway reloads a message for bots from the database.
    */
   poll?: ChatPollView | null;
+  /**
+   * docs/MESSAGES.md: what it answers, and its images. Everyone who reads
+   * the channel gets the same event, so a reply's preview is the unmasked
+   * one: a client hides it (and the message) when its viewer blocked that
+   * author, as it does with every live message. Absent = none.
+   */
+  replyTo?: ReplyPreview | null;
+  reactions?: MessageReaction[];
+  attachments?: MessageAttachment[];
 }
 
 interface ChatMessageEnvelope {
@@ -85,6 +96,7 @@ export function publishChatMessage(input: {
         `[chat-bus] publish failed for ${input.channelId}: ${(err as Error).message}`
       );
     });
+  publishUnreadChanged(input.serverId);
 }
 
 /**
@@ -162,6 +174,39 @@ export function publishChatPollUpdate(input: { serverId: string; channelId: stri
   publishEnvelope(input.serverId, input.channelId, payload);
 }
 
+/**
+ * Reactions on a message changed (docs/MESSAGES.md "Reactions"): the whole
+ * public tally, and who changed it — a client works its own `me` out of its
+ * own actor events. `at` comes from the database under the message's lock,
+ * so the later one of two is the newer tally. Bots ignore this type.
+ */
+interface ChatReactionUpdateEnvelope {
+  type: 'reaction_update';
+  message: { id: string };
+  reactions: Array<{ emoji: string; count: number }>;
+  actorId: string;
+  at: string;
+}
+
+export function publishChatReactionUpdate(input: {
+  serverId: string;
+  channelId: string;
+  messageId: string;
+  reactions: ReadonlyArray<{ emoji: string; count: number }>;
+  actorId: string;
+  at: Date;
+}): void {
+  const payload: ChatReactionUpdateEnvelope = {
+    type: 'reaction_update',
+    message: { id: input.messageId },
+    // Never `me`: it is the actor's.
+    reactions: input.reactions.map(({ emoji, count }) => ({ emoji, count })),
+    actorId: input.actorId,
+    at: input.at.toISOString(),
+  };
+  publishEnvelope(input.serverId, input.channelId, payload);
+}
+
 /** A message was deleted. Fire-and-forget. */
 export function publishChatMessageDelete(input: {
   serverId: string;
@@ -176,6 +221,7 @@ export function publishChatMessageDelete(input: {
     at: new Date().toISOString(),
   };
   publishEnvelope(input.serverId, input.channelId, payload);
+  publishUnreadChanged(input.serverId);
 }
 
 /**

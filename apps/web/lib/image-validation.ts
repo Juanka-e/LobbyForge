@@ -27,6 +27,8 @@ export interface ImageLimits {
   maxBytes: number;
   /** Maximum data-URL string length (base64 inflation ≈ 4/3). */
   maxDataUrlBytes: number;
+  /** Maximum width × height, when the sides alone do not bound what a browser must decode. */
+  maxPixels?: number;
 }
 
 /** Discord-style practical caps; avatars square-ish, banners wide. */
@@ -59,9 +61,26 @@ export const BANNER_LIMITS: ImageLimits = {
   maxDataUrlBytes: 8 * 1024 * 1024 * 2,
 };
 
+/**
+ * Images in chat (docs/MESSAGES.md "Attachments"): any shape down to one
+ * pixel — a long screenshot, a 48-megapixel phone photo — but at most 50
+ * megapixels, about 200 MB once a browser has decoded it.
+ */
+export const ATTACHMENT_LIMITS: ImageLimits = {
+  minWidth: 1,
+  minHeight: 1,
+  maxWidth: 16384,
+  maxHeight: 16384,
+  maxPixels: 50_000_000,
+  maxBytes: 8 * 1024 * 1024,
+  maxDataUrlBytes: 8 * 1024 * 1024 * 2,
+};
+
 export interface ImageCheckResult {
   ok: boolean;
   error?: string;
+  /** What kind of refusal it is: the bytes, or the picture's measurements. */
+  reason?: 'size' | 'content' | 'dimensions';
   format?: ImageFormat;
   width?: number;
   height?: number;
@@ -271,35 +290,46 @@ export function checkImageDataUrl(dataUrl: string, limits: ImageLimits): ImageCh
   } catch {
     return { ok: false, error: 'Image data could not be decoded.' };
   }
+  const declared = match[1]!.replace('jpeg', 'jpg') === 'jpg' ? 'jpeg' : (match[1] as ImageFormat);
+  return checkImageBytes(buf, limits, declared);
+}
+
+/**
+ * The same checks on the bytes themselves: size → magic sniff → (with
+ * `declared`) declared/sniffed match → parsed dimensions → bounds. Without
+ * `declared` the format is what the content says, and nothing else: store
+ * and serve `format`, never a claimed type.
+ */
+export function checkImageBytes(buf: Buffer, limits: ImageLimits, declared?: ImageFormat): ImageCheckResult {
   if (buf.length > limits.maxBytes) {
-    return { ok: false, error: `Image is too large (max ${Math.floor(limits.maxBytes / 1024 / 1024)} MB).` };
+    return { ok: false, reason: 'size', error: `Image is too large (max ${Math.floor(limits.maxBytes / 1024 / 1024)} MB).` };
   }
 
   const sniffed = sniffFormat(buf);
   if (!sniffed) {
-    return { ok: false, error: 'Image data does not contain a valid image signature.' };
+    return { ok: false, reason: 'content', error: 'Image data does not contain a valid image signature.' };
   }
-  const declared = match[1]!.replace('jpeg', 'jpg') === 'jpg' ? 'jpeg' : (match[1] as ImageFormat);
-  if (declared !== sniffed) {
+  if (declared && declared !== sniffed) {
     // Polyglot defense: the payload's real format must match the claim.
-    return { ok: false, error: `Declared image type (${declared}) does not match the actual file contents (${sniffed}).` };
+    return { ok: false, reason: 'content', error: `Declared image type (${declared}) does not match the actual file contents (${sniffed}).` };
   }
 
   let size: { width: number; height: number } | null;
   if (sniffed === 'gif') {
     // FILE-V-01: the frames, not just the logical screen.
     const gif = readGifStructure(buf);
-    if (!gif.ok) return { ok: false, error: GIF_STRUCTURE_ERRORS[gif.reason], format: 'gif' };
+    if (!gif.ok) return { ok: false, reason: 'content', error: GIF_STRUCTURE_ERRORS[gif.reason], format: 'gif' };
     size = { width: gif.width, height: gif.height };
   } else {
     size = parseSize(buf, sniffed);
   }
   if (!size || !size.width || !size.height) {
-    return { ok: false, error: 'Image dimensions could not be read from the file.' };
+    return { ok: false, reason: 'content', error: 'Image dimensions could not be read from the file.' };
   }
   if (size.width < limits.minWidth || size.height < limits.minHeight) {
     return {
       ok: false,
+      reason: 'dimensions',
       error: `Image is too small: ${size.width}×${size.height}px (minimum ${limits.minWidth}×${limits.minHeight}px).`,
       format: sniffed,
       ...size,
@@ -308,7 +338,17 @@ export function checkImageDataUrl(dataUrl: string, limits: ImageLimits): ImageCh
   if (size.width > limits.maxWidth || size.height > limits.maxHeight) {
     return {
       ok: false,
+      reason: 'dimensions',
       error: `Image is too large: ${size.width}×${size.height}px (maximum ${limits.maxWidth}×${limits.maxHeight}px).`,
+      format: sniffed,
+      ...size,
+    };
+  }
+  if (limits.maxPixels !== undefined && size.width * size.height > limits.maxPixels) {
+    return {
+      ok: false,
+      reason: 'dimensions',
+      error: `Image is too large: ${size.width}×${size.height}px (maximum ${Math.floor(limits.maxPixels / 1_000_000)} megapixels).`,
       format: sniffed,
       ...size,
     };

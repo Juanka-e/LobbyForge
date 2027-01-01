@@ -178,6 +178,42 @@ export async function listGameSessionsForChannel(
   return rows as GameSessionRow[];
 }
 
+/** An open session as the lobby lists it: which app runs where. No state. */
+export interface OpenGameSessionSummary {
+  id: string;
+  channelId: string;
+  pluginId: string;
+  status: string;
+}
+
+/**
+ * Every open session of a server, newest first — ids, channel and app only,
+ * so the (possibly large, possibly secret) state blob is never read. The
+ * caller filters by the channels its viewer may see.
+ */
+export async function listOpenGameSessionsForServer(
+  db: DbClient,
+  serverId: string
+): Promise<OpenGameSessionSummary[]> {
+  return db
+    .select({
+      id: gameSessions.id,
+      channelId: gameSessions.channelId,
+      pluginId: gameSessions.pluginId,
+      status: gameSessions.status,
+    })
+    .from(gameSessions)
+    .where(
+      and(
+        eq(gameSessions.serverId, serverId),
+        isNull(gameSessions.endedAt),
+        sql`${gameSessions.status} in ('lobby', 'running', 'paused')`
+      )
+    )
+    .orderBy(desc(gameSessions.createdAt))
+    .limit(100);
+}
+
 export async function getActiveGameSessionForChannel(
   db: DbClient,
   channelId: string

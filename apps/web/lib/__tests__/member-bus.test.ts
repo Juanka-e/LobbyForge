@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { publish, incr, get, calls, listServerIdsForUser } = vi.hoisted(() => {
+const { publish, incr, get, set, pttl, calls, listServerIdsForUser } = vi.hoisted(() => {
   const calls: string[] = [];
   return {
     calls,
@@ -13,10 +13,12 @@ const { publish, incr, get, calls, listServerIdsForUser } = vi.hoisted(() => {
       return 1;
     }),
     get: vi.fn(async (_key: string): Promise<string | null> => null),
+    set: vi.fn(async (..._args: unknown[]): Promise<string | null> => 'OK'),
+    pttl: vi.fn(async (_key: string) => 0),
     listServerIdsForUser: vi.fn(),
   };
 });
-vi.mock('@/lib/redis', () => ({ redis: { publish, incr, get } }));
+vi.mock('@/lib/redis', () => ({ redis: { publish, incr, get, set, pttl } }));
 vi.mock('@/lib/db', () => ({ getDb: () => ({ __db: true }) }));
 vi.mock('@lobbyforge/db', () => ({ listServerIdsForUser }));
 
@@ -30,7 +32,9 @@ import {
   publishMembersRemoved,
   publishProfileChanged,
   publishRolesChanged,
+  publishUnreadChanged,
   readLobbyVersion,
+  UNREAD_SIGNAL_INTERVAL_MS,
 } from '@/lib/member-bus';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -123,6 +127,70 @@ describe('member bus (docs/PROFILES.md "Live updates")', () => {
     publish.mockRejectedValueOnce(new Error('redis down'));
     expect(() => publishRolesChanged('s1')).not.toThrow();
     await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(2));
+    warn.mockRestore();
+  });
+});
+
+describe('unread-changed (docs/MESSAGES.md "Unread")', () => {
+  /** A Redis whose clock is the fake timers' — SET … PX … NX and PTTL. */
+  let keys: Map<string, number>;
+  const pass = async (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  const signals = () => sent().filter(([, event]) => (event as { type: string }).type === 'unread-changed');
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    keys = new Map();
+    set.mockReset().mockImplementation(async (...args: unknown[]) => {
+      const key = args[0] as string;
+      if ((keys.get(key) ?? 0) > Date.now()) return null;
+      keys.set(key, Date.now() + (args[3] as number));
+      return 'OK';
+    });
+    pttl.mockReset().mockImplementation(async (key: string) => (keys.get(key) ?? 0) - Date.now());
+  });
+  afterEach(async () => {
+    await pass(UNREAD_SIGNAL_INTERVAL_MS * 2);
+    vi.useRealTimers();
+  });
+
+  it('names no channel, and goes to everyone in the community', async () => {
+    publishUnreadChanged('u1');
+    await pass(0);
+    expect(signals()).toEqual([[memberTopicName('u1'), { type: 'unread-changed' }]]);
+  });
+
+  it('a burst is one signal at once and one at the end of the interval; quiet channels send nothing more', async () => {
+    for (let i = 0; i < 20; i += 1) {
+      publishUnreadChanged('u2');
+      await pass(50);
+    }
+    expect(signals()).toHaveLength(1);
+    await pass(UNREAD_SIGNAL_INTERVAL_MS);
+    expect(signals()).toHaveLength(2);
+    await pass(UNREAD_SIGNAL_INTERVAL_MS * 5);
+    expect(signals()).toHaveLength(2);
+  });
+
+  it('never more than one per interval, however long it goes on', async () => {
+    const seconds = 30;
+    for (let i = 0; i < seconds * 10; i += 1) {
+      publishUnreadChanged('u3');
+      await pass(100);
+    }
+    expect(signals().length).toBeLessThanOrEqual(1 + (seconds * 1000) / UNREAD_SIGNAL_INTERVAL_MS);
+    expect(signals().length).toBeGreaterThan(5);
+  });
+
+  it('servers do not hold each other back, and Redis being down is survived', async () => {
+    publishUnreadChanged('u4');
+    publishUnreadChanged('u5');
+    await pass(0);
+    expect(signals()).toHaveLength(2);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    set.mockRejectedValue(new Error('down'));
+    publishUnreadChanged('u6');
+    await pass(0);
+    expect(warn).toHaveBeenCalled();
     warn.mockRestore();
   });
 });

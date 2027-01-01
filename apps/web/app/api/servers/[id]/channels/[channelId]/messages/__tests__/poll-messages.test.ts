@@ -27,7 +27,8 @@ const logAction = vi.fn();
 const listMessagePollsForMessages = vi.fn();
 const softDeletePollMessage = vi.fn();
 
-vi.mock('@lobbyforge/db', () => ({
+vi.mock('@lobbyforge/db', async () => ({
+  ...(await import('@/lib/__tests__/chat-db-mock')).chatDbMock,
   getServerById,
   isServerMember,
   getChannelById,
@@ -202,6 +203,8 @@ describe('a poll message in the single-message route', () => {
   it('refuses a content edit, even by its author; pinning still works', async () => {
     getMessageById.mockResolvedValue(pollMessage());
     updateMessage.mockImplementation(async (_db: unknown, _id: string, patch: Record<string, unknown>) => ({ ...pollMessage(), ...patch }));
+    getBlockedUserIds.mockResolvedValue(new Set());
+    listMessagePollsForMessages.mockResolvedValue(new Map());
     const { PATCH } = await import('../[messageId]/route.js');
     const edit = await PATCH(req(AUTHOR, 'PATCH', { content: 'Pineapple?' }), itemCtx);
     expect(edit.status).toBe(403);

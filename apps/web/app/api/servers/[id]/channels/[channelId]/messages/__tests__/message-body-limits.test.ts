@@ -27,7 +27,8 @@ const getUserPermissions = vi.fn();
 const getActiveMemberTimeout = vi.fn();
 const logAction = vi.fn();
 
-vi.mock('@lobbyforge/db', () => ({
+vi.mock('@lobbyforge/db', async () => ({
+  ...(await import('@/lib/__tests__/chat-db-mock')).chatDbMock,
   getServerById,
   isServerMember,
   getChannelById,

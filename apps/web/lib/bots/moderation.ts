@@ -84,7 +84,8 @@ async function checkCountingRules(
   input: ModerateInput,
   settings: ModerationSettings
 ): Promise<ContentViolation | null> {
-  if (settings.repeat) {
+  // A message of images only has no words to repeat; the flood rule counts it.
+  if (settings.repeat && input.content.trim()) {
     const fingerprint = sha256(repeatKey(input.content)).slice(0, 32);
     const result = await distributedRateLimit(`bot-mod-repeat:${input.serverId}:${input.userId}:${fingerprint}`, {
       windowMs: settings.repeat.windowSeconds * 1000,

@@ -500,7 +500,8 @@ function mebibytes(bytes: number): string {
 
 /**
  * security-review FILE-001: avatars, banners and the logo live in Postgres
- * as data URLs, so they grow the database (and every backup). Per-user
+ * as data URLs and the images in chat as bytes, so they grow the database
+ * (and every backup). Per-user
  * quotas, the guest refusal and the per-address daily upload budget bound
  * the rate; this warns when the instance-wide total passes the threshold.
  * Pure: the caller passes the totals and the threshold.
@@ -513,7 +514,7 @@ export function buildImageStorageCheck(totals: InstanceStoredImageBytes, warnByt
   };
   const breakdown =
     `accounts ${mebibytes(totals.userBytes - totals.guestBytes)}, guests ${mebibytes(totals.guestBytes)}, ` +
-    `server banners ${mebibytes(totals.serverBytes)}, logo ${mebibytes(totals.logoBytes)}`;
+    `server banners ${mebibytes(totals.serverBytes)}, logo ${mebibytes(totals.logoBytes)}, chat ${mebibytes(totals.attachmentBytes)}`;
   if (totals.totalBytes < warnBytes) {
     return {
       ...base,
