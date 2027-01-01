@@ -113,7 +113,7 @@ export function LobbyServerMenu({
         aria-haspopup="menu"
         aria-label={items.length === 0 ? undefined : openLabel}
         title={items.length === 0 ? serverName : openLabel}
-        className="h-16 px-4 flex items-center justify-between hover:bg-surface-container transition-colors duration-150 w-full text-left group disabled:cursor-default"
+        className="h-14 px-3 flex items-center justify-between hover:bg-surface-container transition-colors duration-150 w-full text-left group disabled:cursor-default"
       >
         <div className="flex items-center gap-3 min-w-0">
           {instanceLogoUrl ? (
@@ -125,11 +125,11 @@ export function LobbyServerMenu({
               className="w-8 h-8 rounded-lg object-cover flex-shrink-0"
             />
           ) : (
-            <div className="w-8 h-8 rounded-lg bg-secondary-container flex items-center justify-center flex-shrink-0 font-bold text-text-primary" aria-hidden>
+            <div className="w-8 h-8 rounded-lg bg-primary-container flex items-center justify-center flex-shrink-0 font-bold text-on-primary-container" aria-hidden>
               {initialOf(serverName, { locale: t.locale })}
             </div>
           )}
-          <span className="font-label-sm text-text-primary font-semibold whitespace-nowrap truncate">
+          <span className="truncate text-[15px] font-semibold text-text-primary">
             {serverName}
           </span>
         </div>
@@ -148,7 +148,7 @@ export function LobbyServerMenu({
         <div
           role="menu"
           aria-label={t('lobby.server.menuLabel', { name: serverName })}
-          className="absolute left-3 right-3 top-[60px] z-50 rounded-lg border border-border-subtle bg-surface-floating p-2 shadow-xl"
+          className="absolute left-2 right-2 top-[52px] z-50 rounded-lg border border-border-strong bg-surface-raised p-1.5 shadow-xl"
         >
           {items.map((item) => (
             <div key={item.href}>

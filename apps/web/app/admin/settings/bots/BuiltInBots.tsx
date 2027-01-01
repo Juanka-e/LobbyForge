@@ -17,11 +17,14 @@ import {
 } from '@/lib/bots/settings';
 import { BotAvatar, BotBadge, TrustBadge } from '@/app/lobby/BotIdentity';
 import { botApi, type BotResponse } from './api-client';
-import { Alert, Card, Field, Switch, inputClass, primaryButtonClass } from './ui';
+import { Button } from '@/components/ui/Button';
+import { Field, Select, Switch, SwitchRow, TextArea, TextInput } from '@/components/ui/Controls';
+import { Badge, Hint, Notice as NoticeBox, Rows } from '@/components/ui/Page';
+import { hintClass, linkClass } from '@/components/ui/styles';
 
 interface CardProps {
   bot: BotJson | null;
-  serverId: string | null;
+  serverId: string;
   canMutate: boolean;
   onSaved: (bot: BotJson) => void;
 }
@@ -97,13 +100,13 @@ function DefaultNote({
     : t(kind === 'name' ? 'bots.default.nameCustom' : 'bots.default.textCustom');
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-      <p id={id} className="text-xs text-text-muted">{label}</p>
+      <p id={id} className={hintClass}>{label}</p>
       {isDefault ? null : (
         <button
           type="button"
           onClick={onReset}
           disabled={disabled}
-          className="rounded text-xs font-medium text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
+          className={`text-[0.8125rem] disabled:opacity-50 ${linkClass}`}
         >
           {t('bots.default.reset')}
         </button>
@@ -135,14 +138,12 @@ function BuiltInHeader({
       <BotAvatar size="md" />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-base font-semibold text-text-primary">{bot ? botDisplayName(bot, t, title) : title}</h3>
+          <h3 className="text-[0.9375rem] font-semibold text-text-primary">{bot ? botDisplayName(bot, t, title) : title}</h3>
           <BotBadge />
           <TrustBadge level="official" />
-          <span className={`text-xs font-medium ${enabled ? 'text-success' : 'text-text-muted'}`}>
-            {enabled ? t('bots.status.enabled') : bot ? t('bots.status.disabled') : t('bots.status.notSetUp')}
-          </span>
+          {bot ? null : <Badge>{t('bots.status.notSetUp')}</Badge>}
         </div>
-        <p className="mt-1 text-sm text-text-secondary">{description}</p>
+        <p className="mt-0.5 text-pretty text-sm leading-6 text-text-secondary">{description}</p>
       </div>
       <Switch checked={enabled} onChange={onToggle} label={toggleLabel} disabled={disabled} />
     </header>
@@ -171,7 +172,6 @@ export function WelcomeBotCard({
   const templateNoteId = useId();
 
   async function save(nextEnabled: boolean) {
-    if (!serverId) return;
     // The server refuses it too; saying why here saves a round trip.
     if (containsMassMention(template.value)) {
       setNotice({ tone: 'danger', text: t('bots.error.massMention') });
@@ -204,14 +204,14 @@ export function WelcomeBotCard({
     setNotice({ tone: 'success', text: t('bots.saved') });
   }
 
-  const disabled = !canMutate || !serverId || saving;
+  const disabled = !canMutate || saving;
   const preview = fillPreview(template.value.trim() || defaultTemplate, {
     user: t('bots.welcome.previewUser'),
     server: serverName || t('bots.welcome.previewServer'),
   });
 
   return (
-    <Card testId="welcome-bot-card">
+    <div data-testid="welcome-bot-card" className="py-6 first:pt-1">
       <BuiltInHeader
         title={defaultName}
         description={t('bots.welcome.description')}
@@ -221,32 +221,29 @@ export function WelcomeBotCard({
         toggleLabel={t('bots.welcome.toggle')}
         disabled={disabled}
       />
-      <div className="mt-5 grid gap-4 md:grid-cols-2">
+      <div className="mt-5 grid gap-5 md:grid-cols-2">
         <Field label={t('bots.field.name')}>
-          {(id) => (
+          {(ids) => (
             <>
-              <input
-                id={id}
+              <TextInput
+                {...ids}
                 aria-describedby={nameNoteId}
                 value={name.value}
                 maxLength={32}
                 onChange={(event) => name.change(event.target.value)}
                 disabled={disabled}
-                className={inputClass}
               />
               <DefaultNote id={nameNoteId} kind="name" isDefault={name.isDefault} onReset={name.reset} disabled={disabled} />
             </>
           )}
         </Field>
         <Field label={t('bots.welcome.channel')} hint={t('bots.welcome.channelHint')}>
-          {(id, hintId) => (
-            <select
-              id={id}
-              aria-describedby={hintId}
+          {(ids) => (
+            <Select
+              {...ids}
               value={channelId}
               onChange={(event) => setChannelId(event.target.value)}
               disabled={disabled}
-              className={inputClass}
             >
               <option value="">{t('bots.welcome.channelDefault')}</option>
               {channels.map((channel) => (
@@ -254,29 +251,28 @@ export function WelcomeBotCard({
                   #{channel.name}
                 </option>
               ))}
-            </select>
+            </Select>
           )}
         </Field>
       </div>
-      <div className="mt-4">
+      <div className="mt-5">
         <Field
           label={t('bots.welcome.template')}
           hint={rich(t('bots.welcome.templateHint'), {
-            user: <code className="rounded bg-surface-container px-1">{'{user}'}</code>,
-            server: <code className="rounded bg-surface-container px-1">{'{server}'}</code>,
+            user: <code className="rounded bg-surface-container px-1 font-mono text-text-secondary">{'{user}'}</code>,
+            server: <code className="rounded bg-surface-container px-1 font-mono text-text-secondary">{'{server}'}</code>,
           })}
         >
-          {(id, hintId) => (
+          {(ids) => (
             <>
-              <textarea
-                id={id}
-                aria-describedby={[templateNoteId, hintId].filter(Boolean).join(' ')}
+              <TextArea
+                {...ids}
+                aria-describedby={`${templateNoteId} ${ids['aria-describedby'] ?? ''}`}
                 rows={3}
                 maxLength={TEMPLATE_MAX_LENGTH}
                 value={template.value}
                 onChange={(event) => template.change(event.target.value)}
                 disabled={disabled}
-                className={inputClass}
               />
               <DefaultNote
                 id={templateNoteId}
@@ -288,27 +284,31 @@ export function WelcomeBotCard({
             </>
           )}
         </Field>
-        <div className="mt-3 rounded-lg border border-border-subtle bg-surface-container/40 p-3">
-          <p className="text-xs font-medium text-text-muted">{t('bots.welcome.preview')}</p>
+        <div className="mt-4 border-l-2 border-border-strong pl-4">
+          <p className={hintClass}>{t('bots.welcome.preview')}</p>
           <div className="mt-2 flex items-start gap-3">
             <BotAvatar size="sm" />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-sm font-medium text-text-primary">{name.value.trim() || defaultName}</span>
+                <span className="text-[0.9375rem] font-medium text-text-primary">{name.value.trim() || defaultName}</span>
                 <BotBadge />
               </div>
-              <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-text-secondary">{preview}</p>
+              <p className="mt-0.5 whitespace-pre-wrap break-words text-[0.9375rem] leading-6 text-text-primary">{preview}</p>
             </div>
           </div>
         </div>
       </div>
-      {notice ? <div className="mt-4"><Alert tone={notice.tone}>{notice.text}</Alert></div> : null}
-      <div className="mt-4 flex justify-end">
-        <button type="button" onClick={() => void save(enabled)} disabled={disabled} className={primaryButtonClass}>
+      {notice ? (
+        <NoticeBox tone={notice.tone} className="mt-5">
+          {notice.text}
+        </NoticeBox>
+      ) : null}
+      <div className="mt-5">
+        <Button variant="primary" onClick={() => void save(enabled)} disabled={disabled}>
           {saving ? t('bots.saving') : t('common.save')}
-        </button>
+        </Button>
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -382,7 +382,6 @@ export function ModerationBotCard({ bot, serverId, canMutate, onSaved }: CardPro
   }
 
   async function save(nextEnabled: boolean) {
-    if (!serverId) return;
     const built = buildSettings();
     if (!built.ok) {
       setNotice({ tone: 'danger', text: built.message });
@@ -411,11 +410,10 @@ export function ModerationBotCard({ bot, serverId, canMutate, onSaved }: CardPro
     setNotice({ tone: 'success', text: t('bots.saved') });
   }
 
-  const disabled = !canMutate || !serverId || saving;
-  const numberClass = `${inputClass} w-24`;
+  const disabled = !canMutate || saving;
 
   return (
-    <Card testId="moderation-bot-card">
+    <div data-testid="moderation-bot-card" className="py-6">
       <BuiltInHeader
         title={defaultName}
         description={t('bots.moderation.description')}
@@ -426,18 +424,17 @@ export function ModerationBotCard({ bot, serverId, canMutate, onSaved }: CardPro
         disabled={disabled}
       />
 
-      <div className="mt-5 grid gap-4 md:grid-cols-2">
+      <div className="mt-5 grid gap-5 md:grid-cols-2">
         <Field label={t('bots.field.name')}>
-          {(id) => (
+          {(ids) => (
             <>
-              <input
-                id={id}
+              <TextInput
+                {...ids}
                 aria-describedby={nameNoteId}
                 value={name.value}
                 maxLength={32}
                 onChange={(e) => name.change(e.target.value)}
                 disabled={disabled}
-                className={inputClass}
               />
               <DefaultNote id={nameNoteId} kind="name" isDefault={name.isDefault} onReset={name.reset} disabled={disabled} />
             </>
@@ -445,71 +442,67 @@ export function ModerationBotCard({ bot, serverId, canMutate, onSaved }: CardPro
         </Field>
       </div>
 
-      <div className="mt-4">
+      <div className="mt-5">
         <Field
           label={t('bots.moderation.blockedWords')}
           hint={t('bots.moderation.blockedWordsHint')}
         >
-          {(id, hintId) => (
-            <textarea
-              id={id}
-              aria-describedby={hintId}
+          {(ids) => (
+            <TextArea
+              {...ids}
               rows={5}
               value={words}
               onChange={(event) => setWords(event.target.value)}
               disabled={disabled}
-              className={`${inputClass} font-mono`}
+              className="font-mono text-[0.8125rem]"
               spellCheck={false}
             />
           )}
         </Field>
       </div>
 
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
+      <div className="mt-5 grid gap-5 md:grid-cols-2">
         <Field label={t('bots.moderation.linkPolicy')}>
-          {(id) => (
-            <select
-              id={id}
+          {(ids) => (
+            <Select
+              {...ids}
               value={linkPolicy}
               onChange={(event) => setLinkPolicy(event.target.value as LinkPolicy)}
               disabled={disabled}
-              className={inputClass}
             >
               <option value="allow">{t('bots.moderation.link.allow')}</option>
               <option value="block">{t('bots.moderation.link.block')}</option>
               <option value="allowlist">{t('bots.moderation.link.allowlist')}</option>
-            </select>
+            </Select>
           )}
         </Field>
         <Field label={t('bots.moderation.maxMentions')} hint={t('bots.moderation.maxMentionsHint')}>
-          {(id, hintId) => (
-            <input
-              id={id}
-              aria-describedby={hintId}
+          {(ids) => (
+            <TextInput
+              {...ids}
               type="number"
               min={0}
               max={MODERATION_LIMITS.maxMentions}
               value={maxMentions}
               onChange={(event) => setMaxMentions(event.target.value)}
               disabled={disabled}
-              className={numberClass}
+              className="w-24"
             />
           )}
         </Field>
       </div>
 
       {linkPolicy === 'allowlist' ? (
-        <div className="mt-4">
+        <div className="mt-5">
           <Field label={t('bots.moderation.allowedDomains')} hint={t('bots.moderation.allowedDomainsHint')}>
-            {(id, hintId) => (
-              <textarea
-                id={id}
-                aria-describedby={hintId}
+            {(ids) => (
+              <TextArea
+                {...ids}
                 rows={3}
                 value={domains}
                 onChange={(event) => setDomains(event.target.value)}
                 disabled={disabled}
-                className={`${inputClass} font-mono`}
+                className="font-mono text-[0.8125rem]"
                 spellCheck={false}
               />
             )}
@@ -517,7 +510,7 @@ export function ModerationBotCard({ bot, serverId, canMutate, onSaved }: CardPro
         </div>
       ) : null}
 
-      <div className="mt-5 divide-y divide-border-subtle rounded-lg border border-border-subtle">
+      <Rows className="mt-5 border-y border-border-subtle">
         <RateRuleRow
           title={t('bots.moderation.flood')}
           description={t('bots.moderation.floodHint')}
@@ -542,41 +535,40 @@ export function ModerationBotCard({ bot, serverId, canMutate, onSaved }: CardPro
           limits={{ max: MODERATION_LIMITS.repeatMax, window: MODERATION_LIMITS.repeatWindow }}
           disabled={disabled}
         />
-        <ToggleLine
-          title={t('bots.moderation.exemptStaff')}
-          description={t('bots.moderation.exemptStaffHint')}
+        <SwitchRow
+          label={t('bots.moderation.exemptStaff')}
+          hint={t('bots.moderation.exemptStaffHint')}
           checked={exemptStaff}
           onChange={setExemptStaff}
           disabled={disabled}
         />
-        <ToggleLine
-          title={t('bots.moderation.postNotice')}
-          description={t('bots.moderation.postNoticeHint')}
+        <SwitchRow
+          label={t('bots.moderation.postNotice')}
+          hint={t('bots.moderation.postNoticeHint')}
           checked={postNotice}
           onChange={setPostNotice}
           disabled={disabled}
         />
-      </div>
+      </Rows>
 
       {postNotice ? (
-        <div className="mt-4">
+        <div className="mt-5">
           <Field
             label={t('bots.moderation.noticeTemplate')}
             hint={rich(t('bots.moderation.noticeTemplateHint'), {
-              user: <code className="rounded bg-surface-container px-1">{'{user}'}</code>,
+              user: <code className="rounded bg-surface-container px-1 font-mono text-text-secondary">{'{user}'}</code>,
             })}
           >
-            {(id, hintId) => (
+            {(ids) => (
               <>
-                <textarea
-                  id={id}
-                  aria-describedby={[noticeNoteId, hintId].filter(Boolean).join(' ')}
+                <TextArea
+                  {...ids}
+                  aria-describedby={`${noticeNoteId} ${ids['aria-describedby'] ?? ''}`}
                   rows={2}
                   maxLength={TEMPLATE_MAX_LENGTH}
                   value={noticeTemplate.value}
                   onChange={(event) => noticeTemplate.change(event.target.value)}
                   disabled={disabled}
-                  className={inputClass}
                 />
                 <DefaultNote
                   id={noticeNoteId}
@@ -591,37 +583,17 @@ export function ModerationBotCard({ bot, serverId, canMutate, onSaved }: CardPro
         </div>
       ) : null}
 
-      <p className="mt-4 text-xs text-text-muted">{t('bots.moderation.auditNote')}</p>
-      {notice ? <div className="mt-4"><Alert tone={notice.tone}>{notice.text}</Alert></div> : null}
-      <div className="mt-4 flex justify-end">
-        <button type="button" onClick={() => void save(enabled)} disabled={disabled} className={primaryButtonClass}>
+      <Hint className="mt-5">{t('bots.moderation.auditNote')}</Hint>
+      {notice ? (
+        <NoticeBox tone={notice.tone} className="mt-5">
+          {notice.text}
+        </NoticeBox>
+      ) : null}
+      <div className="mt-5">
+        <Button variant="primary" onClick={() => void save(enabled)} disabled={disabled}>
           {saving ? t('bots.saving') : t('common.save')}
-        </button>
+        </Button>
       </div>
-    </Card>
-  );
-}
-
-function ToggleLine({
-  title,
-  description,
-  checked,
-  onChange,
-  disabled,
-}: {
-  title: string;
-  description: string;
-  checked: boolean;
-  onChange: (value: boolean) => void;
-  disabled: boolean;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-4 px-4 py-3">
-      <div>
-        <p className="text-sm font-medium text-text-primary">{title}</p>
-        <p className="mt-0.5 text-xs text-text-muted">{description}</p>
-      </div>
-      <Switch checked={checked} onChange={onChange} label={title} disabled={disabled} />
     </div>
   );
 }
@@ -651,46 +623,39 @@ function RateRuleRow({
 }) {
   const t = useT();
   return (
-    <div className="px-4 py-3">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium text-text-primary">{title}</p>
-          <p className="mt-0.5 text-xs text-text-muted">{description}</p>
-        </div>
-        <Switch checked={on} onChange={onToggle} label={title} disabled={disabled} />
-      </div>
+    <SwitchRow label={title} hint={description} checked={on} onChange={onToggle} disabled={disabled}>
       {on ? (
         <div className="mt-3 flex flex-wrap items-end gap-4">
           <Field label={t('bots.moderation.rateMax')}>
-            {(id) => (
-              <input
-                id={id}
+            {(ids) => (
+              <TextInput
+                {...ids}
                 type="number"
                 min={limits.max.min}
                 max={limits.max.max}
                 value={max}
                 onChange={(event) => onMax(event.target.value)}
                 disabled={disabled}
-                className={`${inputClass} w-24`}
+                className="w-24"
               />
             )}
           </Field>
           <Field label={t('bots.moderation.rateWindow')}>
-            {(id) => (
-              <input
-                id={id}
+            {(ids) => (
+              <TextInput
+                {...ids}
                 type="number"
                 min={limits.window.min}
                 max={limits.window.max}
                 value={windowSeconds}
                 onChange={(event) => onWindow(event.target.value)}
                 disabled={disabled}
-                className={`${inputClass} w-24`}
+                className="w-24"
               />
             )}
           </Field>
         </div>
       ) : null}
-    </div>
+    </SwitchRow>
   );
 }

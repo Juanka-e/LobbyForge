@@ -24,7 +24,7 @@ async function handleGet(_req: Request, ctx: RouteContext, bot: BotRow): Promise
   const denied = requireBotPermission(bot, 'read_members');
   if (denied) return denied;
   const { userId } = await ctx.params;
-  if (!z.string().uuid().safeParse(userId).success) return NOT_FOUND();
+  if (!z.guid().safeParse(userId).success) return NOT_FOUND();
   const membership = await getServerMember(getDb(), bot.serverId, userId);
   if (!membership) return NOT_FOUND();
   const [names, roleIds, roles] = await Promise.all([

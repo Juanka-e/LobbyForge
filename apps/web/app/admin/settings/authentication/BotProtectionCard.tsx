@@ -1,6 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useId, useState, type ReactNode } from 'react';
+import { Button } from '@/components/ui/Button';
+import { Checkbox, Field, Radio, Select, TextInput } from '@/components/ui/Controls';
+import { Badge, Hint, Notice, Section } from '@/components/ui/Page';
+import { labelClass } from '@/components/ui/styles';
 import { useT } from '@/lib/i18n/client';
 import type { Translator } from '@/lib/i18n/core';
 import {
@@ -50,13 +54,6 @@ const TOGGLE_SURFACES: Array<{ key: 'register' | 'invite_register' | 'guest' | '
   { key: 'guest', id: 'guest' },
   { key: 'password_reset', id: 'passwordReset' },
 ];
-
-const inputClass =
-  'w-full rounded-lg border border-border-strong bg-surface-raised px-3 py-2 text-sm text-text-primary outline-none focus:border-primary disabled:cursor-not-allowed disabled:opacity-60 read-only:text-text-secondary';
-const fieldLabel = 'mb-1.5 block text-xs text-text-muted';
-const secondaryButton =
-  'rounded-lg border border-border-strong px-3 py-1.5 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-raised hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40';
-const focusRing = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
 
 type SaveState = { state: 'idle' | 'saving' | 'saved' } | { state: 'error'; message: string };
 type TestState =
@@ -132,32 +129,25 @@ export default function BotProtectionCard({ notices }: { notices: PrivacyNoticeS
     return () => window.clearInterval(timer);
   }, []);
 
-  const header = (
-    <div className="mb-4">
-      <h2 id={`${ids}-title`} className="text-base font-semibold text-text-primary">
-        {t('adminSettings.botProtection.title')}
-      </h2>
-      <p className="mt-1 max-w-2xl text-sm text-text-secondary">{t('adminSettings.botProtection.description')}</p>
-    </div>
-  );
+  const title = t('adminSettings.botProtection.title');
+  const description = t('adminSettings.botProtection.description');
 
   if (load !== 'ready' || !saved || !draft) {
     return (
-      <section aria-labelledby={`${ids}-title`} className="rounded-xl border border-border-subtle bg-surface p-5">
-        {header}
+      <Section title={title} titleId={`${ids}-title`} description={description}>
         {load === 'error' ? (
-          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/40 bg-danger/10 p-4">
-            <p className="text-sm text-text-primary">{t('adminSettings.botProtection.loadFailed')}</p>
-            <button type="button" onClick={() => void fetchSettings()} className={secondaryButton}>
-              {t('adminSettings.botProtection.retry')}
-            </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <Notice tone="danger" role="alert" className="flex-1 basis-72">
+              {t('adminSettings.botProtection.loadFailed')}
+            </Notice>
+            <Button onClick={() => void fetchSettings()}>{t('adminSettings.botProtection.retry')}</Button>
           </div>
         ) : (
           <p role="status" className="text-sm text-text-muted">
             {t('adminSettings.botProtection.loading')}
           </p>
         )}
-      </section>
+      </Section>
     );
   }
 
@@ -244,102 +234,62 @@ export default function BotProtectionCard({ notices }: { notices: PrivacyNoticeS
   const breakerUntil = saved.breaker.open && isExternal(saved.provider) ? saved.breaker.until : null;
 
   return (
-    <section aria-labelledby={`${ids}-title`} className="rounded-xl border border-border-subtle bg-surface p-5">
-      {header}
-
+    <Section title={title} titleId={`${ids}-title`} description={description}>
       {saved.breaker.open && isExternal(saved.provider) ? (
-        <p role="status" className="mb-4 flex gap-2 rounded-xl border border-ember/40 bg-ember/10 px-3.5 py-2.5 text-sm text-text-primary">
-          <span className="material-symbols-outlined text-lg text-ember" aria-hidden>
-            warning
-          </span>
-          <span className="text-pretty">
-            {breakerUntil && isFuture(breakerUntil, now)
-              ? t('adminSettings.botProtection.breaker.openUntil', { provider: PRODUCT[saved.provider], time: formatTime(t, breakerUntil) })
-              : t('adminSettings.botProtection.breaker.open', { provider: PRODUCT[saved.provider] })}
-          </span>
-        </p>
+        <Notice tone="warning" role="status" className="mb-5">
+          {breakerUntil && isFuture(breakerUntil, now)
+            ? t('adminSettings.botProtection.breaker.openUntil', { provider: PRODUCT[saved.provider], time: formatTime(t, breakerUntil) })
+            : t('adminSettings.botProtection.breaker.open', { provider: PRODUCT[saved.provider] })}
+        </Notice>
       ) : null}
 
-      {/* Provider */}
-      <fieldset disabled={saved.locked.provider} className="min-w-0">
-        <legend className="mb-3 text-sm font-semibold text-text-primary">{t('adminSettings.botProtection.provider.legend')}</legend>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {PROVIDER_OPTIONS.map((option) => {
-            const active = draft.provider === option.value;
-            return (
-              <label
-                key={option.value}
-                className={`flex gap-3 rounded-xl border p-4 transition-colors ${
-                  saved.locked.provider ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'
-                } ${
-                  active
-                    ? 'border-primary-container bg-primary-container/10'
-                    : 'border-border-subtle bg-surface-container/40 hover:bg-surface-raised/50'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name={`${ids}-provider`}
-                  value={option.value}
-                  checked={active}
-                  onChange={() => chooseProvider(option.value)}
-                  className="mt-1"
-                />
-                <span className="min-w-0">
-                  <span className="flex flex-wrap items-center gap-2 text-sm font-medium text-text-primary">
-                    {t(`adminSettings.botProtection.provider.${option.value}.title`)}
-                    {option.recommended ? (
-                      <span className="rounded-full border border-success/40 bg-success/10 px-2 py-0.5 text-xs font-medium text-success">
-                        {t('adminSettings.botProtection.provider.recommended')}
-                      </span>
-                    ) : null}
-                  </span>
-                  <span className="mt-1 block text-sm text-text-secondary">
-                    {t(`adminSettings.botProtection.provider.${option.value}.description`)}
-                  </span>
+      <div className="grid gap-7">
+        <fieldset disabled={saved.locked.provider} className="min-w-0">
+          <legend className={`mb-1 ${labelClass}`}>{t('adminSettings.botProtection.provider.legend')}</legend>
+          {PROVIDER_OPTIONS.map((option) => (
+            <Radio
+              key={option.value}
+              name={`${ids}-provider`}
+              value={option.value}
+              checked={draft.provider === option.value}
+              disabled={saved.locked.provider}
+              onSelect={() => chooseProvider(option.value)}
+              label={
+                <span className="inline-flex flex-wrap items-center gap-2">
+                  {t(`adminSettings.botProtection.provider.${option.value}.title`)}
+                  {option.recommended ? <Badge tone="success">{t('adminSettings.botProtection.provider.recommended')}</Badge> : null}
                 </span>
-              </label>
-            );
-          })}
-        </div>
-        {saved.locked.provider ? <LockedNote name={LOCK_ENV.provider} /> : null}
-      </fieldset>
+              }
+              hint={t(`adminSettings.botProtection.provider.${option.value}.description`)}
+            />
+          ))}
+          {saved.locked.provider ? <LockedNote name={LOCK_ENV.provider} /> : null}
+        </fieldset>
 
-      {/* Keys */}
-      {external ? (
-        <Section title={t('adminSettings.botProtection.keys.title')}>
+        {external ? (
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="min-w-0">
-              <label htmlFor={`${ids}-site-key`} className={fieldLabel}>
-                {t('adminSettings.botProtection.keys.siteKey')}
-              </label>
-              <input
-                id={`${ids}-site-key`}
-                value={draft.siteKey}
-                readOnly={saved.locked.siteKey}
-                onChange={(event) => update({ siteKey: event.target.value })}
-                autoComplete="off"
-                spellCheck={false}
-                maxLength={256}
-                className={`${inputClass} font-mono`}
-              />
-              {saved.locked.siteKey ? <LockedNote name={LOCK_ENV.siteKey} /> : null}
-            </div>
-            <div className="min-w-0">
-              <SecretField
-                id={`${ids}-secret`}
-                saved={saved}
-                action={secret}
-                onChange={changeSecret}
-              />
-            </div>
+            <Field label={t('adminSettings.botProtection.keys.siteKey')}>
+              {(field) => (
+                <>
+                  <TextInput
+                    {...field}
+                    value={draft.siteKey}
+                    readOnly={saved.locked.siteKey}
+                    onChange={(event) => update({ siteKey: event.target.value })}
+                    autoComplete="off"
+                    spellCheck={false}
+                    maxLength={256}
+                    className="font-mono"
+                  />
+                  {saved.locked.siteKey ? <LockedNote name={LOCK_ENV.siteKey} /> : null}
+                </>
+              )}
+            </Field>
+            <SecretField saved={saved} action={secret} onChange={changeSecret} />
           </div>
-        </Section>
-      ) : null}
+        ) : null}
 
-      {/* Provider options */}
-      {draft.provider === 'altcha' ? (
-        <Section title={t('adminSettings.botProtection.options.title')}>
+        {draft.provider === 'altcha' ? (
           <ChoiceGroup
             name={`${ids}-difficulty`}
             legend={t('adminSettings.botProtection.options.altchaDifficulty')}
@@ -350,13 +300,12 @@ export default function BotProtectionCard({ notices }: { notices: PrivacyNoticeS
               { value: 'hard', label: t('adminSettings.botProtection.options.difficultyHard') },
             ]}
           />
-        </Section>
-      ) : null}
-      {draft.provider === 'turnstile' ? (
-        <Section title={t('adminSettings.botProtection.options.title')}>
+        ) : null}
+        {draft.provider === 'turnstile' ? (
           <ChoiceGroup
             name={`${ids}-appearance`}
             legend={t('adminSettings.botProtection.options.turnstileAppearance')}
+            description={t('adminSettings.botProtection.options.turnstileModeNote')}
             value={draft.options.turnstileAppearance}
             onChange={(value) => updateOptions({ turnstileAppearance: value })}
             choices={[
@@ -364,101 +313,89 @@ export default function BotProtectionCard({ notices }: { notices: PrivacyNoticeS
               { value: 'always', label: t('adminSettings.botProtection.options.appearanceAlways') },
             ]}
           />
-          <p className="mt-3 flex gap-2 text-sm text-text-secondary">
-            <span className="material-symbols-outlined text-lg text-text-muted" aria-hidden>
-              info
-            </span>
-            <span className="text-pretty">{t('adminSettings.botProtection.options.turnstileModeNote')}</span>
-          </p>
-        </Section>
-      ) : null}
-      {draft.provider === 'recaptcha' ? (
-        <Section title={t('adminSettings.botProtection.options.title')}>
+        ) : null}
+        {draft.provider === 'recaptcha' ? (
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="min-w-0">
-              <label htmlFor={`${ids}-version`} className={fieldLabel}>
-                {t('adminSettings.botProtection.options.recaptchaVersion')}
-              </label>
-              <select
-                id={`${ids}-version`}
-                value={draft.options.recaptchaVersion}
-                onChange={(event) => updateOptions({ recaptchaVersion: event.target.value as CaptchaOptions['recaptchaVersion'] })}
-                className={inputClass}
-              >
-                <option value="v3">{t('adminSettings.botProtection.options.versionV3')}</option>
-                <option value="v2_checkbox">{t('adminSettings.botProtection.options.versionV2Checkbox')}</option>
-                <option value="v2_invisible">{t('adminSettings.botProtection.options.versionV2Invisible')}</option>
-              </select>
-            </div>
+            <Field label={t('adminSettings.botProtection.options.recaptchaVersion')}>
+              {(field) => (
+                <Select
+                  {...field}
+                  value={draft.options.recaptchaVersion}
+                  onChange={(event) => updateOptions({ recaptchaVersion: event.target.value as CaptchaOptions['recaptchaVersion'] })}
+                >
+                  <option value="v3">{t('adminSettings.botProtection.options.versionV3')}</option>
+                  <option value="v2_checkbox">{t('adminSettings.botProtection.options.versionV2Checkbox')}</option>
+                  <option value="v2_invisible">{t('adminSettings.botProtection.options.versionV2Invisible')}</option>
+                </Select>
+              )}
+            </Field>
             {draft.options.recaptchaVersion === 'v3' ? (
-              <div className="min-w-0">
-                <label htmlFor={`${ids}-score`} className={fieldLabel}>
-                  {t('adminSettings.botProtection.options.recaptchaMinScore')}
-                </label>
-                <input
-                  id={`${ids}-score`}
-                  type="number"
-                  inputMode="decimal"
-                  min={MIN_SCORE.min}
-                  max={MIN_SCORE.max}
-                  step={MIN_SCORE.step}
-                  value={draft.options.recaptchaMinScore}
-                  aria-describedby={`${ids}-score-hint`}
-                  onChange={(event) => {
-                    const value = Number(event.target.value);
-                    if (Number.isFinite(value)) {
-                      updateOptions({ recaptchaMinScore: Math.min(MIN_SCORE.max, Math.max(MIN_SCORE.min, Math.round(value * 10) / 10)) });
-                    }
-                  }}
-                  className={inputClass}
-                />
-                <p id={`${ids}-score-hint`} className="mt-1.5 text-xs text-text-muted">
-                  {t('adminSettings.botProtection.options.minScoreHint')}
-                </p>
-              </div>
+              <Field
+                label={t('adminSettings.botProtection.options.recaptchaMinScore')}
+                hint={t('adminSettings.botProtection.options.minScoreHint')}
+              >
+                {(field) => (
+                  <TextInput
+                    {...field}
+                    type="number"
+                    inputMode="decimal"
+                    min={MIN_SCORE.min}
+                    max={MIN_SCORE.max}
+                    step={MIN_SCORE.step}
+                    value={draft.options.recaptchaMinScore}
+                    onChange={(event) => {
+                      const value = Number(event.target.value);
+                      if (Number.isFinite(value)) {
+                        updateOptions({ recaptchaMinScore: Math.min(MIN_SCORE.max, Math.max(MIN_SCORE.min, Math.round(value * 10) / 10)) });
+                      }
+                    }}
+                  />
+                )}
+              </Field>
             ) : null}
           </div>
-        </Section>
-      ) : null}
+        ) : null}
 
-      {/* Surfaces */}
-      <Section title={t('adminSettings.botProtection.surfaces.title')}>
-        <fieldset disabled={off} className="grid min-w-0 gap-3">
-          <legend className="sr-only">{t('adminSettings.botProtection.surfaces.title')}</legend>
-          {off ? <p className="text-sm text-text-muted">{t('adminSettings.botProtection.offNote')}</p> : null}
-          <div className="grid gap-3 md:grid-cols-2">
+        <fieldset disabled={off} className="min-w-0">
+          <legend className={`mb-1 ${labelClass}`}>{t('adminSettings.botProtection.surfaces.title')}</legend>
+          {off ? <Hint className="mb-2">{t('adminSettings.botProtection.offNote')}</Hint> : null}
+          <div className="grid gap-x-8 md:grid-cols-2">
             {TOGGLE_SURFACES.map((surface) => (
-              <Toggle
+              <Checkbox
                 key={surface.key}
                 checked={draft.surfaces[surface.key] === 'on'}
                 disabled={off}
                 label={t(`adminSettings.botProtection.surfaces.${surface.id}.label`)}
-                description={t(`adminSettings.botProtection.surfaces.${surface.id}.description`)}
+                hint={t(`adminSettings.botProtection.surfaces.${surface.id}.description`)}
                 onChange={(checked) => updateSurfaces({ [surface.key]: checked ? 'on' : 'off' } as Partial<CaptchaSurfaces>)}
               />
             ))}
           </div>
-          <div className="rounded-xl border border-border-subtle bg-surface-container/40 p-4">
-            <ChoiceGroup
-              name={`${ids}-login`}
-              legend={t('adminSettings.botProtection.surfaces.login.label')}
-              description={t('adminSettings.botProtection.surfaces.login.description')}
-              value={draft.surfaces.login}
-              disabled={off}
-              onChange={(value) => updateSurfaces({ login: value })}
-              choices={[
-                { value: 'off', label: t('adminSettings.botProtection.surfaces.login.off') },
-                { value: 'adaptive', label: t('adminSettings.botProtection.surfaces.login.adaptive') },
-                { value: 'always', label: t('adminSettings.botProtection.surfaces.login.always') },
-              ]}
-            />
-            {draft.surfaces.login === 'adaptive' ? (
-              <div className="mt-4 max-w-xs">
-                <label htmlFor={`${ids}-threshold`} className={fieldLabel}>
-                  {t('adminSettings.botProtection.surfaces.threshold')}
-                </label>
-                <input
-                  id={`${ids}-threshold`}
+        </fieldset>
+
+        <div>
+          <ChoiceGroup
+            name={`${ids}-login`}
+            legend={t('adminSettings.botProtection.surfaces.login.label')}
+            description={t('adminSettings.botProtection.surfaces.login.description')}
+            value={draft.surfaces.login}
+            disabled={off}
+            onChange={(value) => updateSurfaces({ login: value })}
+            choices={[
+              { value: 'off', label: t('adminSettings.botProtection.surfaces.login.off') },
+              { value: 'adaptive', label: t('adminSettings.botProtection.surfaces.login.adaptive') },
+              { value: 'always', label: t('adminSettings.botProtection.surfaces.login.always') },
+            ]}
+          />
+          {draft.surfaces.login === 'adaptive' ? (
+            <Field
+              className="mt-3 max-w-xs"
+              label={t('adminSettings.botProtection.surfaces.threshold')}
+              hint={t('adminSettings.botProtection.surfaces.thresholdHint')}
+            >
+              {(field) => (
+                <TextInput
+                  {...field}
                   type="number"
                   inputMode="numeric"
                   min={THRESHOLD.min}
@@ -466,89 +403,54 @@ export default function BotProtectionCard({ notices }: { notices: PrivacyNoticeS
                   step={1}
                   value={draft.options.loginFailureThreshold}
                   disabled={off}
-                  aria-describedby={`${ids}-threshold-hint`}
                   onChange={(event) => {
                     const value = Math.round(Number(event.target.value));
                     if (Number.isFinite(value)) {
                       updateOptions({ loginFailureThreshold: Math.min(THRESHOLD.max, Math.max(THRESHOLD.min, value)) });
                     }
                   }}
-                  className={inputClass}
                 />
-                <p id={`${ids}-threshold-hint`} className="mt-1.5 text-xs text-text-muted">
-                  {t('adminSettings.botProtection.surfaces.thresholdHint')}
-                </p>
-              </div>
-            ) : null}
-          </div>
-        </fieldset>
-      </Section>
+              )}
+            </Field>
+          ) : null}
+        </div>
 
-      {/* Attack mode */}
-      <Section title={t('adminSettings.botProtection.attack.title')}>
-        <Toggle
-          checked={draft.attackMode}
-          disabled={off}
-          label={t('adminSettings.botProtection.attack.label')}
-          description={t('adminSettings.botProtection.attack.description')}
-          onChange={(checked) => update({ attackMode: checked })}
-        />
-        {autoAttack ? (
-          <p role="status" className="mt-3 flex gap-2 rounded-xl border border-ember/40 bg-ember/10 px-3.5 py-2.5 text-sm text-text-primary">
-            <span className="material-symbols-outlined text-lg text-ember" aria-hidden>
-              shield
-            </span>
-            <span className="text-pretty">
+        <div>
+          <Checkbox
+            checked={draft.attackMode}
+            disabled={off}
+            label={t('adminSettings.botProtection.attack.label')}
+            hint={t('adminSettings.botProtection.attack.description')}
+            onChange={(checked) => update({ attackMode: checked })}
+          />
+          {autoAttack ? (
+            <Notice tone="warning" icon="shield" role="status" className="mt-3">
               {t('adminSettings.botProtection.attack.auto', { time: formatTime(t, autoAttack) })}
-            </span>
-          </p>
-        ) : null}
-      </Section>
-
-      {/* Test */}
-      <Section title={t('adminSettings.botProtection.test.title')}>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <button
-            type="button"
-            onClick={() => void runTest()}
-            disabled={test.state === 'running' || off}
-            className={`${secondaryButton} inline-flex shrink-0 items-center justify-center gap-2 px-4 py-2`}
-          >
-            <span className="material-symbols-outlined text-lg" aria-hidden>
-              network_check
-            </span>
-            {test.state === 'running' ? t('adminSettings.botProtection.test.running') : t('adminSettings.botProtection.test.button')}
-          </button>
-          <div className="min-h-5 min-w-0 text-sm" aria-live="polite">
-            {test.state === 'done' ? <TestOutcome result={test.result} detail={test.detail} /> : null}
-            {test.state === 'error' ? <span className="text-danger">{t('adminSettings.botProtection.test.failed')}</span> : null}
-          </div>
+            </Notice>
+          ) : null}
         </div>
-        {dirty && external ? (
-          <p className="mt-2 text-xs text-text-muted">{t('adminSettings.botProtection.test.unsavedNote')}</p>
-        ) : null}
-      </Section>
+      </div>
 
-      {/* Save */}
-      <div className="mt-5 flex flex-col gap-3 border-t border-border-subtle pt-5 sm:flex-row sm:items-center sm:justify-between">
-        <p className="min-h-5 text-sm" aria-live="polite">
-          {save.state === 'saved' ? <span className="text-success">{t('adminSettings.botProtection.saved')}</span> : null}
-          {save.state === 'error' ? <span className="text-danger">{save.message}</span> : null}
-          {save.state === 'idle' && dirty ? <span className="text-text-secondary">{t('adminSettings.botProtection.unsaved')}</span> : null}
-        </p>
-        <div className="flex gap-2">
-          <button type="button" onClick={resetDraft} disabled={!dirty || saving} className={`${secondaryButton} px-4 py-2`}>
+      <div className="mt-7 flex flex-wrap items-center gap-2">
+        <Button variant="primary" onClick={() => void saveSettings()} disabled={!dirty || saving}>
+          {saving ? t('adminSettings.common.saving') : t('adminSettings.botProtection.save')}
+        </Button>
+        {dirty ? (
+          <Button variant="ghost" onClick={resetDraft} disabled={saving}>
             {t('adminSettings.common.reset')}
-          </button>
-          <button
-            type="button"
-            onClick={() => void saveSettings()}
-            disabled={!dirty || saving}
-            className={`rounded-lg bg-primary-container px-4 py-2 text-sm font-semibold text-on-primary-container transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 ${focusRing}`}
-          >
-            {saving ? t('adminSettings.common.saving') : t('adminSettings.botProtection.save')}
-          </button>
-        </div>
+          </Button>
+        ) : null}
+        <Button className="ml-auto" icon="network_check" onClick={() => void runTest()} disabled={test.state === 'running' || off}>
+          {test.state === 'running' ? t('adminSettings.botProtection.test.running') : t('adminSettings.botProtection.test.button')}
+        </Button>
+      </div>
+      {dirty && external ? <Hint className="mt-2">{t('adminSettings.botProtection.test.unsavedNote')}</Hint> : null}
+      <div aria-live="polite" className="mt-3 grid gap-2 empty:hidden">
+        {save.state === 'saved' ? <Notice tone="success">{t('adminSettings.botProtection.saved')}</Notice> : null}
+        {save.state === 'error' ? <Notice tone="danger">{save.message}</Notice> : null}
+        {save.state === 'idle' && dirty ? <Hint>{t('adminSettings.botProtection.unsaved')}</Hint> : null}
+        {test.state === 'done' ? <TestOutcome result={test.result} detail={test.detail} /> : null}
+        {test.state === 'error' ? <Notice tone="danger">{t('adminSettings.botProtection.test.failed')}</Notice> : null}
       </div>
 
       {privacyFor ? (
@@ -562,56 +464,19 @@ export default function BotProtectionCard({ notices }: { notices: PrivacyNoticeS
           }}
         />
       ) : null}
-    </section>
-  );
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="mt-5 border-t border-border-subtle pt-5">
-      <h3 className="mb-3 text-sm font-semibold text-text-primary">{title}</h3>
-      {children}
-    </div>
+    </Section>
   );
 }
 
 function LockedNote({ name }: { name: string }) {
   const t = useT();
   return (
-    <p className="mt-2 flex items-center gap-1.5 text-xs text-text-muted">
-      <span className="material-symbols-outlined text-sm" aria-hidden>
+    <p className="mt-1.5 flex items-center gap-1.5 text-[0.8125rem] leading-5 text-text-muted">
+      <span className="material-symbols-outlined text-[16px]" aria-hidden>
         lock
       </span>
       <span>{t('adminSettings.botProtection.lockedBy', { name })}</span>
     </p>
-  );
-}
-
-function Toggle(props: {
-  checked: boolean;
-  disabled?: boolean;
-  label: string;
-  description: string;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <label
-      className={`flex gap-3 rounded-xl border border-border-subtle bg-surface-container/40 p-4 ${
-        props.disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
-      }`}
-    >
-      <input
-        type="checkbox"
-        checked={props.checked}
-        disabled={props.disabled}
-        onChange={(event) => props.onChange(event.target.checked)}
-        className="mt-1"
-      />
-      <span>
-        <span className="block text-sm font-medium text-text-primary">{props.label}</span>
-        <span className="mt-1 block text-sm text-text-secondary">{props.description}</span>
-      </span>
-    </label>
   );
 }
 
@@ -626,142 +491,105 @@ function ChoiceGroup<T extends string>(props: {
 }) {
   return (
     <fieldset disabled={props.disabled} className="min-w-0">
-      <legend className="text-sm font-medium text-text-primary">{props.legend}</legend>
-      {props.description ? <p className="mt-1 text-sm text-text-secondary">{props.description}</p> : null}
-      <div className="mt-3 flex flex-wrap gap-2">
-        {props.choices.map((choice) => {
-          const active = props.value === choice.value;
-          return (
-            <label
-              key={choice.value}
-              className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary ${
-                props.disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
-              } ${
-                active
-                  ? 'border-primary-container bg-primary-container/10 text-text-primary'
-                  : 'border-border-subtle bg-surface-container/40 text-text-secondary hover:bg-surface-raised/50'
-              }`}
-            >
-              <input
-                type="radio"
-                name={props.name}
-                value={choice.value}
-                checked={active}
-                onChange={() => props.onChange(choice.value)}
-              />
-              {choice.label}
-            </label>
-          );
-        })}
+      <legend className={labelClass}>{props.legend}</legend>
+      {props.description ? <Hint>{props.description}</Hint> : null}
+      <div className="mt-1 flex flex-wrap gap-x-6">
+        {props.choices.map((choice) => (
+          <Radio
+            key={choice.value}
+            name={props.name}
+            value={choice.value}
+            checked={props.value === choice.value}
+            disabled={props.disabled}
+            onSelect={() => props.onChange(choice.value)}
+            label={choice.label}
+          />
+        ))}
       </div>
     </fieldset>
   );
 }
 
 function SecretField({
-  id,
   saved,
   action,
   onChange,
 }: {
-  id: string;
   saved: AdminCaptchaSettings;
   action: SecretAction;
   onChange: (next: SecretAction) => void;
 }) {
   const t = useT();
-  const label = (
-    <label htmlFor={id} className={fieldLabel}>
-      {t('adminSettings.botProtection.keys.secretKey')}
-    </label>
-  );
-  const hint = (
-    <p id={`${id}-hint`} className="mt-1.5 text-xs text-text-muted">
-      {t('adminSettings.botProtection.keys.secretHint')}
-    </p>
+  const name = t('adminSettings.botProtection.keys.secretKey');
+  const hint = t('adminSettings.botProtection.keys.secretHint');
+
+  // Nothing to type in: what is stored, in words, and what can be done with it.
+  const settled = (text: ReactNode, actions?: ReactNode, note?: ReactNode) => (
+    <div className="min-w-0">
+      <p className={`mb-1.5 ${labelClass}`}>{name}</p>
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
+        <span className="text-sm text-text-secondary">{text}</span>
+        {actions ? <span className="flex gap-2">{actions}</span> : null}
+      </div>
+      {note}
+    </div>
   );
 
   if (saved.locked.secretKey) {
-    return (
-      <>
-        <span className={fieldLabel}>{t('adminSettings.botProtection.keys.secretKey')}</span>
-        <p className="rounded-lg border border-border-subtle bg-surface-raised px-3 py-2 text-sm text-text-secondary">
-          {t('adminSettings.botProtection.keys.secretFromEnv')}
-        </p>
-        <LockedNote name={LOCK_ENV.secretKey} />
-      </>
-    );
+    return settled(t('adminSettings.botProtection.keys.secretFromEnv'), null, <LockedNote name={LOCK_ENV.secretKey} />);
   }
-
   if (saved.secretSet && action.kind === 'keep') {
-    return (
+    return settled(
+      saved.secretHint
+        ? t('adminSettings.botProtection.keys.secretSaved', { hint: saved.secretHint })
+        : t('adminSettings.botProtection.keys.secretSavedNoHint'),
       <>
-        <span className={fieldLabel}>{t('adminSettings.botProtection.keys.secretKey')}</span>
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface-raised px-3 py-1.5">
-          <span className="text-sm text-text-secondary">
-            {saved.secretHint
-              ? t('adminSettings.botProtection.keys.secretSaved', { hint: saved.secretHint })
-              : t('adminSettings.botProtection.keys.secretSavedNoHint')}
-          </span>
-          <span className="flex gap-2">
-            <button type="button" onClick={() => onChange({ kind: 'replace', value: '' })} className={secondaryButton}>
-              {t('adminSettings.botProtection.keys.replace')}
-            </button>
-            <button type="button" onClick={() => onChange({ kind: 'clear' })} className={secondaryButton}>
-              {t('adminSettings.botProtection.keys.clear')}
-            </button>
-          </span>
-        </div>
-        {hint}
-      </>
+        <Button size="sm" onClick={() => onChange({ kind: 'replace', value: '' })}>
+          {t('adminSettings.botProtection.keys.replace')}
+        </Button>
+        <Button size="sm" variant="danger" onClick={() => onChange({ kind: 'clear' })}>
+          {t('adminSettings.botProtection.keys.clear')}
+        </Button>
+      </>,
+      <Hint className="mt-1.5">{hint}</Hint>
     );
   }
-
   if (action.kind === 'clear') {
-    return (
-      <>
-        <span className={fieldLabel}>{t('adminSettings.botProtection.keys.secretKey')}</span>
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger/40 bg-danger/10 px-3 py-1.5">
-          <span className="text-sm text-text-primary">{t('adminSettings.botProtection.keys.clearPending')}</span>
-          <button type="button" onClick={() => onChange({ kind: 'keep' })} className={secondaryButton}>
-            {t('adminSettings.botProtection.keys.undo')}
-          </button>
-        </div>
-      </>
+    return settled(
+      t('adminSettings.botProtection.keys.clearPending'),
+      <Button size="sm" onClick={() => onChange({ kind: 'keep' })}>
+        {t('adminSettings.botProtection.keys.undo')}
+      </Button>
     );
   }
 
-  const value = action.kind === 'replace' ? action.value : '';
   return (
-    <>
-      {label}
-      <div className="flex gap-2">
-        <input
-          id={id}
-          type="password"
-          value={value}
-          onChange={(event) => onChange({ kind: 'replace', value: event.target.value })}
-          autoComplete="new-password"
-          spellCheck={false}
-          maxLength={512}
-          data-1p-ignore="true"
-          data-lpignore="true"
-          placeholder={
-            saved.secretSet
-              ? t('adminSettings.botProtection.keys.newSecretPlaceholder')
-              : t('adminSettings.botProtection.keys.secretNotSet')
-          }
-          aria-describedby={`${id}-hint`}
-          className={`${inputClass} font-mono`}
-        />
-        {saved.secretSet ? (
-          <button type="button" onClick={() => onChange({ kind: 'keep' })} className={`${secondaryButton} shrink-0`}>
-            {t('adminSettings.botProtection.keys.keepSaved')}
-          </button>
-        ) : null}
-      </div>
-      {hint}
-    </>
+    <Field label={name} hint={hint}>
+      {(field) => (
+        <div className="flex gap-2">
+          <TextInput
+            {...field}
+            type="password"
+            value={action.kind === 'replace' ? action.value : ''}
+            onChange={(event) => onChange({ kind: 'replace', value: event.target.value })}
+            autoComplete="new-password"
+            spellCheck={false}
+            maxLength={512}
+            data-1p-ignore="true"
+            data-lpignore="true"
+            placeholder={
+              saved.secretSet
+                ? t('adminSettings.botProtection.keys.newSecretPlaceholder')
+                : t('adminSettings.botProtection.keys.secretNotSet')
+            }
+            className="font-mono"
+          />
+          {saved.secretSet ? (
+            <Button onClick={() => onChange({ kind: 'keep' })}>{t('adminSettings.botProtection.keys.keepSaved')}</Button>
+          ) : null}
+        </div>
+      )}
+    </Field>
   );
 }
 
@@ -786,17 +614,10 @@ const TEST_DETAIL_KEYS: Record<string, string> = {
 function TestOutcome({ result, detail }: { result: CaptchaTestResult; detail: string | null }) {
   const t = useT();
   const detailKey = detail && Object.hasOwn(TEST_DETAIL_KEYS, detail) ? TEST_DETAIL_KEYS[detail] : null;
-  const tone = result === 'ok' ? 'text-success' : result === 'not_applicable' ? 'text-text-secondary' : 'text-danger';
-  const icon = result === 'ok' ? 'check_circle' : result === 'not_applicable' ? 'info' : 'error';
   return (
-    <span className={`flex items-start gap-1.5 ${tone}`}>
-      <span className="material-symbols-outlined text-lg" aria-hidden>
-        {icon}
-      </span>
-      <span className="min-w-0">
-        <span className="block">{t(TEST_RESULT_KEYS[result])}</span>
-        {detailKey ? <span className="mt-0.5 block text-pretty text-xs text-text-secondary">{t(detailKey)}</span> : null}
-      </span>
-    </span>
+    <Notice tone={result === 'ok' ? 'success' : result === 'not_applicable' ? 'neutral' : 'danger'}>
+      <span className="block">{t(TEST_RESULT_KEYS[result])}</span>
+      {detailKey ? <span className="mt-0.5 block text-pretty text-[0.8125rem] text-text-secondary">{t(detailKey)}</span> : null}
+    </Notice>
   );
 }

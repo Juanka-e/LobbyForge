@@ -101,15 +101,14 @@ describe('JoinRequestsSection', () => {
   it('reject asks first; cancelling the prompt sends nothing', async () => {
     respond = (call) =>
       call.method === 'POST' ? Response.json({ request: { id: 'req-1', status: 'rejected' } }) : listing([request()]);
-    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
-    vi.stubGlobal('confirm', confirm);
     renderSection();
     const reject = await screen.findByRole('button', { name: 'Reject Ada' });
     fireEvent.click(reject);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(calls.some((c) => c.method === 'POST')).toBe(false);
     fireEvent.click(reject);
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }));
     expect(await screen.findByText('The request from Ada was rejected.')).toBeTruthy();
-    expect(confirm).toHaveBeenCalledTimes(2);
     expect(calls.find((c) => c.method === 'POST')!.body).toEqual({ action: 'reject' });
     expect(refresh).not.toHaveBeenCalled();
   });

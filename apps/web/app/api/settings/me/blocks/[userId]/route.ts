@@ -8,7 +8,7 @@ import { withApiSecurity } from '@/lib/security-headers';
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
-const ParamsSchema = z.object({ userId: z.string().uuid() }).strict();
+const ParamsSchema = z.object({ userId: z.guid() }).strict();
 
 /**
  * DELETE /api/settings/me/blocks/[userId] -> { success: true }

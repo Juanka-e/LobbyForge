@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { I18nProvider } from '@/lib/i18n/client';
 import { providerPropsFor } from '@/lib/i18n/catalogue';
 import MyAccountBody from '../MyAccountBody';
@@ -39,10 +39,10 @@ function submitChange(labels: { change: string; submit: string }) {
   fireEvent.change(inputs[0], { target: { value: 'old password 1!' } });
   fireEvent.change(inputs[1], { target: { value: 'brand new password 2!' } });
   fireEvent.change(inputs[2], { target: { value: 'brand new password 2!' } });
-  fireEvent.click(screen.getByRole('button', { name: labels.submit }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: labels.submit }));
 }
 
-const EN = { change: 'Change', submit: 'Update Password' };
+const EN = { change: 'Change password', submit: 'Change password' };
 
 afterEach(() => {
   cleanup();
@@ -65,7 +65,7 @@ describe('MyAccountBody — password change', () => {
     );
     expect(screen.getByRole('link', { name: 'Active Sessions' })).toHaveAttribute('href', '/settings/active-sessions');
     // The dialog closed: no failure message, no submit button left.
-    await waitFor(() => expect(screen.queryByRole('button', { name: EN.submit })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.queryByText('Password could not be changed.')).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith('/api/auth/password', expect.objectContaining({ method: 'POST' }));
   });
@@ -73,7 +73,7 @@ describe('MyAccountBody — password change', () => {
   it('words the warning in the viewer\'s language', async () => {
     respondWith(200, { status: 'changed', warning: 'sessions_not_revoked' });
     renderBody('tr');
-    submitChange({ change: 'Değiştir', submit: 'Şifreyi güncelle' });
+    submitChange({ change: 'Şifreyi değiştir', submit: 'Şifreyi değiştir' });
 
     const warning = await screen.findByRole('alert');
     expect(warning).toHaveTextContent(
@@ -97,7 +97,7 @@ describe('MyAccountBody — password change', () => {
 
     expect(await screen.findByText('Your current password is incorrect.')).toBeInTheDocument();
     expect(screen.queryByText('English text from the server')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: EN.submit })).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 });
@@ -113,13 +113,13 @@ describe('MyAccountBody — password change rate limit', () => {
 
     expect(await screen.findByText('Too many attempts. Try again in 14 minutes.')).toBeInTheDocument();
     expect(screen.queryByText('Rate limit exceeded')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: EN.submit })).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
   it('in Turkish too', async () => {
     respondWith(429, { error: 'Rate limit exceeded', retryAfter: 30 });
     renderBody('tr');
-    submitChange({ change: 'Değiştir', submit: 'Şifreyi güncelle' });
+    submitChange({ change: 'Şifreyi değiştir', submit: 'Şifreyi değiştir' });
 
     expect(await screen.findByText('Çok fazla deneme yapıldı. 1 dakika sonra tekrar dene.')).toBeInTheDocument();
   });

@@ -485,6 +485,16 @@ jobs:
         run: |
           pnpm --filter @lobbyforge/web exec playwright test voice-ui-audio.spec.ts --workers=1
 
+      # The lobby shell (live strip, jump to, search, unread, cancelling a
+      # join, the phone's members panel) and what reaches an open lobby
+      # without a reload.
+      - name: Lobby shell through the real UI
+        env:
+          LF_E2E_REDIS_CONTAINER: lobbyforge-redis
+          LF_E2E_POSTGRES_CONTAINER: lobbyforge-postgres
+        run: |
+          pnpm --filter @lobbyforge/web exec playwright test lobby-shell.spec.ts lobby-polish.spec.ts --workers=1
+
       # V5-004: destructive backup drill against a disposable postgres —
       # prove backup -> destroy -> restore -> verify on every push.
       - name: Destructive backup drill

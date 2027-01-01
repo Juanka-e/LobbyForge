@@ -15,7 +15,7 @@ const PatchSchema = z
   .object({
     enabled: z.boolean(),
     /** null = no restriction; else the command runs only in these channels. */
-    channelIds: z.array(z.string().uuid()).min(1).max(500).nullable(),
+    channelIds: z.array(z.guid()).min(1).max(500).nullable(),
   })
   .strict()
   .partial()
@@ -36,7 +36,7 @@ async function handlePatch(req: Request, ctx: RouteContext): Promise<NextRespons
   const { id: serverId, botId, commandId } = await ctx.params;
   const auth = await requireBotManager(req, serverId);
   if (!auth.ok) return auth.response;
-  const uuid = z.string().uuid();
+  const uuid = z.guid();
   const bot = uuid.safeParse(botId).success ? await getBotById(getDb(), botId) : null;
   const command = bot && uuid.safeParse(commandId).success ? await getBotCommandById(getDb(), commandId) : null;
   if (!bot || bot.serverId !== serverId || !command || command.botId !== bot.id) {

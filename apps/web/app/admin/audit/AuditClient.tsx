@@ -1,6 +1,11 @@
 'use client';
 
 import { useMemo, useState, type ReactNode } from 'react';
+import { Button } from '@/components/ui/Button';
+import { SearchInput, Select } from '@/components/ui/Controls';
+import { EmptyState, Notice, PageHeader } from '@/components/ui/Page';
+import { FOCUS_RING } from '@/components/ui/styles';
+import { relativeTime } from '@/lib/relative-time';
 import { useT } from '@/lib/i18n/client';
 import type { Translator } from '@/lib/i18n/core';
 import { rich } from '@/lib/i18n/rich';
@@ -58,17 +63,21 @@ const FILTERS: Category[] = [
   'other',
 ];
 
+/** Rows drawn at once; the rest wait for "Show more". */
+const PAGE = 50;
+
 export default function AuditClient({
   entries,
-  loadError,
+  loadFailed = false,
 }: {
   entries: AuditEntryView[];
-  loadError: string | null;
+  loadFailed?: boolean;
 }) {
   const t = useT();
   const systemActor = t('admin.audit.systemActor');
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<Category>('all');
+  const [shown, setShown] = useState(PAGE);
   const [sort, setSort] = useState<'newest' | 'oldest'>('newest');
 
   const decorated = useMemo(
@@ -147,106 +156,84 @@ export default function AuditClient({
   }
 
   return (
-    <section className="mx-auto max-w-5xl pb-32">
-      <header className="mb-6 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold text-text-primary">{t('admin.audit.title')}</h1>
-          <p className="mt-1 text-sm text-text-secondary">{t('admin.audit.intro')}</p>
-        </div>
-        <button
-          type="button"
-          onClick={exportCsv}
-          disabled={visibleEntries.length === 0}
-          className="inline-flex items-center justify-center gap-2 rounded-lg border border-border-subtle bg-surface-raised px-4 py-2 text-sm font-medium text-text-primary transition-colors hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <span className="material-symbols-outlined text-lg" aria-hidden>
-            download
-          </span>
-          {t('admin.audit.exportCsv')}
-        </button>
-      </header>
+    <>
+      <PageHeader
+        title={t('admin.audit.title')}
+        description={t('admin.audit.intro')}
+        actions={
+          <Button icon="download" onClick={exportCsv} disabled={visibleEntries.length === 0}>
+            {t('admin.audit.exportCsv')}
+          </Button>
+        }
+      />
 
-      <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <SummaryCard label={t('admin.audit.summary.loaded')} value={entries.length} />
-        <SummaryCard
-          label={t('admin.audit.summary.moderation')}
-          value={counts.get('moderation') ?? 0}
-          tone="danger"
-        />
-        <SummaryCard
-          label={t('admin.audit.summary.roles')}
-          value={counts.get('roles') ?? 0}
-          tone="tertiary"
-        />
-        <SummaryCard
-          label={t('admin.audit.summary.invites')}
-          value={counts.get('invites') ?? 0}
-          tone="muted"
-        />
-      </div>
+      {loadFailed ? (
+        <Notice tone="danger" className="mb-6">
+          {t('admin.audit.loadError')}
+        </Notice>
+      ) : null}
 
-      <div className="mb-5 rounded-xl border border-border-subtle bg-surface p-4">
-        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_180px]">
-          <label className="flex min-w-0 items-center gap-3 rounded-lg border border-border-subtle bg-surface-container px-3 py-2">
-            <span className="material-symbols-outlined text-lg text-text-muted" aria-hidden>
-              search
-            </span>
-            <input
+      {entries.length > 0 ? (
+        <>
+          <div className="mb-3 flex flex-wrap gap-2">
+            <SearchInput
+              label={t('admin.audit.searchLabel')}
+              placeholder={t('admin.audit.searchPlaceholder')}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              aria-label={t('admin.audit.searchLabel')}
-              placeholder={t('admin.audit.searchPlaceholder')}
-              className="min-w-0 flex-1 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
+              className="flex-1 basis-full sm:basis-60"
             />
-          </label>
-          <select
-            value={sort}
-            onChange={(event) => setSort(event.target.value === 'oldest' ? 'oldest' : 'newest')}
-            aria-label={t('admin.audit.sortLabel')}
-            className="rounded-lg border border-border-subtle bg-surface-container px-3 py-2 text-sm text-text-primary outline-none"
-          >
-            <option value="newest">{t('admin.audit.sortNewest')}</option>
-            <option value="oldest">{t('admin.audit.sortOldest')}</option>
-          </select>
-        </div>
-
-        <div className="mt-3 flex gap-2 overflow-x-auto pb-1">
-          {FILTERS.map((filter) => {
-            const active = filter === category;
-            return (
+            <Select
+              value={sort}
+              onChange={(event) => setSort(event.target.value === 'oldest' ? 'oldest' : 'newest')}
+              aria-label={t('admin.audit.sortLabel')}
+              className="w-44 flex-none"
+            >
+              <option value="newest">{t('admin.audit.sortNewest')}</option>
+              <option value="oldest">{t('admin.audit.sortOldest')}</option>
+            </Select>
+          </div>
+          {/* Only the kinds there is something to show for. */}
+          <div className="mb-4 flex flex-wrap gap-1" role="group" aria-label={t('admin.audit.filterLabel')}>
+            {FILTERS.filter((filter) => filter === 'all' || filter === category || (counts.get(filter) ?? 0) > 0).map((filter) => (
               <button
                 key={filter}
                 type="button"
-                onClick={() => setCategory(filter)}
-                className={`shrink-0 rounded-full border px-3 py-1.5 text-xs transition-colors ${
-                  active
-                    ? 'border-primary-container bg-primary-container/15 text-primary'
-                    : 'border-border-subtle bg-surface-container text-text-secondary hover:text-text-primary'
+                aria-pressed={filter === category}
+                onClick={() => {
+                  setCategory(filter);
+                  setShown(PAGE);
+                }}
+                className={`h-8 rounded-lg px-3 text-[0.8125rem] font-medium tabular-nums transition-colors duration-150 ${FOCUS_RING} ${
+                  filter === category
+                    ? 'bg-surface-container-high text-text-primary'
+                    : 'text-text-secondary hover:bg-surface-container hover:text-text-primary'
                 }`}
               >
                 {t(CATEGORY_LABEL_KEYS[filter])} ({counts.get(filter) ?? 0})
               </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {loadError ? (
-        <div className="mb-4 rounded-lg border border-danger/40 bg-danger/10 p-4 text-sm text-danger">
-          {t('admin.audit.loadError', { error: loadError })}
-        </div>
+            ))}
+          </div>
+        </>
       ) : null}
 
-      <div className="flex flex-col gap-2">
-        {visibleEntries.length === 0 ? (
-          <div className="rounded-xl border border-border-subtle bg-surface p-6 text-center text-sm text-text-muted">
-            {entries.length === 0 ? t('admin.audit.empty') : t('admin.audit.noMatch')}
-          </div>
-        ) : (
-          visibleEntries.map((entry) => <AuditRow key={entry.id} entry={entry} />)
-        )}
-      </div>
-    </section>
+      {visibleEntries.length === 0 ? (
+        loadFailed ? null : (
+          <EmptyState icon="history" title={entries.length === 0 ? t('admin.audit.empty') : t('admin.audit.noMatch')} />
+        )
+      ) : (
+        <div className="divide-y divide-border-subtle border-t border-border-subtle">
+          {visibleEntries.slice(0, shown).map((entry) => (
+            <AuditRow key={entry.id} entry={entry} />
+          ))}
+        </div>
+      )}
+      {visibleEntries.length > shown ? (
+        <Button className="mt-4" onClick={() => setShown((count) => count + PAGE)}>
+          {t('admin.audit.showMore')}
+        </Button>
+      ) : null}
+    </>
   );
 }
 
@@ -256,96 +243,69 @@ function AuditRow({
   entry: AuditEntryView & { category: Category; metadataText: string; timestamp: number };
 }) {
   const t = useT();
-  const { icon, tone } = describeAction(entry.action);
+  const { icon, danger = false } = describeAction(entry.action);
   const targetKind = entry.targetType ? targetTypeLabel(t, entry.targetType) : null;
-  // "user: Ayşe (0a1b2c3d…)" — the full id stays in the tooltip, the
-  // search box and the CSV export.
-  const targetText = entry.targetId
-    ? entry.targetName
+  // "user: Ayşe (0a1b2c3d…)". A bare id is shown for a person only (an
+  // account that is gone); for anything else it tells nobody anything: the
+  // search box and the CSV export have it.
+  const targetText =
+    entry.targetId && entry.targetName
       ? auditTargetLabel(t, entry)
-      : truncate(entry.targetId, 24)
-    : null;
-  const target = targetKind ? `${targetKind}${targetText ? `: ${targetText}` : ''}` : null;
+      : entry.targetId && entry.targetType === 'user'
+        ? truncate(entry.targetId, 24)
+        : null;
+  const target = targetKind && targetText ? `${targetKind}: ${targetText}` : null;
   const summary = renderSummary(t, entry);
 
   return (
-    <article className="rounded-xl border border-border-subtle bg-surface p-4 transition-colors hover:bg-surface-raised/40">
-      <div className="flex items-start gap-4">
-        <div
-          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border ${tone.classes.bg} ${tone.classes.border}`}
-        >
-          <span className={`material-symbols-outlined text-lg ${tone.classes.icon}`} aria-hidden>
-            {icon}
-          </span>
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm">
-            <span className="font-medium text-text-primary">
-              {entry.actorName ?? t('admin.audit.systemActor')}
-            </span>
-            <span className="text-text-secondary">{actionLabel(t, entry.action)}</span>
-          </div>
-          {summary ? (
-            <p className="mt-1 text-sm text-text-secondary" data-testid="audit-summary">
-              {summary}
-            </p>
-          ) : null}
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-text-muted">
-            <span className="rounded bg-surface-container px-2 py-0.5 text-text-secondary">
-              {t(CATEGORY_LABEL_KEYS[entry.category])}
-            </span>
-            {target ? (
+    <article className="flex items-start gap-3 py-3">
+      <span className={`material-symbols-outlined mt-0.5 text-[20px] ${danger ? 'text-danger' : 'text-text-muted'}`} aria-hidden>
+        {icon}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm leading-6 text-text-secondary">
+          <span className="font-medium text-text-primary">{entry.actorName ?? t('admin.audit.systemActor')}</span>{' '}
+          <span>{actionLabel(t, entry.action)}</span>
+        </p>
+        {summary ? (
+          <p className="text-pretty text-sm leading-6 text-text-secondary" data-testid="audit-summary">
+            {summary}
+          </p>
+        ) : null}
+        <p className="flex flex-wrap gap-x-1.5 text-[0.8125rem] leading-5 text-text-muted">
+          <span>{t(CATEGORY_LABEL_KEYS[entry.category])}</span>
+          {target ? (
+            <>
+              <span aria-hidden>·</span>
               <span title={entry.targetId ?? undefined}>{t('admin.audit.target', { target })}</span>
-            ) : null}
-            {/* The server formats in its own time zone; the browser's wins without a hydration error. */}
-            <time dateTime={entry.createdAt} suppressHydrationWarning>
-              {formatDateTime(entry.createdAt, t.locale)}
-            </time>
-          </div>
-          {entry.metadataText !== '{}' ? (
-            <details className="mt-3">
-              <summary className="cursor-pointer text-xs font-medium text-text-secondary hover:text-text-primary">
-                {t('admin.audit.metadata')}
-              </summary>
-              <pre className="mt-2 max-h-44 overflow-auto rounded-lg border border-border-subtle bg-surface-container p-3 text-xs text-text-secondary">
-                {entry.metadataText}
-              </pre>
-            </details>
+            </>
           ) : null}
-        </div>
-        <div className="shrink-0 text-right text-xs text-text-muted" suppressHydrationWarning>
-          {relativeTime(t, entry.timestamp)}
-        </div>
+        </p>
+        {entry.metadataText !== '{}' ? (
+          <details className="mt-1">
+            <summary className={`w-fit cursor-pointer rounded-sm text-[0.8125rem] text-text-muted hover:text-text-primary ${FOCUS_RING}`}>
+              {t('admin.audit.metadata')}
+            </summary>
+            <pre
+              // Scrolls, so the keyboard has to reach it.
+              tabIndex={0}
+              className={`mt-1.5 max-h-56 overflow-auto rounded-lg border border-border-subtle bg-surface p-3 font-mono text-[0.8125rem] leading-5 text-text-secondary ${FOCUS_RING}`}
+            >
+              {entry.metadataText}
+            </pre>
+          </details>
+        ) : null}
       </div>
+      {/* The server formats in its own time zone; the browser's wins without a hydration error. */}
+      <time
+        dateTime={entry.createdAt}
+        title={formatDateTime(entry.createdAt, t.locale)}
+        className="flex-none text-[0.8125rem] leading-6 text-text-muted"
+        suppressHydrationWarning
+      >
+        {relativeTime(entry.timestamp, t.locale)}
+      </time>
     </article>
-  );
-}
-
-function SummaryCard({
-  label,
-  value,
-  tone = 'primary',
-}: {
-  label: string;
-  value: number;
-  tone?: 'primary' | 'danger' | 'tertiary' | 'muted';
-}) {
-  const dotClass =
-    tone === 'primary'
-      ? 'bg-primary-container'
-      : tone === 'danger'
-        ? 'bg-danger'
-        : tone === 'tertiary'
-          ? 'bg-tertiary'
-          : 'bg-text-muted';
-  return (
-    <div className="rounded-xl border border-border-subtle bg-surface p-4">
-      <div className="flex items-center gap-2 text-xs text-text-muted">
-        <span className={`h-2 w-2 rounded-full ${dotClass}`} />
-        {label}
-      </div>
-      <div className="mt-2 text-2xl font-semibold text-text-primary">{value}</div>
-    </div>
   );
 }
 
@@ -381,50 +341,24 @@ function categorizeAction(action: string): Category {
   return 'other';
 }
 
-function describeAction(action: string): {
-  icon: string;
-  tone: { classes: { bg: string; border: string; icon: string } };
-  actionLabel: string;
-} {
-  const neutral = {
-    classes: {
-      bg: 'bg-surface-raised',
-      border: 'border-border-subtle',
-      icon: 'text-text-secondary',
-    },
-  };
-  const danger = {
-    classes: {
-      bg: 'bg-danger/10',
-      border: 'border-danger/30',
-      icon: 'text-danger',
-    },
-  };
-  const system = {
-    classes: {
-      bg: 'bg-primary-container/10',
-      border: 'border-primary-container/30',
-      icon: 'text-primary',
-    },
-  };
-
-  if (action === 'voice.track_rejected') return { icon: 'gpp_bad', tone: danger, actionLabel: action };
-  if (action === 'voice.block_enforced') return { icon: 'block', tone: danger, actionLabel: action };
-  if (action === 'voice.disconnect') return { icon: 'call_end', tone: neutral, actionLabel: action };
-  if (action.startsWith('invite.')) return { icon: 'mail', tone: neutral, actionLabel: action.replace('invite.', '') };
+function describeAction(action: string): { icon: string; danger?: boolean; actionLabel: string } {
+  if (action === 'voice.track_rejected') return { icon: 'gpp_bad', danger: true, actionLabel: action };
+  if (action === 'voice.block_enforced') return { icon: 'block', danger: true, actionLabel: action };
+  if (action === 'voice.disconnect') return { icon: 'call_end', actionLabel: action };
+  if (action.startsWith('invite.')) return { icon: 'mail', actionLabel: action.replace('invite.', '') };
   if (action.startsWith('ban.') || action.startsWith('moderation.') || action === 'kick') {
-    return { icon: 'security', tone: danger, actionLabel: action.replace('moderation.', '') };
+    return { icon: 'security', danger: true, actionLabel: action.replace('moderation.', '') };
   }
   if (action.startsWith('role.') || action.startsWith('member.')) {
-    return { icon: 'badge', tone: neutral, actionLabel: action.replace('role.', 'role ').replace('member.', 'member ') };
+    return { icon: 'badge', actionLabel: action.replace('role.', 'role ').replace('member.', 'member ') };
   }
-  if (action.startsWith('channel.')) return { icon: 'forum', tone: neutral, actionLabel: action.replace('channel.', '') };
-  if (action.startsWith('message.')) return { icon: 'chat', tone: neutral, actionLabel: action.replace('message.', '') };
-  if (action.startsWith('activity.')) return { icon: 'sports_esports', tone: neutral, actionLabel: action.replace('activity.', '') };
+  if (action.startsWith('channel.')) return { icon: 'forum', actionLabel: action.replace('channel.', '') };
+  if (action.startsWith('message.')) return { icon: 'chat', actionLabel: action.replace('message.', '') };
+  if (action.startsWith('activity.')) return { icon: 'sports_esports', actionLabel: action.replace('activity.', '') };
   if (action.startsWith('update.') || action.startsWith('server.')) {
-    return { icon: 'system_update', tone: system, actionLabel: action.replace('update.', '').replace('server.', 'server ') };
+    return { icon: 'system_update', actionLabel: action.replace('update.', '').replace('server.', 'server ') };
   }
-  return { icon: 'history', tone: neutral, actionLabel: action };
+  return { icon: 'history', actionLabel: action };
 }
 
 function stableJson(value: Record<string, unknown>): string {
@@ -452,20 +386,6 @@ function formatDateTime(value: string, locale: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleString(locale);
-}
-
-function relativeTime(t: Translator, timestamp: number): string {
-  if (!Number.isFinite(timestamp)) return '';
-  const ms = Date.now() - timestamp;
-  const seconds = Math.max(0, Math.floor(ms / 1000));
-  if (seconds < 60) return t('admin.audit.ago.seconds', { count: seconds });
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return t('admin.audit.ago.minutes', { count: minutes });
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return t('admin.audit.ago.hours', { count: hours });
-  const days = Math.floor(hours / 24);
-  if (days < 7) return t('admin.audit.ago.days', { count: days });
-  return new Date(timestamp).toLocaleDateString(t.locale);
 }
 
 const TARGET_TYPES = ['bot', 'card_pack', 'channel', 'invite', 'membership', 'message', 'plugin', 'role', 'server', 'session', 'user'];

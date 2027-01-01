@@ -1,6 +1,8 @@
 'use client';
 
 import { useId, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
+import { Button } from '@/components/ui/Button';
+import { inputClass, labelClass } from '@/components/ui/styles';
 import { useT } from '@/lib/i18n/client';
 import {
   CODE_LENGTH,
@@ -95,6 +97,9 @@ export default function EmailCodeEntry({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    // React passes a submit on through a portal: the form this dialog was
+    // opened from (a new channel, a new bot) must not be sent with it.
+    event.stopPropagation();
     if (code.length !== CODE_LENGTH || busy || disabled) return;
     setBusy(true);
     setFeedback(null);
@@ -151,8 +156,8 @@ export default function EmailCodeEntry({
   return (
     <div className="min-w-0">
       <form onSubmit={submit} noValidate className="flex flex-wrap items-end gap-2">
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor={`${id}-code`} className={showLabel ? 'text-xs font-medium text-text-secondary' : 'sr-only'}>
+        <div className="flex w-[9.5rem] flex-col gap-1.5">
+          <label htmlFor={`${id}-code`} className={showLabel ? labelClass : 'sr-only'}>
             {t('emailVerification.code.label')}
           </label>
           <input
@@ -171,25 +176,16 @@ export default function EmailCodeEntry({
             disabled={disabled}
             aria-invalid={feedback?.tone === 'error' ? true : undefined}
             aria-describedby={feedback ? `${id}-feedback` : undefined}
-            className="h-10 w-[9.5rem] rounded-lg border border-border-strong bg-surface px-3 text-center font-mono text-base tracking-[0.35em] text-text-primary outline-none transition-colors placeholder:text-text-muted/70 focus:border-primary focus:ring-1 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-60"
+            className={`${inputClass} text-center font-mono tracking-[0.35em]`}
           />
         </div>
-        <button
-          type="submit"
-          disabled={code.length !== CODE_LENGTH || busy || disabled}
-          className="h-10 rounded-lg bg-primary-container px-4 text-sm font-semibold text-on-primary-container transition-[filter] hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
-        >
+        <Button type="submit" variant="primary" disabled={code.length !== CODE_LENGTH || busy || disabled}>
           {busy ? t('emailVerification.code.checking') : t('emailVerification.code.submit')}
-        </button>
+        </Button>
         {resend ? (
-          <button
-            type="button"
-            onClick={() => void runResend()}
-            disabled={sending || waiting || disabled}
-            className="h-10 rounded-lg px-3 text-sm font-medium tabular-nums text-primary transition-colors hover:bg-primary/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:text-text-secondary disabled:hover:bg-transparent"
-          >
+          <Button variant="ghost" className="tabular-nums" onClick={() => void runResend()} disabled={sending || waiting || disabled}>
             {resendLabel}
-          </button>
+          </Button>
         ) : null}
         {extraActions}
       </form>

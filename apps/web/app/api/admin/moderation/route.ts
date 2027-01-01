@@ -83,7 +83,7 @@ const ModerationActionSchema = z.discriminatedUnion('type', [
   }),
   z.object({
     type: z.literal('report'),
-    reportId: z.string().uuid(),
+    reportId: z.guid(),
     action: z.enum(['dismiss', 'actioned']),
   }),
 ]);

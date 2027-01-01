@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useT } from '@/lib/i18n/client';
+import { avatarTone } from '@/lib/avatar-tone';
 import { initialOf } from '@/lib/initial';
 import { PRESENCE_DOT_CLASS, type PresenceStatus } from '@/lib/presence-status';
 import { bannerBandColor, sampleAvatarColor } from '@/lib/profile-accent';
@@ -135,6 +136,7 @@ export function BannerIconButton({
 }
 
 export function ProfileAvatar({
+  userId,
   name,
   avatarUrl,
   presence,
@@ -144,6 +146,8 @@ export function ProfileAvatar({
   isSelf = false,
   accentColor,
 }: {
+  /** Picks the colour behind the initial, the same one as everywhere else. */
+  userId?: string;
   name: string;
   avatarUrl: string | null;
   /** The dot on the avatar; none when the status is not shown at all. */
@@ -163,7 +167,11 @@ export function ProfileAvatar({
     // eslint-disable-next-line @next/next/no-img-element -- user avatars come from the same-origin image route
     <img src={avatarUrl} alt="" className="size-full object-cover" draggable={false} />
   ) : (
-    <span className={`grid size-full place-items-center font-semibold text-text-primary ${textClass}`} aria-hidden>
+    <span
+      className={`grid size-full select-none place-items-center font-semibold text-white ${textClass}`}
+      style={{ backgroundColor: avatarTone(userId || name) }}
+      aria-hidden
+    >
       {initialOf(name, { locale: t.locale })}
     </span>
   );
@@ -205,11 +213,11 @@ export function ProfileAvatar({
   );
 }
 
-/** Small uppercase heading of a profile section. */
+/** Heading of a profile section. */
 export function SectionHeading({ id, children, action }: { id: string; children: ReactNode; action?: ReactNode }) {
   return (
     <div className="mb-1.5 flex min-h-6 items-center justify-between gap-2">
-      <h3 id={id} className="text-[11px] font-bold uppercase tracking-wide text-text-secondary">
+      <h3 id={id} className="text-[0.8125rem] font-semibold text-text-secondary">
         {children}
       </h3>
       {action}
@@ -299,7 +307,7 @@ export function ProfileNameBlock({
           </span>
         ) : null}
         {isGuest ? (
-          <span className="inline-flex items-center rounded-full border border-border-subtle px-2 py-0.5 font-semibold uppercase tracking-wide text-text-secondary">
+          <span className="inline-flex items-center rounded-full border border-border-subtle px-2 py-0.5 font-medium text-text-secondary">
             {t('common.guest')}
           </span>
         ) : null}

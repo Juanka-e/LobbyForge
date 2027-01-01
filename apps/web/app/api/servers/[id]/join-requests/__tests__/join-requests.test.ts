@@ -25,10 +25,12 @@ const requestToJoinServer = vi.fn();
 const resolveAutoJoinServerId = vi.fn();
 const getActiveMemberTimeout = vi.fn();
 
+const isServerMember = vi.fn().mockResolvedValue(false);
 vi.mock('@lobbyforge/db', async () => {
   const actual = await vi.importActual<typeof import('@lobbyforge/db')>('@lobbyforge/db');
   return {
     getUserPermissions,
+    isServerMember,
     listJoinRequestsForServer,
     approveJoinRequest,
     rejectJoinRequest,
@@ -409,7 +411,9 @@ describe('/api/servers/{id}/join-requests/mine', () => {
 
   it('null when there is nothing open; 404 for an unknown server; 401 signed out', async () => {
     getOpenJoinRequest.mockResolvedValue(null);
-    expect(await (await call('GET')).json()).toEqual({ request: null });
+    expect(await (await call('GET')).json()).toEqual({ member: false, request: null });
+    isServerMember.mockResolvedValueOnce(true);
+    expect(await (await call('GET')).json()).toEqual({ member: true, request: null });
     getServerById.mockResolvedValueOnce(null);
     expect((await call('GET')).status).toBe(404);
     expect((await call('GET', null)).status).toBe(401);

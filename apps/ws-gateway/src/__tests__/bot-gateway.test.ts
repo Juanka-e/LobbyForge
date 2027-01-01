@@ -444,6 +444,7 @@ describe('feed filtering', () => {
     bus.publish(chat(CH1), 'not json');
     bus.publish(chat(CH1), { type: 'message', message: { id: 'not-a-uuid' } });
     bus.publish(chat(CH1), { type: 'reaction', message: { id: MSG } });
+    bus.publish(chat(CH1), { type: 'reaction_update', message: { id: MSG }, reactions: [{ emoji: '👍', count: 1 }], actorId: USER });
     await noFrame(ws);
     expect(storeMocks.loadFeedMessage).toHaveBeenCalledTimes(1);
     ws.close();

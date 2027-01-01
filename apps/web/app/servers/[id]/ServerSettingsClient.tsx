@@ -21,19 +21,25 @@
  */
 'use client';
 
-import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
-import { CreateChannelModal, type CreateChannelInput } from '@/components/modals/CreateChannelModal';
+import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { Avatar } from '@/components/Avatar';
+import { Button, IconButton } from '@/components/ui/Button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { Field, Radio, Select, Switch, SwitchRow } from '@/components/ui/Controls';
+import { Badge, EmptyState, Notice, Section, type Tone } from '@/components/ui/Page';
+import { FOCUS_RING, hintClass, labelClass, pageTitleClass } from '@/components/ui/styles';
 import { useT } from '@/lib/i18n/client';
-import { initialOf } from '@/lib/initial';
 import { SCROLL_REGION_FOCUS_CLASS } from '@/lib/scroll-region';
 import type { Translator } from '@/lib/i18n/core';
 import SettingsModalFrame from '../../SettingsModalFrame';
-import { rich } from '@/lib/i18n/rich';
+import { auditActionLabelKey } from '@/lib/audit-action-labels';
 import { pluginSummary } from '@/lib/plugin-catalog-text';
+import { relativeTime } from '@/lib/relative-time';
 import { PollRolesPicker } from './PollRolesPicker';
 import { RESTRICTED_ACTION_KEYS } from '@/components/email-verification/email-status';
 import { handleEmailUnverified } from '@/components/email-verification/email-status-store';
-import { timedOutRefusalKey } from '@/lib/profile-action-errors';
+import { adminRefusalText } from '@/lib/profile-action-errors';
+import { CHANNEL_TYPE, ChannelDialog, VOICE_TYPES, type RoleBrief } from '../../admin/settings/channels/ChannelDialog';
 
 type Channel = {
   id: string;
@@ -47,6 +53,7 @@ type Channel = {
 type Member = {
   userId: string;
   displayName: string;
+  avatarUrl: string | null;
   isOwner: boolean;
   /** The display role (the highest other than @everyone), or null. */
   roleId: string | null;
@@ -106,6 +113,7 @@ type ServerApp = {
   settings: {
     allowedChannelIds?: string[];
     allowedRoleIds?: string[];
+    /** Stored and sent back untouched: no game reads these two yet, so they have no control. */
     defaultMaxPlayers?: number;
     overflowPolicy?: 'spectator' | 'queue' | 'split' | 'reject';
     /** Where the app's chat posts go (a text or announcement channel); unset: nowhere. */
@@ -115,8 +123,6 @@ type ServerApp = {
   effectPermissions?: string[];
   installedAt: string | null;
 };
-
-type AppOverflowPolicy = NonNullable<ServerApp['settings']['overflowPolicy']>;
 
 type AccessPolicy = {
   joinPolicy: 'invite_only' | 'public_with_approval' | 'public_self_register' | 'guest_allowed';
@@ -162,12 +168,21 @@ export interface ServerSettingsViewer {
 
 const TAB_META: Record<Tab, { labelKey: string; icon: string }> = {
   overview: { labelKey: 'hub.servers.tab.overview', icon: 'dashboard' },
-  apps: { labelKey: 'hub.servers.tab.apps', icon: 'apps' },
+  apps: { labelKey: 'hub.servers.tab.apps', icon: 'stadia_controller' },
   access: { labelKey: 'hub.servers.tab.access', icon: 'shield_lock' },
   bots: { labelKey: 'hub.servers.tab.bots', icon: 'smart_toy' },
-  roles: { labelKey: 'hub.servers.tab.roles', icon: 'admin_panel_settings' },
-  invites: { labelKey: 'hub.servers.tab.invites', icon: 'link' },
+  roles: { labelKey: 'hub.servers.tab.roles', icon: 'shield' },
+  invites: { labelKey: 'hub.servers.tab.invites', icon: 'person_add' },
   audit: { labelKey: 'hub.servers.tab.audit', icon: 'history' },
+};
+
+const TAB_INTRO_KEYS: Partial<Record<Tab, string>> = {
+  apps: 'hub.servers.apps.intro',
+  access: 'hub.servers.access.intro',
+  bots: 'hub.servers.bots.intro',
+  roles: 'hub.servers.roles.intro',
+  invites: 'hub.servers.invites.intro',
+  audit: 'hub.servers.audit.intro',
 };
 
 /** Permission codes with a human label (`hub.servers.permission.<code>`). */
@@ -178,12 +193,16 @@ const KNOWN_PERMISSIONS = new Set([
   'manage_roles',
   'kick_members',
   'ban_members',
+  'moderate_members',
   'create_invite',
   'send_messages',
+  'read_message_history',
+  'mention_everyone',
   'manage_messages',
   'add_reactions',
   'connect_voice',
   'speak',
+  'stream',
   'mute_members',
   'deafen_members',
   'view_audit_log',
@@ -215,24 +234,26 @@ export function visibleTabs(can: ServerSettingsViewer['can']): Tab[] {
 /** EMAIL.md §4.2: the action needs a verified email — callers say so in words. */
 class EmailUnverifiedError extends Error {}
 
-/** A timed-out member manages nothing (lib/actor-timeout.ts) — said in words, not as raw JSON. */
-class ActorTimedOutError extends Error {}
+/** The server said no; `detail` is its answer. */
+class RefusedError extends Error {
+  constructor(readonly detail: unknown) {
+    super('refused');
+  }
+}
 
 async function jsonFetch<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { credentials: 'same-origin', ...init });
   if (!res.ok) {
-    const detail = await res.json().catch(() => ({}));
+    const detail: unknown = await res.json().catch(() => ({}));
     if (handleEmailUnverified(res.status, detail)) throw new EmailUnverifiedError('email_unverified');
-    const timedOut = timedOutRefusalKey(detail);
-    if (timedOut) throw new ActorTimedOutError(timedOut);
-    throw new Error(`HTTP ${res.status} ${JSON.stringify(detail)}`);
+    throw new RefusedError(detail);
   }
   return (await res.json()) as T;
 }
 
-/** What a failed request says: a timed-out refusal in the viewer's language, else the error itself. */
-function errorText(t: Translator, err: unknown): string {
-  return err instanceof ActorTimedOutError ? t(err.message) : (err as Error).message;
+/** A failed request in words: what was refused and why, or that the server could not be reached. */
+function errorText(t: Translator, err: unknown, fallbackKey: string): string {
+  return err instanceof RefusedError ? adminRefusalText(t, err.detail, t(fallbackKey)) : t('shell.profile.error.network');
 }
 
 export default function ServerSettingsClient({
@@ -248,7 +269,7 @@ export default function ServerSettingsClient({
   const tabHeadingId = useId();
   const tabs = useMemo(() => visibleTabs(viewer.can), [viewer.can]);
   const [tab, setTab] = useState<Tab>(tabs.includes(initialTab) ? initialTab : 'overview');
-  const [error, setError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [server, setServer] = useState<Server | null>(null);
   const [channels, setChannels] = useState<Channel[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
@@ -261,12 +282,14 @@ export default function ServerSettingsClient({
   const canCreateInvite = viewer.can.createInvite;
 
   const reload = useCallback(async () => {
-    setError(null);
+    setLoadFailed(false);
     try {
-      const [serverData, channelsData, membersData, rolesData, invitesData, appsData, accessData, botsData] = await Promise.all([
+      const [serverData, channelsData, membersData, peopleData, rolesData, invitesData, appsData, accessData, botsData] = await Promise.all([
         jsonFetch<{ server: Server }>(`/api/servers/${serverId}`),
         jsonFetch<{ channels: Channel[] }>(`/api/servers/${serverId}/channels`),
-        jsonFetch<{ members: Member[] }>(`/api/servers/${serverId}/members`),
+        jsonFetch<{ members: Array<Omit<Member, 'displayName' | 'avatarUrl'>> }>(`/api/servers/${serverId}/members`),
+        // The list above carries ids and roles only; names and photos live here.
+        jsonFetch<{ members: Array<{ id: string; name: string; avatarUrl: string | null }> }>(`/api/servers/${serverId}/lobby-members`),
         jsonFetch<{ roles: Role[] }>(`/api/servers/${serverId}/roles`),
         // The invites route refuses anyone without Create Invite.
         canCreateInvite
@@ -278,14 +301,21 @@ export default function ServerSettingsClient({
       ]);
       setServer(serverData.server);
       setChannels(channelsData.channels);
-      setMembers(membersData.members);
+      const people = new Map(peopleData.members.map((person) => [person.id, person]));
+      setMembers(
+        // Whoever is missing there has a deleted account.
+        membersData.members.flatMap((member) => {
+          const person = people.get(member.userId);
+          return person ? [{ ...member, displayName: person.name, avatarUrl: person.avatarUrl }] : [];
+        })
+      );
       setRoles(rolesData.roles);
       setInvites(invitesData.invites);
       setApps(appsData.apps);
       setAccessPolicy(accessData.accessPolicy);
       setBots(botsData.bots);
-    } catch (err) {
-      setError((err as Error).message);
+    } catch {
+      setLoadFailed(true);
       return;
     }
     if (tab === 'audit') {
@@ -294,8 +324,8 @@ export default function ServerSettingsClient({
           `/api/servers/${serverId}/audit-logs`
         );
         setAuditLogs(data.auditLogs);
-      } catch (err) {
-        setError((err as Error).message);
+      } catch {
+        setLoadFailed(true);
       }
     }
   }, [serverId, tab, canCreateInvite]);
@@ -303,8 +333,6 @@ export default function ServerSettingsClient({
   useEffect(() => {
     void reload();
   }, [reload]);
-
-  const isOwner = viewer.isOwner;
 
   const sortedChannels = useMemo(
     () => [...channels].sort((a, b) => a.position - b.position || a.name.localeCompare(b.name)),
@@ -315,14 +343,13 @@ export default function ServerSettingsClient({
     [roles]
   );
 
-  if (error && !server) {
+  if (loadFailed && !server) {
     return (
       <SettingsModalFrame label={t('hub.servers.errorLabel')}>
         <div className="grid h-dvh place-items-center bg-background p-6">
-          <div className="max-w-md text-center">
-            <span className="material-symbols-outlined text-3xl text-danger" aria-hidden>error</span>
-            <h1 className="mt-3 text-lg font-semibold text-text-primary">{t('hub.servers.unavailable')}</h1>
-            <p className="mt-2 text-sm text-text-secondary">{error}</p>
+          <div className="grid max-w-md justify-items-center gap-4 text-center">
+            <h1 className={pageTitleClass}>{t('hub.servers.unavailable')}</h1>
+            <Button onClick={() => void reload()}>{t('hub.servers.retry')}</Button>
           </div>
         </div>
       </SettingsModalFrame>
@@ -331,54 +358,61 @@ export default function ServerSettingsClient({
 
   return (
     <SettingsModalFrame label={t('hub.servers.frameLabel', { name: server?.name ?? t('hub.servers.fallbackName') })}>
-    <section className="flex h-dvh flex-col overflow-hidden bg-background md:flex-row">
+    <div className="flex h-dvh flex-col overflow-hidden bg-background md:flex-row">
       <aside className="flex-none border-b border-border-subtle bg-surface md:w-64 md:border-b-0 md:border-r">
-        <header className="h-16 border-b border-border-subtle px-5 pr-16 flex items-center gap-3 md:pr-5">
-          <div className="min-w-0">
-            <p className="truncate text-xs text-text-muted">{t('hub.servers.eyebrow')}</p>
-            <h1 className="truncate text-balance text-sm font-semibold text-text-primary">{server?.name ?? t('hub.servers.fallbackName')}</h1>
-          </div>
+        <header className="flex h-14 items-center px-5 pr-16 md:pr-5">
+          <h1 className="truncate text-[0.9375rem] font-semibold text-text-primary">{server?.name ?? t('hub.servers.fallbackName')}</h1>
         </header>
-
-      <nav className="flex gap-1 overflow-x-auto p-2 md:block md:space-y-1 md:p-3" aria-label={t('hub.servers.navLabel')}>
-        {tabs.map((id) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setTab(id)}
-            className={tab === id
-              ? 'flex min-w-max w-full items-center gap-2 rounded-md bg-primary/10 px-3 py-2 text-left text-sm font-medium text-primary'
-              : 'flex min-w-max w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-text-secondary hover:bg-surface-container hover:text-text-primary'}
-          >
-            <span className="material-symbols-outlined text-lg" aria-hidden>{TAB_META[id].icon}</span>
-            {t(TAB_META[id].labelKey)}
-          </button>
-        ))}
-      </nav>
+        <nav className="flex gap-1 overflow-x-auto px-3 pb-2 md:block md:pb-3" aria-label={t('hub.servers.navLabel')}>
+          {tabs.map((id) => (
+            <button
+              key={id}
+              type="button"
+              aria-current={tab === id ? 'page' : undefined}
+              onClick={() => setTab(id)}
+              className={`flex h-9 min-w-max items-center gap-2.5 rounded-md px-2.5 text-left text-sm font-medium transition-colors duration-150 md:w-full [@media(pointer:coarse)]:h-10 ${
+                tab === id
+                  ? 'bg-surface-container-high text-text-primary'
+                  : 'text-text-secondary hover:bg-surface-container hover:text-text-primary'
+              } ${FOCUS_RING}`}
+            >
+              <span className={`material-symbols-outlined text-[20px] ${tab === id ? 'text-primary' : 'text-text-muted'}`} aria-hidden>
+                {TAB_META[id].icon}
+              </span>
+              {t(TAB_META[id].labelKey)}
+            </button>
+          ))}
+        </nav>
       </aside>
 
       {/* Focusable scroll region, named by the open tab's heading (see
           SCROLL_REGION_FOCUS_CLASS). */}
-      <main
+      <div
+        role="region"
         tabIndex={0}
         aria-labelledby={tabHeadingId}
-        className={`min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-8 md:px-10 md:py-10 lg:px-14 ${SCROLL_REGION_FOCUS_CLASS}`}
+        className={`min-h-0 min-w-0 flex-1 overflow-y-auto px-5 pb-16 pt-6 md:px-10 md:pt-10 ${SCROLL_REGION_FOCUS_CLASS}`}
       >
-        <div className="mx-auto w-full max-w-5xl">
-          <header className="mb-7">
-            <h2 id={tabHeadingId} className="text-balance text-2xl font-semibold text-text-primary">{t(TAB_META[tab].labelKey)}</h2>
-            {server ? (
-              <p className="mt-1 truncate text-xs text-text-muted">
-                {server.id}
-                {isOwner ? ` · ${t('hub.servers.ownerAccess')}` : ''}
-              </p>
+        <div className="mx-auto w-full max-w-4xl">
+          <header className="mb-8 pr-12 xl:pr-0">
+            <h2 id={tabHeadingId} className={`text-balance ${pageTitleClass}`}>{t(TAB_META[tab].labelKey)}</h2>
+            {TAB_INTRO_KEYS[tab] ? (
+              <p className="mt-1 max-w-2xl text-pretty text-sm leading-6 text-text-secondary">{t(TAB_INTRO_KEYS[tab]!)}</p>
             ) : null}
           </header>
+          {loadFailed ? (
+            <Notice tone="danger" role="alert" className="mb-6">
+              {t('hub.servers.reloadFailed')}
+            </Notice>
+          ) : null}
 
-      {tab === 'overview' ? (
+      {!server ? (
+        <p role="status" className="text-sm text-text-secondary">{t('hub.servers.access.loading')}</p>
+      ) : tab === 'overview' ? (
         <Overview
           channels={sortedChannels}
           members={members}
+          roles={roles}
           serverId={serverId}
           meUid={viewer.userId}
           canManageChannels={viewer.can.manageChannels}
@@ -401,7 +435,7 @@ export default function ServerSettingsClient({
           onChanged={reload}
         />
       ) : tab === 'bots' ? (
-        <BotsPanel bots={bots} isOwner={isOwner} />
+        <BotsPanel bots={bots} />
       ) : tab === 'roles' ? (
         <RolesPanel roles={sortedRoles} members={members} />
       ) : tab === 'invites' ? (
@@ -411,51 +445,33 @@ export default function ServerSettingsClient({
           onChanged={reload}
         />
       ) : (
-        <AuditPanel logs={auditLogs} />
+        <AuditPanel logs={auditLogs} members={members} />
       )}
         </div>
-      </main>
-    </section>
+      </div>
+    </div>
     </SettingsModalFrame>
   );
 }
 
-function EmptyState({ icon, message }: { icon: string; message: string }) {
-  return (
-    <div className="grid min-h-28 place-items-center rounded-lg border border-dashed border-border-strong bg-surface/40 p-5 text-center">
-      <div>
-        <span className="material-symbols-outlined text-2xl text-text-muted" aria-hidden>{icon}</span>
-        <p className="mt-1 text-sm text-text-muted">{message}</p>
-      </div>
-    </div>
-  );
-}
+const listClass = 'divide-y divide-border-subtle';
 
-function StatusBadge({ children, tone }: { children: ReactNode; tone: 'primary' | 'success' | 'warning' | 'muted' }) {
-  const toneClass = {
-    primary: 'border-primary/30 bg-primary/10 text-primary',
-    success: 'border-success/30 bg-success/10 text-success',
-    warning: 'border-tertiary/30 bg-tertiary/10 text-tertiary',
-    muted: 'border-border-strong bg-surface-container text-text-muted',
-  }[tone];
-  return <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${toneClass}`}>{children}</span>;
-}
+/** What a panel says after a change: the result, or why it did not happen. */
+type Message = { tone: Tone; text: string } | null;
 
-function SettingsField({ label, description, children }: { label: string; description: string; children: ReactNode }) {
+function MessageLine({ message }: { message: Message }) {
+  if (!message) return null;
   return (
-    <div className="grid gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8">
-      <div>
-        <p className="text-sm font-medium text-text-primary">{label}</p>
-        <p className="mt-1 text-xs leading-relaxed text-text-muted">{description}</p>
-      </div>
-      <div>{children}</div>
-    </div>
+    <Notice tone={message.tone} role={message.tone === 'danger' ? 'alert' : 'status'} className="mb-6 break-words">
+      {message.text}
+    </Notice>
   );
 }
 
 function Overview({
   channels,
   members,
+  roles,
   serverId,
   meUid,
   canManageChannels,
@@ -464,6 +480,7 @@ function Overview({
 }: {
   channels: Channel[];
   members: Member[];
+  roles: RoleBrief[];
   serverId: string;
   meUid: string;
   /** Manage Channels: Add channel. */
@@ -473,146 +490,109 @@ function Overview({
   onChanged: () => Promise<void>;
 }) {
   const t = useT();
-  const [createOpen, setCreateOpen] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [kicking, setKicking] = useState<Member | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<Message>(null);
 
-  async function handleCreateChannel(input: CreateChannelInput) {
-    setCreating(true);
-    setCreateError(null);
+  async function kick(member: Member) {
+    setBusy(true);
+    setMessage(null);
     try {
-      await jsonFetch(`/api/servers/${serverId}/channels`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: input.name,
-          type: input.type,
-          topic: input.visibility === 'private' ? t('hub.servers.channels.privateTopic') : null,
-        }),
-      });
-      setCreateOpen(false);
+      await jsonFetch(`/api/servers/${serverId}/members/${member.userId}`, { method: 'DELETE' });
       await onChanged();
     } catch (err) {
-      setCreateError(
-        err instanceof EmailUnverifiedError ? t(RESTRICTED_ACTION_KEYS.createChannel) : errorText(t, err)
-      );
-      throw err;
+      setMessage({ tone: 'danger', text: errorText(t, err, 'hub.servers.members.kickFailed') });
     } finally {
-      setCreating(false);
+      setBusy(false);
+      setKicking(null);
     }
   }
 
   return (
-    <div className="grid gap-8 xl:grid-cols-2">
-      <section className="min-w-0">
-        <div className="mb-3 flex items-center justify-between gap-3 border-b border-border-subtle pb-3">
-          <div>
-            <h3 className="text-sm font-semibold text-text-primary">{t('hub.servers.channels.title')}</h3>
-            <p className="mt-0.5 text-xs text-text-muted">
-              {t('hub.servers.channels.count', { count: channels.length })}
-            </p>
-          </div>
-          {canManageChannels ? (
-            <button
-              type="button"
-              onClick={() => setCreateOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-medium text-primary transition-colors hover:bg-primary/15"
-            >
-              <span className="material-symbols-outlined text-base" aria-hidden>add</span>
+    <>
+      <MessageLine message={message} />
+      <Section
+        title={t('hub.servers.channels.title')}
+        description={t('hub.servers.channels.count', { count: channels.length })}
+        actions={
+          canManageChannels ? (
+            <Button size="sm" icon="add" onClick={() => setCreating(true)}>
               {t('hub.servers.channels.add')}
-            </button>
-          ) : null}
-        </div>
-        <CreateChannelModal
-          open={createOpen}
-          onClose={() => {
-            if (!creating) {
-              setCreateOpen(false);
-              setCreateError(null);
-            }
-          }}
-          onSave={handleCreateChannel}
-        />
-        {createError ? (
-          <p className="mb-2 text-xs text-danger" role="alert">
-            {createError}
-          </p>
-        ) : null}
-        <ul className="space-y-2">
-          {channels.map((c) => (
-            <li
-              key={c.id}
-              className="flex min-w-0 items-center gap-3 rounded-lg border border-border-subtle bg-surface px-3 py-2.5"
-            >
-              <span className="material-symbols-outlined text-lg text-text-muted" aria-hidden>
-                {c.type === 'voice' ? 'volume_up' : c.type === 'stage' ? 'campaign' : 'tag'}
-              </span>
-              <span className="min-w-0 flex-1 truncate text-sm text-text-primary">{c.name}</span>
-              <span className="hidden text-xs text-text-muted sm:inline">
-                {t(`hub.servers.channelType.${c.type}`)}
-              </span>
-              {c.type === 'voice' ? (
-                <a
-                  href={`/room/${c.id}?serverId=${serverId}&channelId=${c.id}`}
-                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-success hover:bg-success/10"
-                >
-                  <span className="material-symbols-outlined text-base" aria-hidden>login</span>
-                  {t('hub.servers.channels.joinVoice')}
-                </a>
-              ) : null}
-            </li>
-          ))}
-          {channels.length === 0 ? (
-            <li><EmptyState icon="forum" message={t('hub.servers.channels.empty')} /></li>
-          ) : null}
-        </ul>
-      </section>
+            </Button>
+          ) : null
+        }
+      >
+        {channels.length === 0 ? (
+          <EmptyState icon="forum" title={t('hub.servers.channels.empty')} />
+        ) : (
+          <ul className={listClass}>
+            {channels.map((channel) => (
+              <li key={channel.id} className="flex min-h-12 items-center gap-3 py-2">
+                <span className="material-symbols-outlined text-[20px] text-text-muted" aria-hidden>
+                  {CHANNEL_TYPE[channel.type].icon}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-sm font-medium text-text-primary">{channel.name}</span>
+                {VOICE_TYPES.has(channel.type) ? (
+                  <a
+                    href={`/room/${channel.id}?serverId=${serverId}&channelId=${channel.id}`}
+                    className={`rounded-md px-2 py-1 text-[0.8125rem] font-medium text-primary hover:bg-surface-container ${FOCUS_RING}`}
+                  >
+                    {t('hub.servers.channels.joinVoice')}
+                  </a>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
 
-      <section className="min-w-0">
-        <div className="mb-3 border-b border-border-subtle pb-3">
-          <h3 className="text-sm font-semibold text-text-primary">{t('hub.servers.members.title')}</h3>
-          <p className="mt-0.5 text-xs text-text-muted">
-            {t('hub.servers.members.count', { count: members.length })}
-          </p>
-        </div>
-        <ul className="space-y-2">
-          {members.map((m) => (
-            <li
-              key={m.userId}
-              className="flex min-w-0 items-center gap-3 rounded-lg border border-border-subtle bg-surface px-3 py-2.5"
-            >
-              <span className="grid size-8 flex-none place-items-center rounded-full bg-surface-container text-xs font-semibold text-text-secondary" aria-hidden>
-                {initialOf(m.displayName, { locale: t.locale })}
-              </span>
-              <span className="min-w-0 flex-1 truncate text-sm text-text-primary">{m.displayName}</span>
-              {m.isOwner ? <StatusBadge tone="primary">{t('hub.servers.members.owner')}</StatusBadge> : null}
-              {canKickMembers && !m.isOwner && m.userId !== meUid ? (
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (!confirm(t('hub.servers.members.kickConfirm', { name: m.displayName }))) return;
-                    try {
-                      await jsonFetch(`/api/servers/${serverId}/members/${m.userId}`, {
-                        method: 'DELETE',
-                      });
-                      await onChanged();
-                    } catch (err) {
-                      alert(t('hub.servers.members.kickFailed', { error: errorText(t, err) }));
-                    }
-                  }}
-                  className="rounded-md px-2 py-1 text-xs text-danger hover:bg-danger/10"
-                >
-                  {t('hub.servers.members.kick')}
-                </button>
-              ) : null}
-            </li>
-          ))}
-          {members.length === 0 ? (
-            <li><EmptyState icon="group" message={t('hub.servers.members.empty')} /></li>
-          ) : null}
-        </ul>
-      </section>
-    </div>
+      <Section title={t('hub.servers.members.title')} description={t('hub.servers.members.count', { count: members.length })}>
+        {members.length === 0 ? (
+          <EmptyState icon="group" title={t('hub.servers.members.empty')} />
+        ) : (
+          <ul className={listClass}>
+            {members.map((member) => (
+              <li key={member.userId} className="flex min-h-14 items-center gap-3 py-2">
+                <Avatar userId={member.userId} name={member.displayName} avatarUrl={member.avatarUrl} locale={t.locale} size={32} />
+                <span className="min-w-0 truncate text-sm font-medium text-text-primary">{member.displayName}</span>
+                {member.isOwner ? <Badge icon="star">{t('hub.servers.members.owner')}</Badge> : null}
+                {canKickMembers && !member.isOwner && member.userId !== meUid ? (
+                  <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setKicking(member)}>
+                    {t('hub.servers.members.kick')}
+                  </Button>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+
+      {creating ? (
+        <ChannelDialog
+          base={`/api/servers/${serverId}/channels`}
+          channel={null}
+          roles={roles.filter((role) => role.name !== '@everyone')}
+          onDone={async (key, name) => {
+            await onChanged();
+            setCreating(false);
+            setMessage({ tone: 'success', text: t(key, { name }) });
+          }}
+          onClose={() => setCreating(false)}
+        />
+      ) : null}
+      {kicking ? (
+        <ConfirmDialog
+          title={t('hub.servers.members.kickConfirm', { name: kicking.displayName })}
+          confirmLabel={t('hub.servers.members.kick')}
+          busy={busy}
+          onConfirm={() => void kick(kicking)}
+          onClose={() => setKicking(null)}
+        >
+          {t('hub.servers.members.kickBody')}
+        </ConfirmDialog>
+      ) : null}
+    </>
   );
 }
 
@@ -635,184 +615,191 @@ function AppsPanel({
 }) {
   const t = useT();
   const [busyPluginId, setBusyPluginId] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<ServerApp | null>(null);
+  const [message, setMessage] = useState<Message>(null);
 
-  const save = useCallback(
-    async (pluginId: string, patch: Partial<Pick<ServerApp, 'enabled' | 'settings'>>) => {
-      setBusyPluginId(pluginId);
-      try {
-        await jsonFetch(`/api/servers/${serverId}/apps`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pluginId, ...patch }),
-        });
-        await onChanged();
-      } catch (err) {
-        alert(t('hub.servers.apps.updateFailed', { error: errorText(t, err) }));
-      } finally {
-        setBusyPluginId(null);
-      }
-    },
-    [serverId, onChanged, t]
-  );
+  async function change(pluginId: string, init: RequestInit, failedKey: string) {
+    setBusyPluginId(pluginId);
+    setMessage(null);
+    try {
+      await jsonFetch(`/api/servers/${serverId}/apps`, { headers: { 'Content-Type': 'application/json' }, ...init });
+      await onChanged();
+    } catch (err) {
+      setMessage({ tone: 'danger', text: errorText(t, err, failedKey) });
+    } finally {
+      setBusyPluginId(null);
+      setRemoving(null);
+    }
+  }
 
-  const uninstall = useCallback(
-    async (pluginId: string) => {
-      if (!confirm(t('hub.servers.apps.uninstallConfirm'))) return;
-      setBusyPluginId(pluginId);
-      try {
-        await jsonFetch(`/api/servers/${serverId}/apps`, {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ pluginId }),
-        });
-        await onChanged();
-      } catch (err) {
-        alert(t('hub.servers.apps.uninstallFailed', { error: errorText(t, err) }));
-      } finally {
-        setBusyPluginId(null);
-      }
-    },
-    [serverId, onChanged, t]
-  );
+  const save = (pluginId: string, patch: Partial<Pick<ServerApp, 'enabled' | 'settings'>>) =>
+    change(pluginId, { method: 'POST', body: JSON.stringify({ pluginId, ...patch }) }, 'hub.servers.apps.updateFailed');
 
   const chatChannels = channels.filter((c) => c.type === 'text' || c.type === 'announcement');
 
   return (
-    <div className="space-y-3">
-      <p className="text-sm text-text-secondary">{t('hub.servers.apps.intro')}</p>
-      <div className="grid gap-3">
+    <>
+      <MessageLine message={message} />
+      {apps.length === 0 ? <EmptyState icon="stadia_controller" title={t('hub.servers.apps.empty')} /> : null}
+      <ul className={`${listClass} border-t border-border-subtle`}>
         {apps.map((app) => {
-          const playerConfig = app.catalog?.playerConfig;
           const summary = pluginSummary(app.id, t.locale, app.catalog?.summary ?? null);
           const settings = app.settings ?? {};
-          const maxPlayers = settings.defaultMaxPlayers ?? playerConfig?.defaultMaxPlayers ?? '';
-          const manifestOverflow =
-            playerConfig?.overflowPolicy === 'spectator' ||
-            playerConfig?.overflowPolicy === 'queue' ||
-            playerConfig?.overflowPolicy === 'split' ||
-            playerConfig?.overflowPolicy === 'reject'
-              ? playerConfig.overflowPolicy
-              : 'spectator';
-          const overflowPolicy: AppOverflowPolicy = settings.overflowPolicy ?? manifestOverflow;
           const disabled = busyPluginId === app.id;
+          const trust = app.catalog?.trustLevel;
           return (
-            <section
-              key={app.id}
-              className="rounded-lg border border-border-subtle bg-surface p-4"
-            >
-              <header className="flex flex-wrap items-center gap-2">
-                <strong className="text-sm text-text-primary">{app.name}</strong>
-                <span className="text-xs text-text-muted">v{app.version}</span>
-                {app.catalog?.trustLevel ? (
-                  <StatusBadge tone="success">{trustLabel(t, app.catalog.trustLevel)}</StatusBadge>
-                ) : null}
-                <StatusBadge tone={app.installed && app.enabled ? 'success' : 'muted'}>
-                  {app.installed
-                    ? app.enabled
-                      ? t('hub.servers.apps.enabled')
-                      : t('hub.servers.apps.disabled')
-                    : t('hub.servers.apps.notInstalled')}
-                </StatusBadge>
-              </header>
-              {summary ? <p className="mt-2 text-sm text-text-secondary">{summary}</p> : null}
-              <div className="mt-4 flex flex-wrap items-end gap-3 border-t border-border-subtle pt-4">
-                {app.installed ? (
-                  <>
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => save(app.id, { enabled: !app.enabled, settings })}
-                      className="rounded-md border border-border-strong px-3 py-2 text-xs font-medium text-text-secondary hover:bg-surface-container disabled:opacity-40"
-                    >
-                      {app.enabled ? t('hub.servers.apps.disable') : t('hub.servers.apps.enable')}
-                    </button>
-                    <label className="grid gap-1 text-xs text-text-muted">
-                      <span>{t('hub.servers.apps.maxPlayers')}</span>
-                      <input
-                        type="number"
-                        min={playerConfig?.minPlayers ?? 1}
-                        max={playerConfig?.maxPlayers ?? 500}
-                        value={maxPlayers}
+            <li key={app.id} className="py-4">
+              <div className="flex items-start gap-4">
+                <div className="min-w-0 flex-1">
+                  <h3 className="flex flex-wrap items-center gap-2 text-[0.9375rem] font-semibold leading-6 text-text-primary">
+                    {app.name}
+                    {trust ? <Badge tone={trust === 'unverified' ? 'warning' : 'neutral'}>{trustLabel(t, trust)}</Badge> : null}
+                  </h3>
+                  {summary ? <p className="mt-0.5 max-w-2xl text-pretty text-sm leading-6 text-text-secondary">{summary}</p> : null}
+                  <p className={`mt-0.5 ${hintClass}`}>{t('admin.apps.version', { version: app.version })}</p>
+                </div>
+                <div className="flex flex-none items-center gap-3">
+                  {app.installed ? (
+                    <>
+                      <IconButton
+                        icon="delete"
+                        danger
+                        label={t('admin.apps.removeNamed', { name: app.name })}
                         disabled={disabled}
-                        onChange={(e) => {
-                          const value = Number(e.target.value);
-                          if (!Number.isInteger(value) || value <= 0) return;
-                          void save(app.id, { settings: { ...settings, defaultMaxPlayers: value } });
-                        }}
-                        className="w-24 rounded-md border border-border-strong bg-surface-dim px-2 py-1.5 text-sm text-text-primary outline-none focus:border-primary"
+                        onClick={() => setRemoving(app)}
                       />
-                    </label>
-                    <label className="grid gap-1 text-xs text-text-muted">
-                      <span>{t('hub.servers.apps.overflow')}</span>
-                      <select
-                        value={overflowPolicy}
+                      <Switch
+                        label={t('admin.apps.enableNamed', { name: app.name })}
+                        checked={app.enabled}
                         disabled={disabled}
-                        onChange={(e) => save(app.id, { settings: { ...settings, overflowPolicy: e.target.value as ServerApp['settings']['overflowPolicy'] } })}
-                        className="rounded-md border border-border-strong bg-surface-dim px-2 py-1.5 text-sm text-text-primary outline-none focus:border-primary"
-                      >
-                        <option value="spectator">{t('hub.servers.apps.overflow.spectator')}</option>
-                        <option value="queue">{t('hub.servers.apps.overflow.queue')}</option>
-                        <option value="split">{t('hub.servers.apps.overflow.split')}</option>
-                        <option value="reject">{t('hub.servers.apps.overflow.reject')}</option>
-                      </select>
-                    </label>
-                    {app.effectPermissions?.includes('chat') ? (
-                      <label className="grid gap-1 text-xs text-text-muted" title={t('hub.servers.apps.chatChannel.hint')}>
-                        <span>{t('hub.servers.apps.chatChannel')}</span>
-                        <select
-                          data-app-chat-channel
-                          value={settings.chatChannelId ?? ''}
-                          disabled={disabled}
-                          onChange={(e) => save(app.id, { settings: { ...settings, chatChannelId: e.target.value || null } })}
-                          className="rounded-md border border-border-strong bg-surface-dim px-2 py-1.5 text-sm text-text-primary outline-none focus:border-primary"
-                        >
-                          <option value="">{t('hub.servers.apps.chatChannel.none')}</option>
-                          {chatChannels.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              #{c.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    ) : null}
-                    <button type="button" disabled={disabled} onClick={() => uninstall(app.id)} className="ml-auto rounded-md px-3 py-2 text-xs font-medium text-danger hover:bg-danger/10 disabled:opacity-40">
-                      {t('hub.servers.apps.uninstall')}
-                    </button>
-                  </>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={disabled}
-                    onClick={() =>
-                      save(app.id, {
-                        enabled: true,
-                        settings: {
-                          defaultMaxPlayers: playerConfig?.defaultMaxPlayers,
-                          overflowPolicy: manifestOverflow,
-                        },
-                      })
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-md bg-primary-container px-3 py-2 text-xs font-semibold text-on-primary-container disabled:opacity-40"
-                  >
-                    <span className="material-symbols-outlined text-base" aria-hidden>add</span>
-                    {t('hub.servers.apps.install')}
-                  </button>
-                )}
+                        onChange={(enabled) => void save(app.id, { enabled, settings })}
+                      />
+                    </>
+                  ) : (
+                    <Button
+                      size="sm"
+                      disabled={disabled}
+                      aria-label={t('admin.apps.installNamed', { name: app.name })}
+                      onClick={() => void save(app.id, { enabled: true, settings: {} })}
+                    >
+                      {t('hub.servers.apps.install')}
+                    </Button>
+                  )}
+                </div>
               </div>
+              {app.installed && app.effectPermissions?.includes('chat') ? (
+                <ChatChannelField
+                  channels={chatChannels}
+                  value={settings.chatChannelId ?? ''}
+                  disabled={disabled}
+                  onChange={(id) => void save(app.id, { settings: { ...settings, chatChannelId: id || null } })}
+                />
+              ) : null}
               {/* Chat polls don't need the Poll app installed; who may create them lives on its card. */}
               {app.id === 'poll' ? (
                 <PollRolesPicker serverId={serverId} roles={roles} canManageRoles={canManageRoles} onChanged={onChanged} />
               ) : null}
-            </section>
+            </li>
           );
         })}
-      </div>
-      {apps.length === 0 ? <EmptyState icon="extension" message={t('hub.servers.apps.empty')} /> : null}
+      </ul>
+      {removing ? (
+        <ConfirmDialog
+          title={t('admin.apps.confirmRemove', { name: removing.name })}
+          confirmLabel={t('hub.servers.apps.uninstall')}
+          busy={busyPluginId !== null}
+          onConfirm={() =>
+            void change(
+              removing.id,
+              { method: 'DELETE', body: JSON.stringify({ pluginId: removing.id }) },
+              'hub.servers.apps.uninstallFailed'
+            )
+          }
+          onClose={() => setRemoving(null)}
+        >
+          {t('admin.apps.confirmRemoveBody')}
+        </ConfirmDialog>
+      ) : null}
+    </>
+  );
+}
+
+function ChatChannelField({
+  channels,
+  value,
+  disabled,
+  onChange,
+}: {
+  channels: Channel[];
+  value: string;
+  disabled: boolean;
+  onChange: (id: string) => void;
+}) {
+  const t = useT();
+  return (
+    <div className="mt-3 max-w-md">
+      <Field label={t('hub.servers.apps.chatChannel')} hint={t('hub.servers.apps.chatChannel.hint')}>
+        {(ids) => (
+          <Select {...ids} data-app-chat-channel value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)}>
+            <option value="">{t('hub.servers.apps.chatChannel.none')}</option>
+            {channels.map((channel) => (
+              <option key={channel.id} value={channel.id}>
+                #{channel.name}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
     </div>
   );
 }
 
-/** Every viewer here holds Manage Community, which is what the access-policy PATCH needs. */
+/** Any of the three stored ways to hold newcomers for a moderator (packages/db accessPolicyRequiresApproval). */
+export function policyNeedsApproval(policy: AccessPolicy): boolean {
+  return (
+    policy.requireApprovalForFirstJoin ||
+    policy.joinPolicy === 'public_with_approval' ||
+    policy.accountLinking === 'require_admin_approval_first_join'
+  );
+}
+
+/**
+ * The same policy with approval turned on or off. Three stored fields mean
+ * "approval"; only one is written here, and the other two stop asking for it.
+ */
+export function withApproval(policy: AccessPolicy, on: boolean): AccessPolicy {
+  return {
+    ...policy,
+    requireApprovalForFirstJoin: on,
+    joinPolicy: policy.joinPolicy === 'public_with_approval' ? 'public_self_register' : policy.joinPolicy,
+    accountLinking: policy.accountLinking === 'require_admin_approval_first_join' ? 'allow_link' : policy.accountLinking,
+  };
+}
+
+type SignUp = 'open' | 'invite' | 'closed';
+
+/** Who the saved policy lets create an account (serverPolicyRegistrationRefusal). */
+export function signUpOf(policy: AccessPolicy): SignUp {
+  if (policy.localAccount !== 'allow_local_email_password') return 'closed';
+  return policy.joinPolicy === 'public_self_register' || policy.joinPolicy === 'public_with_approval' ? 'open' : 'invite';
+}
+
+export function withSignUp(policy: AccessPolicy, signUp: SignUp): AccessPolicy {
+  if (signUp === signUpOf(policy)) return policy;
+  const approval = policyNeedsApproval(policy);
+  const next: AccessPolicy = {
+    ...policy,
+    localAccount: signUp === 'closed' ? 'existing_local_users_only' : 'allow_local_email_password',
+    joinPolicy: signUp === 'open' ? 'public_self_register' : signUp === 'invite' ? 'invite_only' : policy.joinPolicy,
+  };
+  return approval ? withApproval(next, true) : next;
+}
+
+/**
+ * Who may come in. Every viewer here holds Manage Community, which is what
+ * the access-policy PATCH needs. The stored policy has more fields than the
+ * server acts on; only what it acts on is offered.
+ */
 function AccessPanel({
   policy,
   serverId,
@@ -823,210 +810,162 @@ function AccessPanel({
   onChanged: () => Promise<void>;
 }) {
   const t = useT();
+  const name = useId();
   const [draft, setDraft] = useState<AccessPolicy | null>(policy);
   const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<Message>(null);
 
   useEffect(() => {
     setDraft(policy);
   }, [policy]);
 
-  const save = useCallback(async () => {
-    if (!draft) return;
+  if (!draft) return <p className="text-sm text-text-muted">{t('hub.servers.access.loading')}</p>;
+
+  async function save(next: AccessPolicy) {
     setBusy(true);
+    setMessage(null);
     try {
       await jsonFetch(`/api/servers/${serverId}/access-policy`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          joinPolicy: draft.joinPolicy,
-          externalIdentity: draft.externalIdentity,
-          localAccount: draft.localAccount,
-          accountLinking: draft.accountLinking,
-          requireApprovalForFirstJoin: draft.requireApprovalForFirstJoin,
+          joinPolicy: next.joinPolicy,
+          externalIdentity: next.externalIdentity,
+          localAccount: next.localAccount,
+          accountLinking: next.accountLinking,
+          requireApprovalForFirstJoin: next.requireApprovalForFirstJoin,
         }),
       });
       await onChanged();
+      setMessage({ tone: 'success', text: t('hub.servers.access.saved') });
     } catch (err) {
-      alert(t('hub.servers.access.saveFailed', { error: errorText(t, err) }));
+      setMessage({ tone: 'danger', text: errorText(t, err, 'hub.servers.access.saveFailed') });
     } finally {
       setBusy(false);
     }
-  }, [draft, serverId, onChanged, t]);
-
-  if (!draft) {
-    return <EmptyState icon="progress_activity" message={t('hub.servers.access.loading')} />;
   }
 
-  const disabled = busy;
+  const edit = (next: AccessPolicy) => {
+    setDraft(next);
+    setMessage(null);
+  };
+  const signUp = signUpOf(draft);
 
   return (
-    <div className="max-w-3xl space-y-6">
-      <p className="text-sm text-text-secondary">{t('hub.servers.access.intro')}</p>
-      <div className="divide-y divide-border-subtle border-y border-border-subtle">
-        <SettingsField label={t('hub.servers.access.join.label')} description={t('hub.servers.access.join.description')}>
-          <select
-            value={draft.joinPolicy}
-            disabled={disabled}
-            onChange={(e) => setDraft({ ...draft, joinPolicy: e.target.value as AccessPolicy['joinPolicy'] })}
-            className="w-full rounded-md border border-border-strong bg-surface px-3 py-2 text-sm text-text-primary outline-none focus:border-primary sm:w-64"
-          >
-            <option value="invite_only">{t('hub.servers.access.join.inviteOnly')}</option>
-            <option value="public_with_approval">{t('hub.servers.access.join.publicWithApproval')}</option>
-            <option value="public_self_register">{t('hub.servers.access.join.publicSelfRegister')}</option>
-            <option value="guest_allowed">{t('hub.servers.access.join.guestAllowed')}</option>
-          </select>
-        </SettingsField>
-        <SettingsField label={t('hub.servers.access.external.label')} description={t('hub.servers.access.external.description')}>
-          <select
-            value={draft.externalIdentity}
-            disabled={disabled}
-            onChange={(e) => setDraft({ ...draft, externalIdentity: e.target.value as AccessPolicy['externalIdentity'] })}
-            className="w-full rounded-md border border-border-strong bg-surface px-3 py-2 text-sm text-text-primary outline-none focus:border-primary sm:w-64"
-          >
-            <option value="off">{t('hub.servers.access.external.off')}</option>
-            <option value="allow_lobbyforge">{t('hub.servers.access.external.allow')}</option>
-            <option value="require_lobbyforge_for_registry">{t('hub.servers.access.external.requireForRegistry')}</option>
-          </select>
-        </SettingsField>
-        <SettingsField label={t('hub.servers.access.local.label')} description={t('hub.servers.access.local.description')}>
-          <select
-            value={draft.localAccount}
-            disabled={disabled}
-            onChange={(e) => setDraft({ ...draft, localAccount: e.target.value as AccessPolicy['localAccount'] })}
-            className="w-full rounded-md border border-border-strong bg-surface px-3 py-2 text-sm text-text-primary outline-none focus:border-primary sm:w-64"
-          >
-            <option value="allow_local_email_password">{t('hub.servers.access.local.allowEmailPassword')}</option>
-            <option value="existing_local_users_only">{t('hub.servers.access.local.existingOnly')}</option>
-            <option value="guest_only_invites">{t('hub.servers.access.local.guestOnlyInvites')}</option>
-          </select>
-        </SettingsField>
-        <SettingsField label={t('hub.servers.access.linking.label')} description={t('hub.servers.access.linking.description')}>
-          <select
-            value={draft.accountLinking}
-            disabled={disabled}
-            onChange={(e) => setDraft({ ...draft, accountLinking: e.target.value as AccessPolicy['accountLinking'] })}
-            className="w-full rounded-md border border-border-strong bg-surface px-3 py-2 text-sm text-text-primary outline-none focus:border-primary sm:w-64"
-          >
-            <option value="allow_link">{t('hub.servers.access.linking.allowLink')}</option>
-            <option value="auto_create_from_lobbyforge">{t('hub.servers.access.linking.autoCreate')}</option>
-            <option value="require_admin_approval_first_join">{t('hub.servers.access.linking.requireApproval')}</option>
-          </select>
-        </SettingsField>
-        <SettingsField label={t('hub.servers.access.approval.label')} description={t('hub.servers.access.approval.description')}>
-          <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-text-secondary">
-            <input
-              type="checkbox"
-              checked={draft.requireApprovalForFirstJoin}
-              disabled={disabled}
-              onChange={(e) => setDraft({ ...draft, requireApprovalForFirstJoin: e.target.checked })}
-              className="size-4 rounded border-border-strong bg-surface text-primary focus:ring-primary"
-            />
-            {t('hub.servers.access.approval.required')}
-          </label>
-        </SettingsField>
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void save(draft);
+      }}
+    >
+      <MessageLine message={message} />
+      <fieldset disabled={busy} className="min-w-0">
+        <legend className={labelClass}>{t('hub.servers.access.signUp.label')}</legend>
+        {(['open', 'invite', 'closed'] as const).map((value) => (
+          <Radio
+            key={value}
+            name={name}
+            value={value}
+            checked={signUp === value}
+            onSelect={() => edit(withSignUp(draft, value))}
+            label={t(`hub.servers.access.signUp.${value}`)}
+            hint={t(`hub.servers.access.signUp.${value}Hint`)}
+          />
+        ))}
+      </fieldset>
+      <div className="mt-4 border-y border-border-subtle">
+        <SwitchRow
+          label={t('hub.servers.access.approval.label')}
+          hint={t('hub.servers.access.approval.description')}
+          checked={policyNeedsApproval(draft)}
+          disabled={busy}
+          onChange={(on) => edit(withApproval(draft, on))}
+        />
       </div>
-      <div className="flex justify-end">
-        <button type="button" onClick={save} disabled={disabled} className="rounded-md bg-primary-container px-4 py-2.5 text-sm font-semibold text-on-primary-container disabled:cursor-not-allowed disabled:opacity-40">
+      <div className="mt-6 flex justify-end">
+        <Button type="submit" variant="primary" disabled={busy}>
           {busy ? t('hub.servers.access.saving') : t('hub.servers.access.save')}
-        </button>
+        </Button>
       </div>
-    </div>
+    </form>
   );
 }
 
-function BotsPanel({ bots, isOwner }: { bots: Bot[]; isOwner: boolean }) {
+function PermissionList({ permissions }: { permissions: string[] }) {
   const t = useT();
+  return <>{permissions.map((permission) => permissionLabel(t, permission)).join(', ')}</>;
+}
+
+function BotsPanel({ bots }: { bots: Bot[] }) {
+  const t = useT();
+  if (bots.length === 0) return <EmptyState icon="smart_toy" title={t('hub.servers.bots.empty')} />;
   return (
-    <div className="space-y-3">
-      <p className="text-sm text-text-secondary">{t('hub.servers.bots.intro')}</p>
-      {bots.length === 0 ? (
-        <EmptyState icon="smart_toy" message={t('hub.servers.bots.empty')} />
-      ) : (
-        <div className="grid gap-3">
-          {bots.map((bot) => (
-            <section key={bot.id} className="rounded-lg border border-border-subtle bg-surface p-4">
-              <header className="flex flex-wrap items-center gap-2">
-                <span className="grid size-9 place-items-center rounded-lg bg-primary/10 text-primary"><span className="material-symbols-outlined text-xl" aria-hidden>smart_toy</span></span>
-                <strong className="text-sm text-text-primary">{bot.name}</strong>
-                <StatusBadge tone="primary">{t('hub.servers.bots.badge')}</StatusBadge>
-                <StatusBadge tone={bot.trustLevel === 'official' ? 'success' : 'warning'}>
-                  {trustLabel(t, bot.trustLevel)}
-                </StatusBadge>
-                <StatusBadge tone={bot.enabled ? 'success' : 'muted'}>
-                  {bot.enabled ? t('hub.servers.bots.ready') : t('hub.servers.apps.disabled')}
-                </StatusBadge>
-              </header>
-              <p className="mt-3 text-xs text-text-muted">
-                {rich(t(bot.tokenConfigured ? 'hub.servers.bots.typeTokenSet' : 'hub.servers.bots.typeTokenMissing'), { type: <code>{bot.type}</code> })}
-              </p>
-              <div className="mt-3 flex flex-wrap gap-1.5">
-                {bot.permissions.length === 0 ? (
-                  <span className="text-xs text-text-muted">{t('hub.servers.bots.noPermissions')}</span>
-                ) : (
-                  bot.permissions.map((permission) => (
-                    <span key={permission} className="rounded bg-surface-container px-2 py-1 text-[11px] text-text-secondary">
-                      {permissionLabel(t, permission)}
-                    </span>
-                  ))
-                )}
-              </div>
-              {isOwner ? (
-                <button type="button" disabled className="mt-4 rounded-md border border-border-strong px-3 py-2 text-xs text-text-muted opacity-50">
-                  {t('hub.servers.bots.configure')}
-                </button>
-              ) : null}
-            </section>
-          ))}
-        </div>
-      )}
-    </div>
+    <ul className={`${listClass} border-t border-border-subtle`}>
+      {bots.map((bot) => (
+        <li key={bot.id} className="flex items-start gap-3 py-4">
+          <span className="material-symbols-outlined text-[20px] leading-6 text-text-muted" aria-hidden>
+            smart_toy
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3 className="flex flex-wrap items-center gap-2 text-[0.9375rem] font-semibold leading-6 text-text-primary">
+              {bot.name}
+              <Badge tone={bot.trustLevel === 'unverified' ? 'warning' : 'neutral'}>{trustLabel(t, bot.trustLevel)}</Badge>
+              {bot.enabled ? null : <Badge>{t('hub.servers.apps.disabled')}</Badge>}
+            </h3>
+            <p className="mt-0.5 text-pretty text-sm leading-6 text-text-secondary">
+              {bot.permissions.length === 0 ? t('hub.servers.bots.noPermissions') : <PermissionList permissions={bot.permissions} />}
+            </p>
+            {bot.tokenConfigured ? null : <p className={hintClass}>{t('hub.servers.bots.tokenMissing')}</p>}
+          </div>
+        </li>
+      ))}
+    </ul>
   );
 }
+
+const thClass = 'py-2 pr-4 text-left text-[0.8125rem] font-medium text-text-muted';
+const tdClass = 'py-3 pr-4 align-top';
 
 function RolesPanel({ roles, members }: { roles: Role[]; members: Member[] }) {
   const t = useT();
+  if (roles.length === 0) return <EmptyState icon="shield" title={t('hub.servers.roles.empty')} />;
   return (
-    <div className="space-y-3">
-      <p className="text-sm text-text-secondary">{t('hub.servers.roles.intro')}</p>
-      {roles.length === 0 ? <EmptyState icon="shield" message={t('hub.servers.roles.empty')} /> : (
-      <div className="overflow-x-auto rounded-lg border border-border-subtle bg-surface">
-      <table className="w-full min-w-[560px] border-collapse text-sm">
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[480px] border-collapse text-sm">
         <thead>
-          <tr className="bg-surface-container-low text-left text-xs text-text-muted">
-            <th className="px-4 py-3 font-medium">{t('hub.servers.roles.name')}</th>
-            <th className="px-4 py-3 font-medium">{t('hub.servers.members.title')}</th>
-            <th className="px-4 py-3 font-medium">{t('hub.servers.roles.permissions')}</th>
+          <tr className="border-b border-border-subtle">
+            <th className={thClass}>{t('hub.servers.roles.name')}</th>
+            <th className={thClass}>{t('hub.servers.members.title')}</th>
+            <th className={thClass}>{t('hub.servers.roles.permissions')}</th>
           </tr>
         </thead>
         <tbody>
-          {roles.map((r) => {
+          {roles.map((role) => {
             // Everyone holds @everyone; any other role counts its holders,
             // not only the members it is the display role of.
             const count =
-              r.name === '@everyone'
+              role.name === '@everyone'
                 ? members.length
-                : members.filter((m) => (m.roleIds ?? (m.roleId ? [m.roleId] : [])).includes(r.id)).length;
+                : members.filter((m) => (m.roleIds ?? (m.roleId ? [m.roleId] : [])).includes(role.id)).length;
             return (
-              <tr key={r.id} className="border-t border-border-subtle">
-                <td className="px-4 py-3 font-medium text-text-primary">
-                  <span className="mr-2 inline-block size-2 rounded-full" style={{ backgroundColor: r.color ?? '#9aa3ad' }} aria-hidden />
-                  {r.name}
+              <tr key={role.id} className="border-b border-border-subtle">
+                <td className={`${tdClass} whitespace-nowrap font-medium text-text-primary`}>
+                  <span
+                    className={`mr-2 inline-block size-2.5 rounded-full ${role.color ? '' : 'bg-text-muted'}`}
+                    style={role.color ? { backgroundColor: role.color } : undefined}
+                    aria-hidden
+                  />
+                  {role.name}
                 </td>
-                <td className="px-4 py-3 text-text-secondary">{count}</td>
-                <td className="px-4 py-3"><div className="flex flex-wrap gap-1.5">
-                  {r.permissions.map((p) => (
-                    <span key={p} className="rounded bg-surface-container px-2 py-1 text-[11px] text-text-secondary">
-                      {permissionLabel(t, p)}
-                    </span>
-                  ))}
-                </div></td>
+                <td className={`${tdClass} tabular-nums text-text-secondary`}>{count}</td>
+                <td className={`${tdClass} leading-6 text-text-secondary`}>
+                  <PermissionList permissions={role.permissions} />
+                </td>
               </tr>
             );
           })}
         </tbody>
       </table>
-      </div>
-      )}
     </div>
   );
 }
@@ -1046,122 +985,144 @@ function InvitesPanel({
 }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
+  const [revoking, setRevoking] = useState<Invite | null>(null);
+  const [message, setMessage] = useState<Message>(null);
 
-  const create = useCallback(
-    async (maxUses: number | null) => {
-      setBusy(true);
-      try {
-        await jsonFetch(`/api/servers/${serverId}/invites`, {
+  async function run(action: () => Promise<unknown>, failedKey: string) {
+    setBusy(true);
+    setMessage(null);
+    try {
+      await action();
+      await onChanged();
+    } catch (err) {
+      setMessage({
+        tone: 'danger',
+        text: err instanceof EmailUnverifiedError ? t(RESTRICTED_ACTION_KEYS.createInvite) : errorText(t, err, failedKey),
+      });
+    } finally {
+      setBusy(false);
+      setRevoking(null);
+    }
+  }
+
+  const create = (maxUses: number | null) =>
+    run(
+      () =>
+        jsonFetch(`/api/servers/${serverId}/invites`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(maxUses === null ? {} : { maxUses }),
-        });
-        await onChanged();
-      } catch (err) {
-        alert(
-          err instanceof EmailUnverifiedError
-            ? t(RESTRICTED_ACTION_KEYS.createInvite)
-            : t('hub.servers.invites.createFailed', { error: errorText(t, err) })
-        );
-      } finally {
-        setBusy(false);
-      }
-    },
-    [serverId, onChanged, t]
-  );
+        }),
+      'hub.servers.invites.createFailed'
+    );
 
-  const revoke = useCallback(
-    async (inviteId: string) => {
-      if (!confirm(t('hub.servers.invites.revokeConfirm'))) return;
-      try {
-        await jsonFetch(`/api/servers/${serverId}/invites/${inviteId}`, {
-          method: 'DELETE',
-        });
-        await onChanged();
-      } catch (err) {
-        alert(t('hub.servers.invites.revokeFailed', { error: errorText(t, err) }));
-      }
-    },
-    [serverId, onChanged, t]
-  );
+  async function copy(code: string) {
+    const link = `${window.location.origin}/join/${code}`;
+    try {
+      await navigator.clipboard.writeText(link);
+      setMessage({ tone: 'success', text: t('adminSettings.invites.copied') });
+    } catch {
+      // No clipboard (an insecure origin): show the link to copy by hand.
+      setMessage({ tone: 'info', text: link });
+    }
+  }
 
   return (
-    <div className="space-y-4">
-      <p className="text-sm text-text-secondary">{t('hub.servers.invites.intro')}</p>
-
-      <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => create(null)} disabled={busy} className="inline-flex items-center gap-1.5 rounded-md bg-primary-container px-3 py-2 text-xs font-semibold text-on-primary-container disabled:opacity-40">
-          <span className="material-symbols-outlined text-base" aria-hidden>link</span>
+    <>
+      <MessageLine message={message} />
+      <div className="mb-6 flex flex-wrap gap-2">
+        <Button variant="primary" icon="add_link" onClick={() => void create(null)} disabled={busy}>
           {t('hub.servers.invites.createUnlimited')}
-        </button>
-        <button type="button" onClick={() => create(5)} disabled={busy} className="rounded-md border border-border-strong px-3 py-2 text-xs font-medium text-text-secondary hover:bg-surface-container disabled:opacity-40">
+        </Button>
+        <Button onClick={() => void create(5)} disabled={busy}>
           {t('hub.servers.invites.createLimited', { count: 5 })}
-        </button>
+        </Button>
       </div>
-
-      <ul className="space-y-2">
-        {invites.map((inv) => (
-          <li key={inv.id} className="flex flex-col gap-2 rounded-lg border border-border-subtle bg-surface px-4 py-3 sm:flex-row sm:items-center">
-            <code className="min-w-0 flex-1 truncate text-sm font-semibold text-text-primary">{inv.code}</code>
-            <span className="text-xs text-text-muted">
-              {t('hub.servers.invites.uses', { used: inv.currentUses, max: inv.maxUses ?? '∞' })}
-              {inv.expiresAt
-                ? ` · ${t('hub.servers.invites.expires', {
-                    date: new Date(inv.expiresAt).toLocaleString(t.locale),
-                  })}`
-                : ''}
-            </span>
-            <button type="button" onClick={() => revoke(inv.id)} className="self-start rounded-md px-2 py-1 text-xs text-danger hover:bg-danger/10 sm:self-auto">
-              {t('hub.servers.invites.revoke')}
-            </button>
-          </li>
-        ))}
-        {invites.length === 0 ? (
-          <li><EmptyState icon="link_off" message={t('hub.servers.invites.empty')} /></li>
-        ) : null}
-      </ul>
-    </div>
+      {invites.length === 0 ? (
+        <EmptyState icon="link" title={t('hub.servers.invites.empty')} />
+      ) : (
+        <ul className={`${listClass} border-t border-border-subtle`}>
+          {invites.map((invite) => (
+            <li key={invite.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+              <div className="min-w-0 flex-1 basis-56">
+                <code className="break-all font-mono text-sm font-medium text-text-primary">{invite.code}</code>
+                <p className={hintClass}>
+                  {[
+                    invite.maxUses === null
+                      ? t('adminSettings.invites.uses', { count: invite.currentUses })
+                      : t('adminSettings.invites.usesOf', { count: invite.currentUses, max: invite.maxUses }),
+                    invite.expiresAt
+                      ? t('hub.servers.invites.expires', {
+                          date: new Date(invite.expiresAt).toLocaleDateString(t.locale, { dateStyle: 'medium' }),
+                        })
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              </div>
+              <Button size="sm" icon="content_copy" onClick={() => void copy(invite.code)}>
+                {t('adminSettings.invites.copy')}
+              </Button>
+              <IconButton
+                icon="delete"
+                danger
+                label={t('adminSettings.invites.revokeAria', { code: invite.code })}
+                disabled={busy}
+                onClick={() => setRevoking(invite)}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      {revoking ? (
+        <ConfirmDialog
+          title={t('hub.servers.invites.revokeConfirm')}
+          confirmLabel={t('hub.servers.invites.revoke')}
+          busy={busy}
+          onConfirm={() =>
+            void run(
+              () => jsonFetch(`/api/servers/${serverId}/invites/${revoking.id}`, { method: 'DELETE' }),
+              'hub.servers.invites.revokeFailed'
+            )
+          }
+          onClose={() => setRevoking(null)}
+        >
+          <code className="break-all font-mono">{revoking.code}</code>
+        </ConfirmDialog>
+      ) : null}
+    </>
   );
 }
 
-function AuditPanel({ logs }: { logs: AuditLog[] }) {
+function AuditPanel({ logs, members }: { logs: AuditLog[]; members: Member[] }) {
   const t = useT();
+  if (logs.length === 0) return <EmptyState icon="history" title={t('hub.servers.audit.empty')} />;
+  const names = new Map(members.map((member) => [member.userId, member.displayName]));
   return (
-    <div className="space-y-3">
-      <p className="text-sm text-text-secondary">{t('hub.servers.audit.intro')}</p>
-      {logs.length === 0 ? (
-        <EmptyState icon="history" message={t('hub.servers.audit.empty')} />
-      ) : (
-        <div className="overflow-x-auto rounded-lg border border-border-subtle bg-surface">
-        <table className="w-full min-w-[640px] border-collapse text-sm">
-          <thead>
-            <tr className="bg-surface-container-low text-left text-xs text-text-muted">
-              <th className="px-4 py-3 font-medium">{t('hub.servers.audit.when')}</th>
-              <th className="px-4 py-3 font-medium">{t('hub.servers.audit.action')}</th>
-              <th className="px-4 py-3 font-medium">{t('hub.servers.audit.actor')}</th>
-              <th className="px-4 py-3 font-medium">{t('hub.servers.audit.target')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {logs.map((row) => (
-              <tr key={row.id} className="border-t border-border-subtle">
-                <td className="whitespace-nowrap px-4 py-3 text-text-muted">
-                  {new Date(row.createdAt).toLocaleString(t.locale)}
-                </td>
-                <td className="px-4 py-3 font-medium text-text-primary">{row.action}</td>
-                <td className="px-4 py-3 font-mono text-xs text-text-muted">
-                  {row.actorUserId ? row.actorUserId.slice(0, 8) : t('hub.servers.audit.system')}
-                </td>
-                <td className="px-4 py-3 font-mono text-xs text-text-muted">
-                  {row.targetType ? `${row.targetType}:` : ''}
-                  {row.targetId ? row.targetId.slice(0, 8) : '—'}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        </div>
-      )}
-    </div>
+    <ul className={`${listClass} border-t border-border-subtle`}>
+      {logs.map((row) => {
+        const labelKey = auditActionLabelKey(row.action);
+        const actor = row.actorUserId
+          ? (names.get(row.actorUserId) ?? t('hub.servers.audit.formerMember'))
+          : t('hub.servers.audit.system');
+        const target = row.targetId ? names.get(row.targetId) : undefined;
+        return (
+          <li key={row.id} className="flex flex-wrap items-baseline justify-between gap-x-4 py-3 text-sm">
+            <p className="min-w-0 text-text-secondary">
+              <span className="font-medium text-text-primary">{actor}</span> {labelKey ? t(labelKey) : row.action}
+              {target ? <span className="text-text-muted"> · {target}</span> : null}
+            </p>
+            <time
+              dateTime={row.createdAt}
+              title={new Date(row.createdAt).toLocaleString(t.locale)}
+              className={`flex-none ${hintClass}`}
+            >
+              {relativeTime(row.createdAt, t.locale)}
+            </time>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

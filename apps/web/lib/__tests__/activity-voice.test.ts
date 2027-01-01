@@ -102,6 +102,20 @@ describe('getVoiceRoomSnapshot', () => {
     expect(voice.isInVoice(first, BOB)).toBe(false);
   });
 
+  it('asks again before refusing someone who joined after the cached answer', async () => {
+    listParticipants.mockResolvedValueOnce([{ identity: ALICE, kind: 0, joinedAt: BigInt(5) }]);
+    await voice.getVoiceRoomSnapshot(SERVER, CHANNEL);
+    listParticipants.mockResolvedValueOnce([
+      { identity: ALICE, kind: 0, joinedAt: BigInt(5) },
+      { identity: BOB, kind: 0, joinedAt: BigInt(6) },
+    ]);
+    // Someone in the cached answer needs no second question.
+    expect(voice.isInVoice(await voice.getVoiceRoomSnapshot(SERVER, CHANNEL, ALICE), ALICE)).toBe(true);
+    expect(listParticipants).toHaveBeenCalledTimes(1);
+    expect(voice.isInVoice(await voice.getVoiceRoomSnapshot(SERVER, CHANNEL, BOB), BOB)).toBe(true);
+    expect(listParticipants).toHaveBeenCalledTimes(2);
+  });
+
   it('a room LiveKit does not know is an empty room', async () => {
     listParticipants.mockRejectedValue(Object.assign(new Error('requested room does not exist'), { status: 404 }));
     expect(await voice.getVoiceRoomSnapshot(SERVER, CHANNEL)).toMatchObject({ available: true, participants: [] });

@@ -421,6 +421,47 @@ describe('useActivitySession realtime frame order (G4)', () => {
     expect(result.current.detail?.status).toBe('finished');
   });
 
+  it('a first read that failed is made up for', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({}, { status: 503 }));
+    const hook = renderHook(() => useActivitySession({ serverId: SERVER, sessionId: SESSION, onEnded: () => {} }), { wrapper: wrapper('en') });
+    await waitFor(() => expect(hook.result.current.error).toBeTruthy());
+    expect(hook.result.current.detail).toBeNull();
+    await waitFor(() => expect(hook.result.current.detail?.state).toEqual({ round: 1 }), { timeout: 4_000 });
+    expect(hook.result.current.error).toBeNull();
+  });
+
+  it('a read that was on its way does not put the state before a live change back', async () => {
+    const hook = await mountSession();
+    let finish!: (answer: Response) => void;
+    vi.mocked(fetch).mockImplementationOnce(() => new Promise<Response>((resolve) => (finish = resolve)));
+    const emit = realtime.handlers.get(`activity-state:${SERVER}:${SESSION}`)!;
+    // Somebody joined: re-read. The game starts before the answer is in.
+    act(() => emit({ status: 'running', state: { phase: 'lobby' }, revision: 4, publicSummary: { rosterChanged: true } }));
+    act(() => emit({ status: 'running', state: { phase: 'question' }, revision: 5 }));
+    await act(async () =>
+      finish(
+        Response.json({
+          activity: {
+            id: SESSION, pluginId: 'quiz', status: 'running', state: { phase: 'lobby' }, revision: 4, createdBy: 'u1',
+            players: [{ userId: 'u2', name: 'Ada', status: 'active', score: 0 }],
+          },
+        })
+      )
+    );
+    expect(hook.result.current.detail?.state).toEqual({ phase: 'question' });
+    expect(hook.result.current.detail?.players).toHaveLength(1);
+  });
+
+  it('the answer to my move does not undo a later one that came live first', async () => {
+    actionAnswers = [() => {
+      realtime.handlers.get(`activity-state:${SERVER}:${SESSION}`)!({ status: 'running', state: { round: 9 }, revision: 9 });
+      return Response.json({ activity: { state: { round: 8 }, status: 'running', revision: 8 } });
+    }];
+    const hook = await mountSession();
+    await act(async () => void (await hook.result.current.dispatch({ type: 'next' })));
+    expect(hook.result.current.detail?.state).toEqual({ round: 9 });
+  });
+
   it('applies a frame without a revision as before (older gateways)', async () => {
     const { result } = await mountSession();
     frame({ status: 'running', revision: 5, state: { round: 5 } });

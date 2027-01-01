@@ -2,7 +2,9 @@
  * Per-user image storage quota (SEC-010).
  *
  * Images persist as data URLs in Postgres text columns: users.avatarUrl,
- * users.bannerUrl, and servers.bannerUrl for servers the user owns. Each
+ * users.bannerUrl, and servers.bannerUrl for servers the user owns. Images
+ * in chat are bytes (attachment_blobs) with an allowance of their own
+ * (`getUserChatImageBytes`), so photos never use up an avatar's room. Each
  * upload endpoint validates a PER-REQUEST size cap, but nothing bounded
  * the TOTAL bytes one account could pin in the database — a scripted
  * account could rotate server banners forever and bloat the DB.
@@ -13,7 +15,7 @@
  */
 import { eq, sql, type AnyColumn } from 'drizzle-orm';
 import type { DbClient } from '../client.js';
-import { instanceSettings, servers, users } from '../schema.js';
+import { attachments, instanceSettings, servers, users } from '../schema.js';
 
 /** Total stored-image budget per user (avatar + banners). 24 MiB. */
 export const USER_IMAGE_QUOTA_BYTES = 24 * 1024 * 1024;
@@ -32,9 +34,9 @@ function storedBytesSql(column: AnyColumn) {
 
 /**
  * Sum of image bytes currently attributable to the user: their avatar,
- * their profile banner, and the banners of every server they own.
+ * their profile banner and the banners of every server they own.
  */
-export async function getUserStoredImageBytes(db: DbClient, userId: string): Promise<number> {
+export async function getUserStoredImageBytes(db: Pick<DbClient, 'select'>, userId: string): Promise<number> {
   const [userRow] = await db
     .select({ avatar: storedBytesSql(users.avatarUrl), banner: storedBytesSql(users.bannerUrl) })
     .from(users)
@@ -45,7 +47,20 @@ export async function getUserStoredImageBytes(db: DbClient, userId: string): Pro
     .from(servers)
     .where(eq(servers.ownerUserId, userId));
 
-  return Number(userRow?.avatar ?? 0) + Number(userRow?.banner ?? 0) + Number(ownedRow?.banners ?? 0);
+  return (
+    Number(userRow?.avatar ?? 0) +
+    Number(userRow?.banner ?? 0) +
+    Number(ownedRow?.banners ?? 0)
+  );
+}
+
+/** Bytes of the images a member uploaded to chat, posted or not. A deleted message frees its images. */
+export async function getUserChatImageBytes(db: Pick<DbClient, 'select'>, userId: string): Promise<number> {
+  const [row] = await db
+    .select({ bytes: sql<number>`coalesce(sum(${attachments.sizeBytes}), 0)::bigint` })
+    .from(attachments)
+    .where(eq(attachments.uploadedBy, userId));
+  return Number(row?.bytes ?? 0);
 }
 
 /** Instance-wide stored image bytes, by owner kind. */
@@ -59,6 +74,8 @@ export interface InstanceStoredImageBytes {
   serverBytes: number;
   /** The instance logo. */
   logoBytes: number;
+  /** Images in chat. */
+  attachmentBytes: number;
 }
 
 /** octet_length of a nullable column, 0 when null. */
@@ -88,9 +105,20 @@ export async function getInstanceStoredImageBytes(db: DbClient): Promise<Instanc
   const [logoRow] = await db
     .select({ logo: sql<number>`coalesce(sum(${lengthOf(instanceSettings.instanceLogoUrl)}), 0)::bigint` })
     .from(instanceSettings);
+  const [chatRow] = await db
+    .select({ bytes: sql<number>`coalesce(sum(${attachments.sizeBytes}), 0)::bigint` })
+    .from(attachments);
   const userBytes = Number(userRow?.all ?? 0);
   const guestBytes = Number(userRow?.guests ?? 0);
   const serverBytes = Number(serverRow?.banners ?? 0);
   const logoBytes = Number(logoRow?.logo ?? 0);
-  return { totalBytes: userBytes + serverBytes + logoBytes, userBytes, guestBytes, serverBytes, logoBytes };
+  const attachmentBytes = Number(chatRow?.bytes ?? 0);
+  return {
+    totalBytes: userBytes + serverBytes + logoBytes + attachmentBytes,
+    userBytes,
+    guestBytes,
+    serverBytes,
+    logoBytes,
+    attachmentBytes,
+  };
 }

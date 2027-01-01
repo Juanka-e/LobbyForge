@@ -11,7 +11,7 @@
  *
  * The rules themselves (who is restricted) are in verification.test.ts.
  */
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { NextResponse } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -165,11 +165,27 @@ describe('every protected action is gated (docs/EMAIL.md §4.2)', { timeout: 30_
     await expectRefused(await call(() => import('@/app/api/dm/[channelId]/messages/route'), 'POST', `/api/dm/${CHANNEL}/messages`, { content: 'hi' }, { channelId: CHANNEL }), 'dm');
   });
 
-  it('reaction: no HTTP route adds reactions — they ride the voice data channel, so the voice token gate covers them', () => {
-    const files = (function walk(dir: string): string[] {
-      return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
-    })(join(process.cwd(), 'app', 'api')).filter((f) => f.endsWith('route.ts'));
-    expect(files.filter((f) => /reaction/i.test(f))).toEqual([]);
+  it('reaction: reacting to a message; taking a reaction back is not gated', async () => {
+    const load = () => import('@/app/api/servers/[id]/channels/[channelId]/messages/[messageId]/reactions/[emoji]/route');
+    const path = `/api/servers/${SERVER}/channels/${CHANNEL}/messages/${MESSAGE}/reactions/${encodeURIComponent('👍')}`;
+    const params = { id: SERVER, channelId: CHANNEL, messageId: MESSAGE, emoji: '👍' };
+    await expectRefused(await call(load, 'PUT', path, undefined, params), 'reaction');
+    expect(db.addReaction).not.toHaveBeenCalled();
+    h.requireVerifiedEmail.mockClear();
+    await call(load, 'DELETE', path, undefined, params);
+    expect(h.requireVerifiedEmail).not.toHaveBeenCalled();
+  });
+
+  it('upload: an image for a message', async () => {
+    const res = await call(
+      () => import('@/app/api/servers/[id]/channels/[channelId]/attachments/route'),
+      'POST',
+      `/api/servers/${SERVER}/channels/${CHANNEL}/attachments`,
+      {},
+      { id: SERVER, channelId: CHANNEL }
+    );
+    await expectRefused(res, 'upload');
+    expect(db.createAttachment).not.toHaveBeenCalled();
   });
 
   it('voice: getting a voice token', async () => {
@@ -282,6 +298,8 @@ describe('the gate stays in place (static)', () => {
     ['servers/[id]/channels/[channelId]/commands/[commandId]/invoke/route.ts', 'message'],
     ['servers/[id]/channels/[channelId]/polls/route.ts', 'message'],
     ['servers/[id]/channels/[channelId]/polls/[pollId]/vote/route.ts', 'reaction'],
+    ['servers/[id]/channels/[channelId]/messages/[messageId]/reactions/[emoji]/route.ts', 'reaction'],
+    ['servers/[id]/channels/[channelId]/attachments/route.ts', 'upload'],
     ['dm/route.ts', 'dm'],
     ['dm/[channelId]/messages/route.ts', 'dm'],
     ['livekit/token/route.ts', 'voice'],

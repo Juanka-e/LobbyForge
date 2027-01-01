@@ -1,13 +1,14 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { MessageContentSchema } from '@lobbyforge/core';
 import {
   createMessage,
+  createMessageWithAttachments,
   getActiveMemberTimeout,
   getBlockedUserIds,
+  INVALID_ATTACHMENT_CODE,
   listMessagesForChannel,
   logAction,
-  type MessageRow,
+  MAX_ATTACHMENTS_PER_MESSAGE,
 } from '@lobbyforge/db';
 import { getDb } from '@/lib/db';
 import { readGuestSession } from '@/lib/guest-session';
@@ -20,12 +21,11 @@ import {
 import { authorizeChannelMessageAccess } from '@/lib/message-authorization';
 import { publishChatMessage } from '@/lib/chat-bus';
 import { moderateMessage, moderationBlockedBody } from '@/lib/bots/moderation';
-import { messageBotJson } from '@/lib/bots/bot-i18n-server';
 import { emitMessageEvent } from '@/lib/bots/events';
 import { requireVerifiedEmail } from '@/lib/mail/verification';
-import { readMessagePollId } from '@/lib/chat-polls';
-import { loadPollViewsForMessages } from '@/lib/chat-polls-server';
-import { MESSAGE_BODY_MAX_BYTES } from '@/lib/message-limits';
+import { messagesForViewer, newMessageExtras, requestTranslator, type MessageViewer } from '@/lib/chat-message-view';
+import { messageJson } from '@/lib/chat-polls-server';
+import { MESSAGE_BODY_MAX_BYTES, MESSAGE_MAX_CHARS } from '@/lib/message-limits';
 import { mentionsEveryoneOrHere } from '@/lib/everyone-mention';
 import { MAX_MENTIONS } from '@/lib/mentions';
 import { mentionEveryoneRefusal, resolveMessageMentions } from '@/lib/message-mentions-server';
@@ -42,14 +42,28 @@ export const runtime = 'nodejs';
 // refused outright (`metadata_not_allowed`), and the schema is strict, so
 // any other unknown field is a 400 too instead of being dropped silently.
 const CreateMessageSchema = z.object({
-  content: MessageContentSchema,
-  replyToId: z.string().uuid().optional(),
+  // With images it may say nothing (or only spaces): '' is stored then.
+  content: z
+    .string()
+    .max(MESSAGE_MAX_CHARS)
+    .transform((text) => (text.trim() === '' ? '' : text))
+    .optional()
+    .default(''),
+  replyToId: z.guid().optional(),
   // docs/PROFILES.md "Mentions": the members the composer's picker
   // inserted. Only a hint — the server keeps those that are members and
   // whose name is in the text, adds typed @handles, and stores the result
   // in `metadata.mentions` itself.
-  mentions: z.array(z.string().uuid()).max(MAX_MENTIONS).optional(),
-}).strict();
+  mentions: z.array(z.guid()).max(MAX_MENTIONS).optional(),
+  // docs/MESSAGES.md "Attachments": uploads of the author, in this channel,
+  // not posted before — in the order they are shown.
+  attachmentIds: z
+    .array(z.guid().transform((id) => id.toLowerCase()))
+    .max(MAX_ATTACHMENTS_PER_MESSAGE)
+    .refine((ids) => new Set(ids).size === ids.length)
+    .optional()
+    .default([]),
+}).strict().refine((body) => body.content !== '' || body.attachmentIds.length > 0);
 
 function getSessionSecret(): string {
   const secret = process.env.LOBBYFORGE_SESSION_SECRET;
@@ -57,24 +71,6 @@ function getSessionSecret(): string {
     throw new Error('LOBBYFORGE_SESSION_SECRET must be set to at least 32 characters');
   }
   return secret;
-}
-
-function toJson(message: MessageRow): Record<string, unknown> {
-  return {
-    id: message.id,
-    channelId: message.channelId,
-    userId: message.userId,
-    // Bots milestone: a bot-authored message has userId null and names its bot
-    // (`defaultName: true` when a built-in bot still has its default name).
-    botId: message.botId ?? null,
-    bot: messageBotJson(message),
-    content: message.content,
-    metadata: message.metadata,
-    replyToId: message.replyToId,
-    createdAt: message.createdAt.toISOString(),
-    editedAt: message.editedAt?.toISOString() ?? null,
-    deletedAt: message.deletedAt?.toISOString() ?? null,
-  };
 }
 
 async function resolveSession(req: Request): Promise<
@@ -140,29 +136,13 @@ async function handleGet(
       ...(before ? { before } : {}),
     });
 
-    // Mask messages from blocked users. The caller's block list is
-    // fetched once; each message from a blocked author gets its content
-    // replaced with a placeholder so the blocked user's words never
-    // reach the client. The message row stays so the conversation
-    // flow makes sense.
-    const blockedIds = await getBlockedUserIds(getDb(), session.uid);
-    // Polls (docs/CHAT_POLLS.md): ONE query for the page, projected for
-    // this viewer — counts only once visible to them, never a voter.
-    const polls = await loadPollViewsForMessages(rows, session.uid);
-    const messages = rows.map((m) => {
-      const json = toJson(m);
-      // `poll` is present on poll messages only (null when it is gone or hidden).
-      const isPoll = readMessagePollId(m.metadata) !== null;
-      if (m.userId && blockedIds.has(m.userId)) {
-        return {
-          ...json,
-          blocked: true,
-          content: '🚫 Blocked user — message hidden.',
-          userId: null,
-          ...(isPoll ? { poll: null } : {}),
-        };
-      }
-      return { ...json, blocked: false, ...(isPoll ? { poll: polls.get(m.id) ?? null } : {}) };
+    // The page as this viewer gets it: blocked authors masked, replies,
+    // reactions, images and polls attached — one query each for the page.
+    const messages = await messagesForViewer(rows, {
+      serverId,
+      userId: session.uid,
+      blockedIds: await getBlockedUserIds(getDb(), session.uid),
+      translator: requestTranslator(req),
     });
 
     return NextResponse.json(
@@ -257,13 +237,27 @@ async function handlePost(
     }
 
     const mentions = await resolveMessageMentions(getDb(), serverId, body.content, body.mentions ?? []);
-    const created = await createMessage(getDb(), {
+    const input = {
       channelId,
       userId: session.uid,
       content: body.content,
       ...(mentions.length > 0 ? { metadata: { mentions } } : {}),
       ...(body.replyToId !== undefined ? { replyToId: body.replyToId } : {}),
-    });
+    };
+    // Who the writer blocked matters only for the reply's preview.
+    const viewer: MessageViewer = {
+      serverId,
+      userId: session.uid,
+      blockedIds: body.replyToId ? await getBlockedUserIds(getDb(), session.uid) : new Set<string>(),
+      translator: requestTranslator(req),
+    };
+    // With images: the message and the claim on its uploads are one
+    // transaction, so neither exists without the other.
+    const { message: created, attachments } =
+      body.attachmentIds.length > 0
+        ? await createMessageWithAttachments(getDb(), { ...input, attachmentIds: body.attachmentIds })
+        : { message: await createMessage(getDb(), input), attachments: [] };
+    const extras = await newMessageExtras(created, attachments, viewer);
     publishChatMessage({
       serverId,
       channelId,
@@ -275,6 +269,7 @@ async function handlePost(
         metadata: created.metadata,
         replyToId: created.replyToId,
         createdAt: created.createdAt.toISOString(),
+        ...extras.broadcast,
       },
     });
     // docs/PROFILES.md "Mentions": each member it names hears it on their
@@ -302,10 +297,10 @@ async function handlePost(
       action: 'message.create',
       targetType: 'message',
       targetId: created.id,
-      metadata: { channelId, replyToId: body.replyToId ?? null },
+      metadata: { channelId, replyToId: body.replyToId ?? null, ...(attachments.length > 0 ? { attachments: attachments.length } : {}) },
     }).catch((err) => console.error('[audit] message.create failed:', (err as Error).message));
     return NextResponse.json(
-      { message: toJson(created) },
+      { message: { ...messageJson(created), ...extras.own } },
       { status: 201, headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (err) {
@@ -314,6 +309,14 @@ async function handlePost(
     if ((err as { code?: unknown } | null)?.code === 'invalid_reply') {
       return NextResponse.json(
         { error: 'The message you replied to is not in this channel', code: 'invalid_reply' },
+        { status: 400 }
+      );
+    }
+    // An upload that is not the author's, not for this channel, already
+    // posted, or older than a day — which one is not said.
+    if ((err as { code?: unknown } | null)?.code === INVALID_ATTACHMENT_CODE) {
+      return NextResponse.json(
+        { error: 'An attached image is no longer available. Attach it again.', code: 'invalid_attachment' },
         { status: 400 }
       );
     }
@@ -332,5 +335,5 @@ export const GET = withApiSecurity(handleGet, {
 export const POST = withApiSecurity(handlePost, {
   allowedMethods: ['POST'],
   maxBodyBytes: MESSAGE_BODY_MAX_BYTES,
-  rateLimit: { identifier: 'messages-create', config: { windowMs: 60_000, maxRequests: 30 } },
+  rateLimit: { identifier: 'messages-create', config: { windowMs: 60_000, maxRequests: 30 }, per: 'person' },
 });

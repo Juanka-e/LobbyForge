@@ -2,6 +2,84 @@
 
 All notable changes to the LobbyForge monorepo skeleton.
 
+## [Unreleased] - Redesign - 2027-01-01
+
+Visual rules and the chat API contract: docs/superpowers/specs/2027-01-01-lobby-redesign-design.md.
+
+### Lobby shell
+
+- **Sidebar.** Text channels, voice channels, activities and direct messages fold away, and the browser remembers it. Channels show their kind (announcements, game table), unread channels stand out, and a muted channel says so.
+- **Live now.** Who is in voice and which game is open sit at the top of the sidebar with one button to join (`GET /api/servers/{id}/activities`, visible channels only).
+- **Jump to (Ctrl/Cmd+K).** Channels, people and settings pages from one field.
+- **Search and pins** open in a side panel and cover the whole community, not only the messages already loaded.
+- **Members panel** can be hidden; on a phone it opens over the chat.
+- **The call panel** appears during a call only. "Voice Ready" is gone.
+
+### Chat
+
+- **Replies** show who and what they answer, bots and webhooks included. Deleted messages and blocked authors stay hidden.
+- **Reactions** with any Unicode emoji, up to 20 different ones per message, and who reacted. The new **Add Reactions** permission is in the roles screen; roles that can send messages get it on upgrade.
+- **Images:** up to four per message (PNG, JPEG, GIF, WebP, 8 MB each). GPS position, camera and other metadata are removed from photos before they are stored. Each member may keep 100 MiB (`LOBBYFORGE_CHAT_IMAGE_QUOTA_MB`); deleting a message frees its images, and uploads never posted go after 24 hours.
+- **Search** covers every message you may read in a community, and a channel's pins can be listed.
+- **Unread and mention counts** live on the server, so they are the same on every device after a reload.
+- **Fixed:** fetching a single message no longer returns the words of someone you blocked.
+- **Operators:** migration `0051` creates the `pg_trgm` extension where allowed (search works without it). The bundled nginx now lets 8 MB through on `/api/servers/*/channels/*/attachments`; another reverse proxy has to do the same.
+
+### Voice
+
+- **A join can be cancelled.** While connecting, the leave button was disabled; a join that hung left the person stuck.
+- **Voice errors are sentences in the person's language.** LiveKit's "could not establish pc connection" and English server texts used to appear as they were. A full room, a missing permission and too many attempts each say so.
+- **Saved voice and shortcut settings apply at once**; they needed a reload while the lobby was open behind Settings.
+- **Local stack on Windows:** `LIVEKIT_NODE_IP` picks the address LiveKit advertises. Windows refuses `127.0.0.1` from the sockets a browser uses once it may use the microphone, so voice on `localhost` failed (README, "Local only").
+
+### Activities
+
+- **A slow answer no longer puts an old round back.** A panel re-reading the session could overwrite a live change that arrived meanwhile: a player stayed on "waiting for the host" while the quiz ran. Answers carry the session's revision now, and the state only moves forward.
+- **A session that could not be read is tried again**, and the panel says so instead of offering to start another game.
+- Someone who has just joined the voice channel is no longer told to join it first: before refusing a move the server asks LiveKit again instead of trusting a list up to two seconds old.
+
+### Settings, community settings and sign-in
+
+- **One look.** User settings, community settings, the hub's community settings, sign-in, sign-up, guest, invite, setup, password reset, email verification and every dialog share one set of fields, buttons, switches and headings, in dark, dim and light and down to a phone. Navigation is grouped, and community settings can be searched.
+- **Settings that did nothing now work:** accessibility options applied only while their page was open, input volume and sensitivity and some privacy switches had no effect, and light and dim accounts flashed dark on every load (the theme is also kept in an `lf_theme` cookie).
+- **Community settings:** a private channel keeps its lock after a reload, creating a role no longer fails with 403 (and reaches open pages live), word packs show their words in production, and bans can have a length. Storage showed an invented 0 % quota, and Updates and Backups showed example data as if it were yours.
+- **Hub community settings:** "Add channel" and "Private" work, and members have names.
+- **Sign-in:** errors are in the visitor's language, the invite page has a retry, and Enter no longer submits setup early.
+- **Your avatar can be removed** (Settings → Profile; `POST /api/users/me/avatar` with `dataUrl: null`).
+- **Doctor & Health warns** about low memory and a filling disk; the page said "Everything works" above "Less than 10% of RAM is free".
+- **The bandwidth alert counts the month.** `LOBBYFORGE_BANDWIDTH_ALERT_BYTES` was compared with the total since the start, so it went off once and for good. Now it is this month's traffic (UTC), one alert a month. The count starts at this update.
+- A self-hosted instance's download page no longer links to the official hub's Home and Communities.
+- Maintenance mode no longer locks out the administrator: instance admins keep using the site, and `/login` stays open so they can sign in again. Everyone else sees the maintenance page.
+- A new channel that only some roles may see is created that way in one request. Before, it was open to everyone until a second request closed it.
+- Dialogs: Escape closes only the one on top, a refused word pack or word stays open with what was typed and why, and a one-time token is not lost to a click beside the dialog.
+- Invites: a member who opens an invite gets the way into the community. Signing up with an invite goes straight there. Closed sign-ups, approval and guests being off each say so.
+- A new role starts below the others, so it outranks nobody until it is moved up.
+
+### Rate limits
+- Reading, chatting, reactions, typing, presence and joining voice are now counted per signed-in account. Before, everyone behind one connection (a household, a LAN party, or a whole install without `LOBBYFORGE_TRUSTED_PROXY`) shared one allowance, which could leave a game stuck on "Could not load the activity". Each address keeps a ceiling ten times as high. Signing in, invites and other writes still count by address.
+
+### Upgrading
+
+- **Migration 0051 builds two indexes on `messages`.** Until it ends nobody can post; reading and voice go on. About 15 seconds for 600 000 messages on a desktop, nothing noticeable on a small server.
+- The daily image allowance per address is 256 MiB (was 64): images in chat count too, and a household shares one address.
+
+## [Unreleased] - Dependency security - 2027-01-01
+
+The weekly security workflow had been red since November: new advisories
+against versions we ship. `pnpm audit --prod` is back to zero.
+
+- **Next.js 16.5.3** (two unauthenticated remote code execution advisories, one of them in the image optimizer, plus a denial of service and seven cache and disclosure issues), **ws 8.23.4** (five denial-of-service advisories reachable through the public gateway), **nodemailer 10.6.11**, **semver** forced to patched versions.
+- **zod 4.6.7.** zod 3 has no fix for its memory-exhaustion advisory. Ids are checked with `z.guid()`, which accepts exactly what zod 3 accepted. Bots and clients that read `issues` from a 400 will see zod 4's wording (docs/ZOD4_MIGRATION.md).
+- **livekit-client 2.26.3, livekit-server-sdk 2.21.0, LiveKit server 1.13.11, coturn 4.19.2, certbot 5.10.0**, and current digests for nginx, redis, postgres and node. The runtime image now takes Debian's security updates at build time instead of waiting for a new base image.
+- **Desktop:** Cargo.lock updated (Tauri 2.13.1); `cargo audit` reports no vulnerabilities.
+
+## [Unreleased] - Lobby polish - 2026-10-17
+
+- **The members panel reads better.** Names were 16px and the group headings 16px capitals: the `font-label-*` classes name a font, not a size. Names are now 14px and headings 12px; a custom status shows under the name, a guest says so on the same line, someone in voice gets a speaker glyph, and the separator lines and the role-coloured ring around each avatar are gone (the name keeps the role colour). The sidebar's group headings follow the same scale (docs/PROFILES.md "The members panel").
+- **The profile preview no longer covers its own avatar.** In Settings → Profile the band is positioned, so it painted over the avatar's top half; with an opaque profile colour that looked like the colour spilling over the photo. The avatar row now stacks above it, and the colour ring sits inside the avatar's cut-out as on the card instead of outside, where it ran into the band.
+- **New channels and apps show up without a reload** (docs/REALTIME.md "Lobby structure"). Making, renaming, moving, restricting or deleting a channel, and enabling, disabling or removing an app, now publish a bare `channels-changed` / `apps-changed` on `members:{serverId}`; every open lobby renders again with its own channel visibility. That covers the owner's own lobby behind the settings window too. A renamed open channel shows its new name; a deleted one moves the chat to the first channel left. A change made just after a lobby opened, or while its connection was down, is caught up through a per-community counter (`GET /api/servers/{id}/lobby-version`); a reconnect with nothing new costs one small request, not a render. The language catalogue keeps its identity across such a render, so open chats are not resubscribed.
+- New `e2e/lobby-polish.spec.ts` covers all three against a compose stack.
+
 ## [0.2.0-rc.12] - 2026-10-16
 
 rc.11 plus the two entries below: "Handles, pronouns, profile colours, mentions and live members" and "Fixes from the profile-fields e2e run". Update with `lfctl update apply`. Migration 0050 is expand-only, and the ws-gateway must restart with the web image (see the upgrade notes below).

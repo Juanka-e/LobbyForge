@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { NextResponse } from 'next/server';
+import { buildGuestSessionCookie } from '@/lib/guest-session';
 import {
+  ADDRESS_CEILING,
   applySecurityHeaders,
   inMemoryRateLimit,
   methodAllowlist,
@@ -11,6 +13,9 @@ import {
   resolveClientAddress,
   withApiSecurity,
 } from '../security-headers.js';
+
+// The revocation check asks Redis, which unit tests do not have.
+vi.mock('@/lib/session-tracker', () => ({ isSessionRevoked: vi.fn(async () => false) }));
 
 const envSnapshot = { ...process.env };
 
@@ -217,5 +222,52 @@ describe('withApiSecurity', () => {
     const second = await handler(new Request('https://example.test/', { method: 'GET' }), undefined);
     expect(first.status).toBe(200);
     expect(second.status).toBe(429);
+  });
+
+  describe('counts a signed-in person on their own', () => {
+    const SECRET = 'rate-limit-test-secret-0123456789abcdef';
+    const cookieOf = (uid: string) =>
+      `lf_guest=${buildGuestSessionCookie({ gid: 'g_'.padEnd(34, 'a'), uid, name: 'X' }, SECRET).raw}`;
+    const call = (handler: (req: Request, ctx: undefined) => Promise<Response>, uid?: string, method = 'GET') =>
+      handler(
+        new Request('https://example.test/', {
+          method,
+          headers: { origin: 'https://example.test', ...(uid ? { cookie: cookieOf(uid) } : {}) },
+        }),
+        undefined
+      ).then((res) => res.status);
+    const route = (identifier: string, maxRequests: number, per?: 'person' | 'address') =>
+      withApiSecurity(async () => NextResponse.json({ ok: true }), {
+        allowedMethods: ['GET', 'POST'],
+        rateLimit: { identifier, config: { windowMs: 60_000, maxRequests }, per },
+      });
+    const A = '11111111-1111-4111-8111-111111111111';
+    const B = '22222222-2222-4222-8222-222222222222';
+    beforeEach(() => {
+      process.env.LOBBYFORGE_SESSION_SECRET = SECRET;
+    });
+
+    it('two people at one address do not share a read limit', async () => {
+      const handler = route('person:1', 1);
+      expect([await call(handler, A), await call(handler, B), await call(handler, A)]).toEqual([200, 200, 429]);
+    });
+
+    it('many accounts at one address still meet a ceiling', async () => {
+      const handler = route('person:2', 1);
+      const person = (i: number) => `33333333-3333-4333-8333-${String(i).padStart(12, '0')}`;
+      for (let i = 0; i < ADDRESS_CEILING; i += 1) expect(await call(handler, person(i))).toBe(200);
+      expect(await call(handler, person(99))).toBe(429);
+    });
+
+    it('writes, and reads that say so, stay per address; a forged cookie is nobody', async () => {
+      const write = route('person:3', 1);
+      expect([await call(write, A, 'POST'), await call(write, B, 'POST')]).toEqual([200, 429]);
+      const guarded = route('person:4', 1, 'address');
+      expect([await call(guarded, A), await call(guarded, B)]).toEqual([200, 429]);
+      const read = route('person:5', 1);
+      const forged = new Request('https://example.test/', { headers: { cookie: 'lf_guest=forged.value' } });
+      expect((await read(forged, undefined)).status).toBe(200);
+      expect(await call(read)).toBe(429);
+    });
   });
 });

@@ -8,7 +8,8 @@ import {
 import { adminPageMetadata, requireAdminSection } from '@/lib/admin-access';
 import { getDb } from '@/lib/db';
 import SettingsShell from '@/app/SettingsShell';
-import ChannelsClient, { type ChannelView } from './ChannelsClient';
+import NoCommunity from '@/app/admin/NoCommunity';
+import ChannelsClient, { type ChannelView, type RoleBrief } from './ChannelsClient';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -19,49 +20,36 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function ChannelsSettingsPage() {
   const access = await requireAdminSection('channels');
-  const db = getDb();
-
-  let serverId: string | null = null;
-  let channels: ChannelRow[] = [];
-  let channelOverrides = new Map<string, string[]>();
-  let roles: Array<{ id: string; name: string; position: number }> = [];
-  let loadError: string | null = null;
-
-  if (access.userId) {
-    try {
-      const firstServer = access.server;
-      if (firstServer) {
-        serverId = firstServer.id;
-        channels = await listChannelsForServer(db, firstServer.id, { limit: 200 });
-        roles = await listRolesBriefForServer(db, firstServer.id);
-        // Seed the editor with each channel's current override set.
-        const overrideRows = await getAllChannelRoleOverridesForServer(db, firstServer.id);
-        const byChannel = new Map<string, string[]>();
-        for (const row of overrideRows) {
-          const list = byChannel.get(row.channelId) ?? [];
-          list.push(row.roleId);
-          byChannel.set(row.channelId, list);
-        }
-        channelOverrides = byChannel;
-      }
-    } catch (err) {
-      loadError = (err as Error).message;
-    }
-  }
+  if (!access.server) return <NoCommunity titleKey="adminSettings.channels.title" sections={access.sections} />;
+  const serverId = access.server.id;
+  const data = await load(serverId).catch(() => null);
 
   return (
     <SettingsShell scope="community" sections={access.sections}>
       <ChannelsClient
         serverId={serverId}
-        initialChannels={channels.map((c) => ({
-          ...toChannelView(c),
-          visibleToRoleIds: channelOverrides.get(c.id) ?? [],
-        }))}
-        roles={roles}
-        loadError={loadError}
+        initialChannels={data?.channels ?? []}
+        roles={data?.roles ?? []}
+        loadFailed={data === null}
       />
     </SettingsShell>
   );
+}
+
+/** The channels, each with the roles it is limited to, and the roles to choose from. */
+async function load(serverId: string): Promise<{ channels: ChannelView[]; roles: RoleBrief[] }> {
+  const db = getDb();
+  const [channels, roles, overrides] = await Promise.all([
+    listChannelsForServer(db, serverId, { limit: 200 }),
+    listRolesBriefForServer(db, serverId),
+    getAllChannelRoleOverridesForServer(db, serverId),
+  ]);
+  const byChannel = new Map<string, string[]>();
+  for (const row of overrides) byChannel.set(row.channelId, [...(byChannel.get(row.channelId) ?? []), row.roleId]);
+  return {
+    channels: channels.map((channel) => ({ ...toChannelView(channel), visibleToRoleIds: byChannel.get(channel.id) ?? [] })),
+    roles,
+  };
 }
 
 function toChannelView(channel: ChannelRow): ChannelView {

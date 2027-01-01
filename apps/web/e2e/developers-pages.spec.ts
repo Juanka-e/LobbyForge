@@ -140,16 +140,19 @@ for (const stack of STACKS) {
       }
       expect((await api.patch('/api/settings/me', { headers, data: { theme: 'light' } })).status()).toBe(200);
       // The theme is applied client-side once the settings load, and surfaces
-      // fade with `transition-colors`: wait until a surface is really white.
+      // fade with `transition-colors`: wait until a surface has the theme's colour.
       const settled = async () => {
         await expect(page.locator('html')).toHaveClass(/lf-theme-light/);
         await expect
           .poll(() =>
-            page.evaluate(() =>
-              [...document.querySelectorAll('.bg-surface')].every((el) =>
-                /^(rgb\(255, 255, 255\)|color\(srgb 1 1 1\))$/.test(getComputedStyle(el).backgroundColor)
-              )
-            )
+            page.evaluate(() => {
+              const probe = document.body.appendChild(document.createElement('i'));
+              // As `bg-surface` itself is written, for the same colour notation.
+              probe.style.background = 'color-mix(in srgb, var(--lf-surface) 100%, transparent)';
+              const light = getComputedStyle(probe).backgroundColor;
+              probe.remove();
+              return [...document.querySelectorAll('.bg-surface')].every((el) => getComputedStyle(el).backgroundColor === light);
+            })
           )
           .toBe(true);
       };

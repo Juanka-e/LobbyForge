@@ -71,7 +71,8 @@ function shot(testInfo: { outputPath: (name: string) => string }, name: string) 
   return (theme: 'dark' | 'light') => (SHOT_DIR ? join(SHOT_DIR, `${name}-${theme}.png`) : testInfo.outputPath(`${name}-${theme}.png`));
 }
 
-const footerStatus = (page: Page) => page.getByText(/^(Voice Connected|Voice Ready|Connecting\.\.\.|Reconnecting\.\.\.)$/).first();
+/** The call panel's state line; there is none while out of voice. */
+const footerStatus = (page: Page) => page.getByText(/^(Voice Connected|Connecting\.\.\.|Reconnecting\.\.\.)$/).first();
 
 let browser: Browser;
 let owner: Player;
@@ -91,17 +92,17 @@ async function inVoice(p: Player): Promise<void> {
   await expect(footerStatus(p.page)).toHaveText('Voice Connected', { timeout: 30_000 });
 }
 
-/** The activities view of the voice channel, from the chat header (in voice) or the sidebar. */
+/** The activities view of the voice channel, from the chat header or the call view. */
 async function openHub(p: Player): Promise<void> {
   const close = p.page.getByRole('button', { name: 'Close activities', exact: true });
   const header = p.page.getByTitle('Start a game or activity in this voice room');
-  const sidebar = p.page.getByTitle(`Open activities in ${voiceName}`);
+  const call = p.page.getByRole('button', { name: 'Activities in this room', exact: true });
   // Right after a navigation the lobby may still reopen the view this tab
   // had open (lf.view.v1): let the page settle on one or the other first.
-  await expect(close.or(header).or(sidebar).first()).toBeVisible(SYNC);
+  await expect(close.or(header).or(call).first()).toBeVisible(SYNC);
   for (let attempt = 0; attempt < 3; attempt += 1) {
     if (await close.isVisible().catch(() => false)) return;
-    const entry = (await header.isVisible().catch(() => false)) ? header : sidebar;
+    const entry = (await header.isVisible().catch(() => false)) ? header : call;
     await entry.click({ timeout: 5_000 }).catch(() => undefined);
     if (await close.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true, () => false)) return;
     await p.page.waitForTimeout(500);
@@ -379,7 +380,7 @@ test('Quiz: the host leaves voice — after the 60 s grace a player hosts; the o
 
   // The host leaves the voice room (on purpose: no way back offered).
   await owner.page.getByTitle('Disconnect', { exact: true }).click();
-  await expect(footerStatus(owner.page)).toHaveText('Voice Ready');
+  await expect(footerStatus(owner.page)).toHaveCount(0);
   const left = Date.now();
   for (const p of [ann, bea]) {
     await expect(p.page.getByText('The host left the voice channel. Someone here takes over in a moment.')).toBeVisible({ timeout: 45_000 });

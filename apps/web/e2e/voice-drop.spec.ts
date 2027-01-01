@@ -7,7 +7,7 @@
  *                 screen share — and the other client's voice roster
  *                 follows every change
  *   short drop    ~10 s offline: LiveKit resumes by itself; the footer
- *                 says "Reconnecting..." meanwhile (not "Voice Ready"),
+ *                 says "Reconnecting..." meanwhile (never empty),
  *                 Disconnect still works, nothing to click afterwards
  *   long drop     past LiveKit's ~2 min window, signal AND media gone:
  *                 the other client sees the person leave (roster and
@@ -119,7 +119,8 @@ async function ensureInVoice(page: Page, serverId: string, room: string) {
 }
 
 const strip = (page: Page) => page.getByTestId('voice-resume-strip').first();
-const footerStatus = (page: Page) => page.getByText(/^(Voice Connected|Voice Ready|Connecting\.\.\.|Reconnecting\.\.\.)$/).first();
+/** The call panel's state line; there is none while out of voice. */
+const footerStatus = (page: Page) => page.getByText(/^(Voice Connected|Connecting\.\.\.|Reconnecting\.\.\.)$/).first();
 
 test.describe('voice: connect, controls, and dropping out', () => {
   let browser: Browser;
@@ -239,7 +240,7 @@ test.describe('voice: connect, controls, and dropping out', () => {
 
     // ── Leave: gone from the other roster.
     await adaPage.getByTitle('Disconnect', { exact: true }).click();
-    await expect(footerStatus(adaPage)).toHaveText('Voice Ready');
+    await expect(footerStatus(adaPage)).toHaveCount(0);
     await expect(rosterRow(benPage, ada.name)).toHaveCount(0, { timeout: 15_000 });
     await expect(strip(adaPage)).toHaveCount(0);
   });
@@ -254,7 +255,9 @@ test.describe('voice: connect, controls, and dropping out', () => {
     const seen = new Set<string>();
     const sample = async (ms: number) => {
       for (const end = Date.now() + ms; Date.now() < end; ) {
-        seen.add((await footerStatus(adaPage).textContent().catch(() => '')) ?? '');
+        // No call panel at all means the page thinks the call is over.
+        const shown = await footerStatus(adaPage).allTextContents();
+        seen.add(shown[0] ?? 'no call panel');
         await adaPage.waitForTimeout(500);
       }
     };
@@ -264,7 +267,7 @@ test.describe('voice: connect, controls, and dropping out', () => {
     await sample(5_000);
     note(testInfo, { type: 'footer during a 10 s blink', description: [...seen].join(' → ') });
     // Never shown as out of voice while LiveKit still holds the room.
-    expect([...seen]).not.toContain('Voice Ready');
+    expect([...seen]).not.toContain('no call panel');
 
     await expect(footerStatus(adaPage)).toHaveText('Voice Connected', { timeout: 30_000 });
     await expect(strip(adaPage)).toHaveCount(0);
@@ -297,7 +300,7 @@ test.describe('voice: connect, controls, and dropping out', () => {
     await ada.ctx.setOffline(true);
     // LiveKit notices the dead signal connection and resumes it: the person
     // is still in the room, so the footer says "Reconnecting...", never
-    // "Voice Ready", and leaving stays possible.
+    // nothing, and leaving stays possible.
     await expect(footerStatus(adaPage)).toHaveText('Reconnecting...', { timeout: 45_000 });
     await expect(adaPage.getByTitle('Disconnect', { exact: true })).toBeEnabled();
     note(testInfo, { type: 'reconnecting shown after', description: `${Math.round((Date.now() - droppedAt) / 1000)} s` });
@@ -354,7 +357,7 @@ test.describe('voice: connect, controls, and dropping out', () => {
     });
     await ada.ctx.setOffline(false);
     await adaPage.waitForTimeout(6_000);
-    await expect(footerStatus(adaPage)).toHaveText('Voice Ready');
+    await expect(footerStatus(adaPage)).toHaveCount(0);
     await expect(strip(adaPage)).toBeVisible();
     await strip(adaPage).getByRole('button', { name: `Back to #${ROOM_A}` }).click();
     await expect(footerStatus(adaPage)).toHaveText('Voice Connected', { timeout: 30_000 });
@@ -387,7 +390,7 @@ test.describe('voice: connect, controls, and dropping out', () => {
       await join_(page, serverId, ROOM_A);
       await page.reload();
       await expect(strip(page)).toBeVisible({ timeout: 20_000 });
-      await expect(footerStatus(page)).toHaveText('Voice Ready');
+      await expect(footerStatus(page)).toHaveCount(0);
       await shootBothThemes(page, shot(testInfo, 'voice-5-reload-no-permission-strip'));
       await strip(page).getByRole('button', { name: `Back to #${ROOM_A}` }).click();
       await expect(footerStatus(page)).toHaveText('Voice Connected', { timeout: 30_000 });
@@ -401,10 +404,10 @@ test.describe('voice: connect, controls, and dropping out', () => {
   test('no way back after leaving on purpose', async () => {
     await ensureInVoice(adaPage, serverId, ROOM_A);
     await adaPage.getByTitle('Disconnect', { exact: true }).click();
-    await expect(footerStatus(adaPage)).toHaveText('Voice Ready');
+    await expect(footerStatus(adaPage)).toHaveCount(0);
     await adaPage.reload();
     await adaPage.waitForTimeout(4_000);
-    await expect(footerStatus(adaPage)).toHaveText('Voice Ready');
+    await expect(footerStatus(adaPage)).toHaveCount(0);
     await expect(strip(adaPage)).toHaveCount(0);
   });
 
@@ -439,7 +442,7 @@ test.describe('voice: connect, controls, and dropping out', () => {
     await expect(strip(adaPage)).toHaveCount(0);
     await adaPage.reload();
     await adaPage.waitForTimeout(4_000);
-    await expect(footerStatus(adaPage)).toHaveText('Voice Ready');
+    await expect(footerStatus(adaPage)).toHaveCount(0);
     await expect(strip(adaPage)).toHaveCount(0);
   });
 
@@ -456,7 +459,7 @@ test.describe('voice: connect, controls, and dropping out', () => {
       await expect(strip(adaPage)).toHaveCount(0);
       await adaPage.reload();
       await adaPage.waitForTimeout(4_000);
-      await expect(footerStatus(adaPage)).toHaveText('Voice Ready');
+      await expect(footerStatus(adaPage)).toHaveCount(0);
       await expect(strip(adaPage)).toHaveCount(0);
     } finally {
       redisCli(['DEL', `lf:production:voice-block:${serverId}:${ada.uid}`]);
@@ -475,12 +478,12 @@ test.describe('voice: connect, controls, and dropping out', () => {
       // Nobody stays in a voice room whose channel is gone.
       for (const page of [adaPage, benPage]) {
         await expect(page.getByRole('alert').filter({ hasText: 'The voice channel was closed.' })).toBeVisible({ timeout: 20_000 });
-        await expect(footerStatus(page)).toHaveText('Voice Ready');
+        await expect(footerStatus(page)).toHaveCount(0);
         await expect(strip(page)).toHaveCount(0);
       }
       await adaPage.reload();
       await adaPage.waitForTimeout(4_000);
-      await expect(footerStatus(adaPage)).toHaveText('Voice Ready');
+      await expect(footerStatus(adaPage)).toHaveCount(0);
       await expect(strip(adaPage)).toHaveCount(0);
     } finally {
       await deleteChannel(owner.api, serverId, doomed);
@@ -505,7 +508,7 @@ test.describe('voice: connect, controls, and dropping out', () => {
     await twin.goto(`/lobby?server=${serverId}`);
     await twin.reload();
     await twin.waitForTimeout(6_000);
-    await expect(footerStatus(twin)).toHaveText('Voice Ready');
+    await expect(footerStatus(twin)).toHaveCount(0);
     await expect(strip(twin)).toHaveCount(0);
     expect(await twin.evaluate(() => sessionStorage.getItem('lf.voice.resume.v1'))).toBeNull();
     // The first tab was never kicked out ("joined from another tab").

@@ -95,6 +95,16 @@ describe('POST /api/users/me/avatar', () => {
     expect(updateUserAvatar).not.toHaveBeenCalled();
   });
 
+  it('null removes the photo: no upload rules apply, for a guest either', async () => {
+    getUserById.mockResolvedValue({ id: UID, isGuest: true });
+
+    const response = await post({ dataUrl: null });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ avatarUrl: null });
+    expect(updateUserAvatar).toHaveBeenCalledWith(expect.anything(), UID, null);
+  });
+
   it('a refused upload (quota) does not spend the daily budget', async () => {
     const { reserveUploadBytes, UPLOAD_BYTES_PER_ADDRESS } = await import('@/lib/upload-budget');
     getUserStoredImageBytes.mockResolvedValue(24 * 1024 * 1024);

@@ -1,18 +1,24 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '@/lib/i18n/client';
 import { getRealtimeClient } from '@/lib/realtime-client';
 import { isInVoiceRoom } from '@/lib/voice-connection';
 import {
   DEFAULT_NOTIFICATION_PREFS,
   loadNotificationPrefs,
+  onNotificationPrefsChanged,
   playNotificationSound,
   shouldNotify,
   type NotificationPrefs,
 } from '@/lib/notification-prefs';
 import { useLobbyVoice } from './LobbyVoiceProvider';
 import { useProfileCard } from './ProfileCardProvider';
+import { SidebarGroup } from './SidebarGroup';
+import { channelIcon, type ChannelKind } from './channel-kind';
+import { useMutedChannels } from './channel-mute';
+import { useChannelUnread } from './useChannelUnread';
 
 /**
  * Text channel list for the sidebar. Clicking a channel switches the
@@ -24,21 +30,23 @@ import { useProfileCard } from './ProfileCardProvider';
  * channel gets a red badge with the count until it is opened ("Unread
  * badge" in Settings → Notifications), and a hidden tab gets a desktop
  * notification. The open channel's own messages are the chat's job.
+ *
+ * A channel with messages the viewer has not read stands out (brighter,
+ * semibold, a mark at the edge) unless they muted it; mentions always count.
  */
 
 interface Channel {
   id: string;
   name: string;
   category: 'text' | 'voice';
+  kind?: ChannelKind;
 }
 
 export interface LobbyTextChannelsProps {
   channels: Channel[];
-  /** Server ID for fetching unread counts. */
-  serverId?: string | null;
   /**
    * The channel settings page, for a viewer it will open for (Manage
-   * Channels). Without it the list shows no settings or add hints.
+   * Channels). Without it the list shows no settings links.
    */
   channelSettingsHref?: string | null;
 }
@@ -60,14 +68,19 @@ function parseMention(data: unknown): MentionEvent | null {
 const MAX_BADGE = 9;
 
 export function LobbyTextChannels({ channels, channelSettingsHref = null }: LobbyTextChannelsProps) {
-  const canManageChannels = Boolean(channelSettingsHref);
   const t = useT();
   const voice = useLobbyVoice();
   const profile = useProfileCard();
   const activeId = voice.activeTextChannelId;
   const serverId = voice.serverId;
   const currentUserId = profile?.currentUserId ?? null;
-  const [mentions, setMentions] = useState<ReadonlyMap<string, number>>(() => new Map());
+  // A DM or a game over the chat does not read the channel behind it.
+  const { unread, mentions, addMention } = useChannelUnread(
+    currentUserId ? serverId : null,
+    voice.mainViewMode === 'chat' ? activeId : null
+  );
+  const channelIds = useMemo(() => channels.map((c) => c.id), [channels]);
+  const muted = useMutedChannels(channelIds);
   const [prefs, setPrefs] = useState<NotificationPrefs>(DEFAULT_NOTIFICATION_PREFS);
 
   // Read in the event handler without resubscribing on every change.
@@ -85,21 +98,28 @@ export function LobbyTextChannels({ channels, channelSettingsHref = null }: Lobb
     void loadNotificationPrefs().then((loaded) => {
       if (!cancelled) setPrefs(loaded);
     });
+    const unsubscribe = onNotificationPrefsChanged(setPrefs);
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   }, []);
 
-  // Opening a channel reads its mentions.
+  // The list follows the community live (LobbyStructureSync): the open
+  // channel renamed shows its new name; deleted, or no longer visible to
+  // this viewer, the chat moves to the first channel left. Only while the
+  // chat is what the centre shows — a DM or a voice room stays put.
+  const { mainViewMode, activeTextChannelName, setActiveTextChannel } = voice;
   useEffect(() => {
-    if (!activeId) return;
-    setMentions((current) => {
-      if (!current.has(activeId)) return current;
-      const next = new Map(current);
-      next.delete(activeId);
-      return next;
-    });
-  }, [activeId]);
+    if (mainViewMode !== 'chat' || !activeId) return;
+    const open = channels.find((c) => c.id === activeId);
+    if (open) {
+      if (open.name !== activeTextChannelName) setActiveTextChannel(open.id, open.name);
+      return;
+    }
+    const first = channels[0];
+    if (first) setActiveTextChannel(first.id, first.name);
+  }, [channels, activeId, mainViewMode, activeTextChannelName, setActiveTextChannel]);
 
   useEffect(() => {
     if (!currentUserId || !serverId) return;
@@ -112,7 +132,7 @@ export function LobbyTextChannels({ channels, channelSettingsHref = null }: Lobb
       if (event.channelId === now.activeId) return;
       const channel = now.channels.find((c) => c.id === event.channelId);
       if (!channel) return;
-      setMentions((current) => new Map(current).set(event.channelId, (current.get(event.channelId) ?? 0) + 1));
+      addMention(event.channelId);
       if (
         typeof Notification !== 'undefined' &&
         Notification.permission === 'granted' &&
@@ -128,83 +148,87 @@ export function LobbyTextChannels({ channels, channelSettingsHref = null }: Lobb
         playNotificationSound(now.prefs.sound);
       }
     });
-  }, [currentUserId, serverId, t]);
+  }, [currentUserId, serverId, t, addMention]);
 
   return (
-    <div>
-      <div className="flex items-center justify-between mb-2 group cursor-pointer">
-        <h3 className="font-label-xs uppercase tracking-wider group-hover:text-text-secondary transition-colors text-text-secondary">
-          {t('lobbyMain.text.heading')}
-        </h3>
-        {/* Hints that channels can be added or configured — only for those who can. */}
-        {canManageChannels ? (
-          <span
-            className="material-symbols-outlined text-[16px] opacity-0 group-hover:opacity-100 transition-opacity text-text-secondary"
-            aria-hidden
+    <SidebarGroup
+      id="text"
+      title={t('lobbyMain.text.heading')}
+      action={
+        channelSettingsHref ? (
+          <Link
+            href={channelSettingsHref}
+            title={t('lobby.sidebar.manageChannels')}
+            aria-label={t('lobby.sidebar.manageChannels')}
+            className="grid size-7 flex-none place-items-center rounded-md text-text-muted transition-colors hover:bg-surface-container hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
           >
-            add
-          </span>
-        ) : null}
-      </div>
-      <ul className="space-y-[2px]">
-        {channels.length === 0 ? (
-          <li className="px-2 py-1 text-label-xs text-text-muted italic">{t('lobbyMain.text.empty')}</li>
-        ) : null}
-        {channels.map((c) => {
-          const active = c.id === activeId;
-          const mentionCount = !active && prefs.unreadBadge ? (mentions.get(c.id) ?? 0) : 0;
-          return (
-            <li key={c.id} className="relative">
-              <button
-                type="button"
-                data-mobile-nav-close
-                data-mentions={mentionCount || undefined}
-                aria-current={active ? 'page' : undefined}
-                onClick={() => voice.setActiveTextChannel(c.id, c.name)}
-                className={
-                  active
-                    ? 'w-full flex items-center justify-between px-2 py-1.5 rounded-md text-text-primary bg-surface-container-high transition-colors group'
-                    : `w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md hover:text-text-secondary hover:bg-surface-container transition-colors group ${
-                        mentionCount ? 'text-text-primary' : 'text-text-secondary'
-                      }`
-                }
-              >
-                <div className="flex items-center gap-2 min-w-0">
+            <span className="material-symbols-outlined text-[18px]" aria-hidden>add</span>
+          </Link>
+        ) : null
+      }
+    >
+      {(collapsed) => (
+        <ul className="space-y-px">
+          {channels.length === 0 ? (
+            <li className="px-2 py-1 text-[12px] text-text-secondary">{t('lobbyMain.text.empty')}</li>
+          ) : null}
+          {channels.map((c) => {
+            const active = c.id === activeId && voice.mainViewMode === 'chat';
+            const mentionCount = !active && prefs.unreadBadge ? (mentions.get(c.id) ?? 0) : 0;
+            const isMuted = muted.has(c.id);
+            const isUnread = !active && prefs.unreadBadge && (mentionCount > 0 || (!isMuted && unread.has(c.id)));
+            if (collapsed && !active && !isUnread) return null;
+            return (
+              <li key={c.id} className="relative">
+                {isUnread ? (
+                  <span className="absolute -left-2 top-1/2 h-2 w-1 -translate-y-1/2 rounded-r-full bg-text-primary" aria-hidden />
+                ) : null}
+                <button
+                  type="button"
+                  data-mobile-nav-close
+                  data-mentions={mentionCount || undefined}
+                  data-unread={isUnread || undefined}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => voice.setActiveTextChannel(c.id, c.name)}
+                  className={`flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary [.lf-density-compact_&]:min-h-7 [.lf-density-compact_&]:py-0.5 ${
+                    active
+                      ? 'bg-surface-container-high text-text-primary'
+                      : isUnread
+                        ? 'text-text-primary hover:bg-surface-container'
+                        : 'text-text-secondary hover:bg-surface-container hover:text-text-primary'
+                  }`}
+                >
                   <span
-                    className={
-                      active
-                        ? 'material-symbols-outlined text-[18px] text-primary'
-                        : 'material-symbols-outlined text-[18px] opacity-70'
-                    }
+                    className={`material-symbols-outlined flex-none text-[20px] ${active ? 'text-primary' : 'text-text-muted'}`}
                     aria-hidden
                   >
-                    tag
+                    {channelIcon(c.kind)}
                   </span>
-                  <span className={`font-label-sm truncate ${mentionCount ? 'font-semibold' : 'font-medium'}`}>
+                  <span className={`min-w-0 flex-1 truncate text-[14px] leading-5 ${isUnread ? 'font-semibold' : 'font-medium'}`}>
                     {c.name}
                   </span>
-                </div>
-                {active && canManageChannels ? (
-                  <span
-                    className="material-symbols-outlined text-[16px] opacity-0 group-hover:opacity-100 transition-opacity text-text-secondary"
-                    aria-hidden
-                  >
-                    settings
-                  </span>
-                ) : mentionCount ? (
-                  <span
-                    className="grid min-w-[18px] h-[18px] flex-none place-items-center rounded-full bg-danger px-1 text-[11px] font-bold leading-none text-background"
-                    data-testid="channel-mention-badge"
-                  >
-                    <span aria-hidden>{mentionCount > MAX_BADGE ? `${MAX_BADGE}+` : mentionCount}</span>
-                    <span className="sr-only">{t('lobbyMain.text.mentionCount', { count: mentionCount })}</span>
-                  </span>
-                ) : null}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
+                  {isMuted ? (
+                    <span className="material-symbols-outlined flex-none text-[16px] text-text-muted" role="img" aria-label={t('lobby.sidebar.muted')}>
+                      notifications_off
+                    </span>
+                  ) : null}
+                  {mentionCount ? (
+                    <span
+                      className="grid h-[18px] min-w-[18px] flex-none place-items-center rounded-full bg-danger px-1 text-[11px] font-bold leading-none text-background"
+                      data-testid="channel-mention-badge"
+                    >
+                      <span aria-hidden>{mentionCount > MAX_BADGE ? `${MAX_BADGE}+` : mentionCount}</span>
+                      <span className="sr-only">{t('lobbyMain.text.mentionCount', { count: mentionCount })}</span>
+                    </span>
+                  ) : isUnread ? (
+                    <span className="sr-only">{t('lobby.dm.unread')}</span>
+                  ) : null}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </SidebarGroup>
   );
 }

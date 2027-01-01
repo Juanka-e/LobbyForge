@@ -7,6 +7,7 @@ import { useT } from '@/lib/i18n/client';
 import { useFocusTrap } from '@/lib/use-focus-trap';
 import type { PresenceStatus } from '@/lib/presence-status';
 import { mergeProfileView, type MemberProfileResponse, type ProfileSeed } from '@/lib/member-profile';
+import { buttonClass } from '@/components/ui/styles';
 import { ImageLightbox } from '@/components/ImageLightbox';
 import {
   AboutSection,
@@ -143,14 +144,14 @@ export function FullProfileModal({
   return createPortal(
     <>
       <div className="fixed inset-0 z-[75] flex items-center justify-center p-3 sm:p-6" data-profile-layer>
-        <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" aria-hidden onMouseDown={onClose} />
+        <div className="absolute inset-0 bg-black/60" aria-hidden onMouseDown={onClose} />
         <div
           ref={panelRef}
           role="dialog"
           aria-modal="true"
           aria-label={t('shell.profile.dialogLabel', { name: view.displayName })}
           data-full-profile
-          className="lf-pop-in relative flex max-h-[min(90dvh,760px)] w-full max-w-[600px] flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface-floating shadow-2xl outline-none"
+          className="lf-pop-in relative flex max-h-[min(90dvh,760px)] w-full max-w-[600px] flex-col overflow-hidden rounded-xl border border-border-strong bg-surface-floating shadow-2xl outline-none"
         >
           <div className="min-h-0 flex-1 overflow-y-auto">
             <ProfileBanner
@@ -167,8 +168,9 @@ export function FullProfileModal({
             </ProfileBanner>
 
             <div className="px-5 pb-5 sm:px-6">
-              <div className="-mt-[60px] flex flex-wrap items-end justify-between gap-3">
+              <div className="relative -mt-[60px] flex flex-wrap items-end justify-between gap-3">
                 <ProfileAvatar
+                  userId={userId}
                   name={view.displayName}
                   avatarUrl={view.avatarUrl}
                   presence={view.presence}
@@ -182,7 +184,7 @@ export function FullProfileModal({
                   <Link
                     href={editProfileHref(serverId)}
                     onClick={onClose}
-                    className="mb-1 inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm font-semibold text-on-primary hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                    className={buttonClass('primary', 'sm', 'mb-1')}
                   >
                     <span className="material-symbols-outlined text-[16px]" aria-hidden>edit</span>
                     {t('shell.profile.editProfile')}

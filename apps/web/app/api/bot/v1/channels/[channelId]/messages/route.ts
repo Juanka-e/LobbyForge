@@ -11,7 +11,7 @@ export const runtime = 'nodejs';
 
 type RouteContext = { params: Promise<{ channelId: string }> };
 
-const ChannelIdSchema = z.string().uuid();
+const ChannelIdSchema = z.guid();
 
 const PostMessageSchema = z
   .object({

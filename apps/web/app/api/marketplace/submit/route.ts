@@ -21,7 +21,7 @@ const SubmitSchema = z.object({
   category: z.string().max(60).nullable().optional(),
   tags: z.array(z.string().max(40)).max(20).optional(),
   permissions: z.array(z.string().max(60)).max(20).optional(),
-  playerConfig: z.record(z.unknown()).nullable().optional(),
+  playerConfig: z.record(z.string(), z.unknown()).nullable().optional(),
   manifestUrl: z.string().url().refine((u) => u.startsWith('https://'), 'Manifest URL must use HTTPS').nullable().optional(),
   iconUrl: z.string().url().refine((u) => u.startsWith('https://'), 'Icon URL must use HTTPS').nullable().optional(),
   requiresVoiceRoom: z.boolean().optional(),

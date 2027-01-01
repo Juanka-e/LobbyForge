@@ -1,5 +1,5 @@
-﻿import { cookies } from 'next/headers';
-import { getUserById } from '@lobbyforge/db';
+import { cookies } from 'next/headers';
+import { getUserById, getUserImages } from '@lobbyforge/db';
 import { getSessionSecret } from '@/lib/api-auth';
 import { getDb } from '@/lib/db';
 import { getActiveSession } from '@/lib/active-session';
@@ -21,13 +21,20 @@ export default async function MyAccountPage() {
   const userId = session?.uid ?? null;
 
   let user: Awaited<ReturnType<typeof getUserById>> = null;
+  let avatarUrl: string | null = null;
   if (userId) {
-    user = await getUserById(getDb(), userId);
+    // The row carries no images (security-review FILE-001); this is the owner's own.
+    const [row, images] = await Promise.all([getUserById(getDb(), userId), getUserImages(getDb(), userId)]);
+    user = row;
+    avatarUrl = images?.avatarUrl ?? null;
   }
 
   return (
     <SettingsShell scope="user">
-      <MyAccountBody user={user} signedIn={Boolean(userId)} />
+      <MyAccountBody
+        user={user}
+        avatarUrl={avatarUrl}
+        signedIn={Boolean(userId)} />
     </SettingsShell>
   );
 }

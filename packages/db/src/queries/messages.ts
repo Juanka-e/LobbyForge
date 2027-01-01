@@ -15,13 +15,18 @@
  *   - `replyToId` is a self-FK to `messages.id`. A reply always points
  *     to an earlier message in the same channel — the route layer is
  *     responsible for enforcing that.
- *   - `metadata` is a JSONB blob for plugin-attached data (reactions,
- *     embeds, etc.). It's read through but not validated at this layer.
+ *   - `metadata` is a JSONB blob the server writes (polls, mentions, bot
+ *     snapshots, pins). It's read through but not validated at this layer.
+ *     Reactions and attachments have tables of their own.
  */
 import { and, asc, desc, eq, isNull, lt, notInArray, type SQL } from 'drizzle-orm';
 import type { DbClient } from '../client.js';
-import { messages, users, channels, servers } from '../schema.js';
+import { attachments, messages, reactions, users, channels, servers } from '../schema.js';
+import { claimAttachments, type AttachmentRow } from './attachments.js';
 import { completeLastMillisecond, inMillisecondOf } from './pagination.js';
+
+/** The client, or a transaction of it. */
+type Queryable = Pick<DbClient, 'select' | 'insert'>;
 
 export interface MessageRow {
   id: string;
@@ -55,7 +60,7 @@ export interface CreateMessageInput {
  * This is what the route layer calls before letting a caller create a
  * message; it's also what the list / get queries rely on.
  */
-async function assertChannelAlive(db: DbClient, channelId: string): Promise<void> {
+async function assertChannelAlive(db: Queryable, channelId: string): Promise<void> {
   const rows = await db
     .select({ id: channels.id })
     .from(channels)
@@ -89,7 +94,7 @@ function invalidReplyError(message: string): Error & { code: typeof INVALID_REPL
  * The insert is atomic: the FK on `messages.channelId` cascades, so
  * a hard-deleted channel rejects the insert with a constraint error.
  */
-export async function createMessage(db: DbClient, input: CreateMessageInput): Promise<MessageRow> {
+export async function createMessage(db: Queryable, input: CreateMessageInput): Promise<MessageRow> {
   const botId = input.botId ?? null;
   if ((input.userId === null) === (botId === null)) {
     throw new Error('createMessage: exactly one of userId and botId must be set');
@@ -129,6 +134,28 @@ export async function createMessage(db: DbClient, input: CreateMessageInput): Pr
     throw new Error('createMessage: insert returned no rows');
   }
   return row as MessageRow;
+}
+
+/**
+ * Create a member's message together with the images they uploaded for it,
+ * in one transaction: an upload that cannot be posted (code
+ * `invalid_attachment`, see ./attachments.ts) leaves no message behind.
+ */
+export async function createMessageWithAttachments(
+  db: DbClient,
+  input: CreateMessageInput & { userId: string; attachmentIds: readonly string[] }
+): Promise<{ message: MessageRow; attachments: AttachmentRow[] }> {
+  const { attachmentIds, ...rest } = input;
+  return db.transaction(async (tx) => {
+    const message = await createMessage(tx, rest);
+    const claimed = await claimAttachments(tx, {
+      messageId: message.id,
+      channelId: message.channelId,
+      userId: input.userId,
+      attachmentIds,
+    });
+    return { message, attachments: claimed };
+  });
 }
 
 /**
@@ -285,20 +312,28 @@ export async function updateMessage(
  * `deletedAt`; the list query filters it out. Idempotent: deleting an
  * already-deleted message is a no-op (the where clause filters it out
  * and the returning array is empty, so we throw).
+ *
+ * Its images and reactions are really deleted, in the same transaction: a
+ * tombstone never reaches their foreign keys, and nobody can read them any
+ * more — the images would only keep filling the author's quota.
  */
 export async function softDeleteMessage(
   db: DbClient,
   messageId: string,
   now: Date = new Date()
 ): Promise<void> {
-  const result = await db
-    .update(messages)
-    .set({ deletedAt: now })
-    .where(and(eq(messages.id, messageId), isNull(messages.deletedAt)))
-    .returning({ id: messages.id });
-  if (result.length === 0) {
-    throw new Error(`softDeleteMessage: message ${messageId} not found or already deleted`);
-  }
+  await db.transaction(async (tx) => {
+    const result = await tx
+      .update(messages)
+      .set({ deletedAt: now })
+      .where(and(eq(messages.id, messageId), isNull(messages.deletedAt)))
+      .returning({ id: messages.id });
+    if (result.length === 0) {
+      throw new Error(`softDeleteMessage: message ${messageId} not found or already deleted`);
+    }
+    await tx.delete(attachments).where(eq(attachments.messageId, messageId));
+    await tx.delete(reactions).where(eq(reactions.messageId, messageId));
+  });
 }
 
 // Re-export `asc` and `users` so the test file can import the same

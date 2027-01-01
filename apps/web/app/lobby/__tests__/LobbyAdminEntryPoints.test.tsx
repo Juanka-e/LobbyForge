@@ -192,18 +192,14 @@ describe('the text channel hints', () => {
     );
   }
 
-  it('shows no settings or add hint to someone who cannot manage channels', () => {
-    const { container } = renderText(null);
-    const glyphs = Array.from(container.querySelectorAll('.material-symbols-outlined')).map((el) => el.textContent);
-    expect(glyphs).not.toContain('settings');
-    expect(glyphs).not.toContain('add');
+  it('offers no channel settings to someone who cannot manage channels', () => {
+    renderText(null);
+    expect(screen.queryByRole('link')).toBeNull();
   });
 
-  it('keeps them for a channel manager', () => {
-    const { container } = renderText('/admin/settings/channels');
-    const glyphs = Array.from(container.querySelectorAll('.material-symbols-outlined')).map((el) => el.textContent);
-    expect(glyphs).toContain('settings');
-    expect(glyphs).toContain('add');
+  it('gives a channel manager a real link', () => {
+    renderText('/admin/settings/channels');
+    expect(screen.getByRole('link', { name: 'Manage channels' })).toHaveAttribute('href', '/admin/settings/channels');
   });
 });
 

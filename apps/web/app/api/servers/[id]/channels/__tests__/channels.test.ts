@@ -21,6 +21,7 @@ vi.mock('@lobbyforge/db', () => ({
   isServerMember,
   canMemberAccessChannel,
   listChannelsForServer,
+  getAllChannelRoleOverridesForServer: vi.fn().mockResolvedValue([]),
   createChannel,
   getChannelById,
   updateChannel,
@@ -42,6 +43,9 @@ vi.mock('@/lib/db', () => ({
 vi.mock('@/lib/access-invalidation', () => ({ publishAccessInvalidation: vi.fn() }));
 const queueCloseVoiceRoom = vi.fn();
 vi.mock('@/lib/voice-moderation', () => ({ queueCloseVoiceRoom, queueServerVoiceSync: vi.fn() }));
+// docs/REALTIME.md "Lobby structure": every change reaches the open lobbies.
+const publishChannelsChanged = vi.fn();
+vi.mock('@/lib/member-bus', () => ({ publishChannelsChanged }));
 
 const SECRET = 'x'.repeat(32);
 
@@ -63,6 +67,7 @@ beforeEach(() => {
   logAction.mockReset();
   logAction.mockResolvedValue(undefined);
   queueCloseVoiceRoom.mockReset();
+  publishChannelsChanged.mockReset();
   getActiveMemberTimeout.mockReset().mockResolvedValue(null);
 });
 
@@ -274,6 +279,8 @@ describe('POST /api/servers/{id}/channels', () => {
       expect.anything(),
       expect.objectContaining({ serverId: SERVER_ID, name: 'random', type: 'text' })
     );
+    // The open lobbies show the new channel without a reload.
+    expect(publishChannelsChanged).toHaveBeenCalledWith(SERVER_ID);
   });
 });
 
@@ -432,6 +439,7 @@ describe('PATCH /api/servers/{id}/channels/{channelId}', () => {
     expect(res.status).toBe(200);
     const json = (await res.json()) as { channel: { topic: string } };
     expect(json.channel.topic).toBe('New');
+    expect(publishChannelsChanged).toHaveBeenCalledWith(SERVER_ID);
   });
 
   it('returns 403 when a non-owner member lacks MANAGE_CHANNELS', async () => {
@@ -524,6 +532,7 @@ describe('DELETE /api/servers/{id}/channels/{channelId}', () => {
     expect(deleteChannel).toHaveBeenCalledWith(expect.anything(), CHANNEL_ID);
     // A text channel has no voice room to end.
     expect(queueCloseVoiceRoom).not.toHaveBeenCalled();
+    expect(publishChannelsChanged).toHaveBeenCalledWith(SERVER_ID);
   });
 
   it.each(['voice', 'stage'])('deleting a %s channel ends its voice room (everyone in it is disconnected)', async (type) => {
@@ -639,6 +648,7 @@ describe('a timed-out member manages no channels (actor_timed_out)', () => {
     await expectTimedOut(res);
     expect(getActiveMemberTimeout).toHaveBeenCalledWith(expect.anything(), SERVER_ID, USER_ID);
     expect(createChannel).not.toHaveBeenCalled();
+    expect(publishChannelsChanged).not.toHaveBeenCalled();
   });
 
   it('PATCH: nothing changes', async () => {
@@ -654,6 +664,7 @@ describe('a timed-out member manages no channels (actor_timed_out)', () => {
     );
     await expectTimedOut(res);
     expect(updateChannel).not.toHaveBeenCalled();
+    expect(publishChannelsChanged).not.toHaveBeenCalled();
   });
 
   it('DELETE: nothing is deleted and no voice room ends', async () => {
@@ -669,5 +680,6 @@ describe('a timed-out member manages no channels (actor_timed_out)', () => {
     await expectTimedOut(res);
     expect(deleteChannel).not.toHaveBeenCalled();
     expect(queueCloseVoiceRoom).not.toHaveBeenCalled();
+    expect(publishChannelsChanged).not.toHaveBeenCalled();
   });
 });

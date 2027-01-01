@@ -9,6 +9,8 @@ import MembersClient, { type MemberView } from '../MembersClient';
 // this file's queued fetch answers.
 vi.mock('../BansSection', () => ({ default: () => null }));
 
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
 const fetchMock = vi.fn();
 
 function member(overrides: Partial<MemberView>): MemberView {
@@ -30,7 +32,7 @@ function member(overrides: Partial<MemberView>): MemberView {
 function renderMembers(members: MemberView[], locale = 'en') {
   return render(
     <I18nProvider {...providerPropsFor(locale)}>
-      <MembersClient serverId={null} currentUserId="owner" ownerUserId="owner" members={members} roles={[]} loadError={null} />
+      <MembersClient serverId="srv-1" capabilities={{ setRoles: true, kick: true, ban: false, reviewJoinRequests: false, verifyEmail: true }} currentUserId="owner" ownerUserId="owner" members={members} roles={[]} />
     </I18nProvider>
   );
 }

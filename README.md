@@ -55,7 +55,7 @@ Honest assessment of what works today:
 | Backups (create/restore) | ✅ Available — streaming SHA-256, formatVersion:1 manifest, destructive restore drill in CI |
 | Desktop app (Tauri 2) | 🟡 Alpha — builds and runs; global PTT + shortcuts fixed in the beta review (verify on each OS); code signing deferred (see [ADR-005](docs/ARCHITECTURE_DECISIONS.md)) |
 | Google OAuth login | ✅ Available (opt-in via env vars) |
-| TURN relay | ✅ Available — coturn 4.18.0, ephemeral REST-auth credentials, IPv6 private-range denied |
+| TURN relay | ✅ Available — coturn 4.19.2, ephemeral REST-auth credentials, IPv6 private-range denied |
 
 ## Features
 
@@ -110,6 +110,12 @@ setup wizard. (See `infra/docker/README.md` for the optional
 > anywhere else, web and the gateway refuse to start with a placeholder
 > session secret. To run LobbyForge for other people, use the production
 > installer (`install.sh`, see [docs/BETA_RELEASE.md](docs/BETA_RELEASE.md)).
+>
+> **Windows: voice says it could not connect?** Once the page may use the
+> microphone, the browser refuses to send media to `127.0.0.1`. Put an address
+> of this machine in `infra/docker/.env` as `LIVEKIT_NODE_IP` (the WSL
+> adapter's, shown by `ipconfig`, stays off your LAN) and run the `up` command
+> again.
 
 ### 2. Work on the code (hot reload)
 

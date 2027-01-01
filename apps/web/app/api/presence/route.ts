@@ -48,8 +48,8 @@ const MAX_BANDWIDTH_BYTES_PER_REPORT =
 const MAX_BANDWIDTH_BYTES_PER_USER_HOUR = MAX_CLIENT_BYTES_PER_SECOND * 3600;
 
 const PresenceSchema = z.object({
-  serverId: z.string().uuid(),
-  channelId: z.string().uuid(),
+  serverId: z.guid(),
+  channelId: z.guid(),
   status: z.enum(['online', 'idle', 'dnd', 'offline']).default('online'),
   activity: z
     .object({
@@ -174,7 +174,7 @@ async function handleGet(req: Request): Promise<NextResponse> {
 
 export const POST = withApiSecurity(handlePost, {
   allowedMethods: ['POST'],
-  rateLimit: { identifier: 'presence-update', config: { windowMs: 60_000, maxRequests: 60 } },
+  rateLimit: { identifier: 'presence-update', config: { windowMs: 60_000, maxRequests: 60 }, per: 'person' },
 });
 
 export const GET = withApiSecurity(handleGet, {

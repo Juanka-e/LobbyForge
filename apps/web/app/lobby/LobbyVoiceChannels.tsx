@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useCallback, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -10,6 +10,9 @@ import { VoiceAvatar } from './VoiceAvatar';
 import { GENERIC_REFUSAL_KEY, profileActionErrorMessage } from '@/lib/profile-action-errors';
 import { VoiceStatusIcon } from './VoiceStatusIcon';
 import Link from 'next/link';
+import { SidebarGroup } from './SidebarGroup';
+import { channelIcon, type ChannelKind } from './channel-kind';
+import { useRoomOccupants } from './server-presence';
 import { useEmailRestriction, useVerifyEmailAction } from '@/components/email-verification/EmailUnverifiedNotice';
 
 /**
@@ -17,15 +20,16 @@ import { useEmailRestriction, useVerifyEmailAction } from '@/components/email-ve
  * that connects the user inline via `LobbyVoiceProvider.connectToChannel`.
  *
  * The active channel's roster reads from the LiveKit participants
- * (real speaking/mute indicators). Non-connected channels read from
- * a periodic server-wide presence poll (every 10s) so users see who
- * else is in voice across all channels, not just their own.
+ * (real speaking/mute indicators). Other channels read the shared
+ * presence feed (server-presence.ts), so users see who else is in voice
+ * across all channels, not just their own.
  */
 
 interface Channel {
   id: string;
   name: string;
   category: 'text' | 'voice';
+  kind?: ChannelKind;
 }
 
 interface VoiceUser {
@@ -58,15 +62,6 @@ export interface LobbyVoiceChannelsProps {
    */
   channelSettingsHref?: string | null;
 }
-
-interface PresenceEntry {
-  userId: string;
-  channelId: string;
-  status?: string;
-  lastSeen?: number;
-}
-
-const POLL_INTERVAL_MS = 10_000;
 
 const NO_TARGETS: readonly string[] = [];
 
@@ -199,8 +194,6 @@ export function LobbyVoiceChannels({
     [t, voice.serverId]
   );
   const connectedId = voice.activeChannelId;
-  const voiceChannelIdsRef = useRef(new Set(channels.map((c) => c.id)));
-  voiceChannelIdsRef.current = new Set(channels.map((c) => c.id));
 
   // Name cache: userId → displayName. Seeded from SSR, updated by polls.
   const [nameCache, setNameCache] = useState<Record<string, string>>(() => {
@@ -213,50 +206,17 @@ export function LobbyVoiceChannels({
     return cache;
   });
 
-  // Polled presence: channelId → userIds (only for voice channels).
-  const [polledVoiceUsers, setPolledVoiceUsers] = useState<Record<string, string[]>>(
-    () => {
-      const map: Record<string, string[]> = {};
-      for (const [chId, users] of Object.entries(initialVoiceUsersByChannel)) {
-        if (voiceChannelIdsRef.current.has(chId)) {
-          map[chId] = users.map((u) => u.id);
-        }
-      }
-      if (initialActiveChannelId && initialVoiceUsers.length > 0) {
-        map[initialActiveChannelId] = initialVoiceUsers.map((u) => u.id);
-      }
-      return map;
+  // Who is in each voice channel: what the page rendered, then live.
+  const channelIds = useMemo(() => channels.map((c) => c.id), [channels]);
+  const initialOccupants = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    for (const [id, users] of Object.entries(initialVoiceUsersByChannel)) map[id] = users.map((u) => u.id);
+    if (initialActiveChannelId && initialVoiceUsers.length > 0) {
+      map[initialActiveChannelId] = initialVoiceUsers.map((u) => u.id);
     }
-  );
-
-  const refreshPresence = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/presence?serverId=${encodeURIComponent(voice.serverId)}`, {
-        credentials: 'same-origin',
-        cache: 'no-store',
-      });
-      if (!res.ok) return;
-      const data = (await res.json()) as { presences?: PresenceEntry[] };
-      if (!data.presences) return;
-
-      const byChannel: Record<string, string[]> = {};
-      for (const p of data.presences) {
-        if (p.channelId && voiceChannelIdsRef.current.has(p.channelId)) {
-          if (!byChannel[p.channelId]) byChannel[p.channelId] = [];
-          byChannel[p.channelId].push(p.userId);
-        }
-      }
-      setPolledVoiceUsers(byChannel);
-    } catch {
-      // Network hiccup — next poll retries.
-    }
-  }, [voice.serverId]);
-
-  useEffect(() => {
-    void refreshPresence();
-    const id = window.setInterval(refreshPresence, POLL_INTERVAL_MS);
-    return () => window.clearInterval(id);
-  }, [refreshPresence]);
+    return map;
+  }, [initialVoiceUsersByChannel, initialActiveChannelId, initialVoiceUsers]);
+  const occupants = useRoomOccupants(voice.serverId, channelIds, initialOccupants);
 
   // Remember every name the voice room tells us, so a member keeps their
   // name in another channel's list after they leave ours. A placeholder
@@ -277,31 +237,34 @@ export function LobbyVoiceChannels({
   }, [voice.participants]);
 
   return (
-    <div>
-      <div className="flex items-center justify-between mb-2 group cursor-pointer">
-        <h3 className="font-label-xs uppercase tracking-wider group-hover:text-text-secondary transition-colors text-text-secondary">
-          {t('lobbyMain.voice.heading')}
-        </h3>
-        {/* A hint that channels can be added — only for those who can. */}
-        {channelSettingsHref ? (
-          <span
-            className="material-symbols-outlined text-[16px] opacity-0 group-hover:opacity-100 transition-opacity text-text-secondary"
-            aria-hidden
+    <SidebarGroup
+      id="voice"
+      title={t('lobbyMain.voice.heading')}
+      action={
+        channelSettingsHref ? (
+          <Link
+            href={channelSettingsHref}
+            title={t('lobby.sidebar.manageChannels')}
+            aria-label={t('lobby.sidebar.manageChannels')}
+            className="grid size-7 flex-none place-items-center rounded-md text-text-muted transition-colors hover:bg-surface-container hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
           >
-            add
-          </span>
-        ) : null}
-      </div>
+            <span className="material-symbols-outlined text-[18px]" aria-hidden>add</span>
+          </Link>
+        ) : null
+      }
+    >
+      {(collapsed) => (
+      <>
       {emailLock.restricted ? (
-        <p id={lockHintId} className="mb-1.5 flex items-center gap-1.5 px-2 text-[11px] text-text-secondary">
+        <p id={lockHintId} className="mb-1.5 flex items-center gap-1.5 px-2 text-[12px] text-text-secondary">
           <span className="material-symbols-outlined text-[14px]" aria-hidden>lock</span>
           {t('emailVerification.restricted.action.voice')}
         </p>
       ) : null}
       {verifyEmail.dialog}
-      <ul className="space-y-[2px]">
+      <ul className="space-y-px">
         {channels.length === 0 ? (
-          <li className="px-2 py-1 text-label-xs text-text-muted italic">
+          <li className="px-2 py-1 text-[12px] text-text-secondary">
             {t('lobbyMain.voice.empty')}
           </li>
         ) : null}
@@ -311,12 +274,12 @@ export function LobbyVoiceChannels({
           const joinLocked = emailLock.restricted && !isConnected;
 
           // For the connected channel: use LiveKit participants (real-time).
-          // For other channels: use polled presence data.
+          // For other channels: use the shared presence feed.
           let participants: LobbyVoiceParticipant[];
           if (isConnected) {
             participants = voice.participants;
           } else {
-            const userIds = polledVoiceUsers[c.id] ?? [];
+            const userIds = occupants[c.id] ?? [];
             participants = userIds.map((uid) => ({
               id: uid,
               identity: uid,
@@ -330,13 +293,16 @@ export function LobbyVoiceChannels({
             }));
           }
 
+          if (collapsed && !isConnected) return null;
+
           return (
-            <li key={c.id}>
+            // "Hide empty channels" (Settings → Appearance) hides these in CSS.
+            <li key={c.id} data-empty-channel={!isConnected && participants.length === 0 ? 'true' : undefined}>
               <div
                 className={
                   isConnected
                     ? 'w-full flex items-center justify-between rounded-md text-text-primary bg-surface-container-high transition-colors group'
-                    : 'w-full flex items-center justify-between rounded-md hover:text-text-secondary hover:bg-surface-container transition-colors group text-text-secondary'
+                    : 'w-full flex items-center justify-between rounded-md hover:text-text-primary hover:bg-surface-container transition-colors group text-text-secondary'
                 }
               >
                 <button
@@ -352,25 +318,27 @@ export function LobbyVoiceChannels({
                     }
                   }}
                   aria-describedby={joinLocked ? lockHintId : undefined}
-                  className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left"
+                  className="flex min-h-8 min-w-0 flex-1 [.lf-density-compact_&]:min-h-7 [.lf-density-compact_&]:py-0.5 items-center gap-2 rounded-md px-2 py-1 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
                 >
                   <span
                     className={
                       isConnected
-                        ? 'material-symbols-outlined text-[18px] text-primary'
-                        : 'material-symbols-outlined text-[18px] opacity-70'
+                        ? 'material-symbols-outlined flex-none text-[20px] text-primary'
+                        : `material-symbols-outlined flex-none text-[20px] ${participants.length > 0 ? 'text-ember' : 'text-text-muted'}`
                     }
+                    aria-hidden
                   >
-                    volume_up
+                    {channelIcon(c.kind ?? 'voice')}
                   </span>
-                  <span className="font-label-sm font-medium truncate">{c.name}</span>
+                  <span className="text-[14px] font-medium leading-5 truncate">{c.name}</span>
                   {isConnecting ? (
-                    <span className="text-[10px] uppercase tracking-wider text-text-muted ml-1">
-                      {t('lobbyMain.voice.connecting')}
+                    <span className="ml-auto flex-none text-text-secondary">
+                      <span className="material-symbols-outlined block text-[16px] motion-safe:animate-spin" aria-hidden>progress_activity</span>
+                      <span className="sr-only">{t('lobbyMain.voice.connecting')}</span>
                     </span>
                   ) : null}
                   {!isConnected && participants.length > 0 ? (
-                    <span className="text-[10px] text-text-muted ml-1">
+                    <span className="ml-auto flex-none text-[12px] text-text-secondary">
                       {t('lobbyMain.voice.inVoice', { count: participants.length })}
                     </span>
                   ) : null}
@@ -380,7 +348,7 @@ export function LobbyVoiceChannels({
                     </span>
                   ) : null}
                 </button>
-                {isConnected ? (
+                {isConnected && !isConnecting ? (
                   <button
                     type="button"
                     data-mobile-nav-close
@@ -404,7 +372,7 @@ export function LobbyVoiceChannels({
                 ) : null}
               </div>
               {participants.length > 0 ? (
-                <ul className="ml-6 mt-1 space-y-1 pb-2">
+                <ul className="mb-1 ml-6 mt-0.5 space-y-px">
                   {participants.map((u) => (
                     <ParticipantRow
                       key={u.id}
@@ -434,19 +402,19 @@ export function LobbyVoiceChannels({
                         <span
                           className={
                             u.isSpeaking
-                              ? 'w-6 h-6 flex-none rounded-full bg-secondary-container relative border-2 border-success is-speaking'
-                              : 'w-6 h-6 flex-none rounded-full bg-secondary-container relative border-2 border-transparent'
+                              ? 'relative size-6 flex-none rounded-full ring-2 ring-success'
+                              : 'relative size-6 flex-none rounded-full'
                           }
                         >
-                          <span className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-full text-[10px] font-bold text-text-primary">
+                          <span className="absolute inset-0 flex items-center justify-center overflow-hidden rounded-full text-[11px]">
                             <VoiceAvatar userId={u.identity} name={u.name} />
                           </span>
                         </span>
                         <span
                           className={
                             u.isSpeaking
-                              ? 'font-label-sm text-text-primary flex-1 truncate'
-                              : 'font-label-sm text-text-secondary flex-1 truncate'
+                              ? 'text-[13px] text-text-primary flex-1 truncate'
+                              : 'text-[13px] text-text-secondary flex-1 truncate'
                           }
                         >
                           {u.name}
@@ -502,11 +470,13 @@ export function LobbyVoiceChannels({
         })}
       </ul>
       {moderationError ? (
-        <p className="px-2 pt-1 text-[11px] text-danger" role="alert">
+        <p className="px-2 pt-1 text-[12px] text-danger" role="alert">
           {moderationError}
         </p>
       ) : null}
-    </div>
+      </>
+      )}
+    </SidebarGroup>
   );
 }
 

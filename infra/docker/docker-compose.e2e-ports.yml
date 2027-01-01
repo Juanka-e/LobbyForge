@@ -43,7 +43,7 @@ services:
       [
         "--dev",
         "--bind", "0.0.0.0",
-        "--node-ip", "127.0.0.1",
+        "--node-ip", "${LIVEKIT_NODE_IP:-127.0.0.1}",
         "--port", "19690",
         "--udp-port", "19692",
       ]
@@ -55,7 +55,7 @@ services:
       retries: 10
     ports: !override
       - "127.0.0.1:19690:19690"
-      - "127.0.0.1:19692:19692/udp"
+      - "${LIVEKIT_NODE_IP:-127.0.0.1}:19692:19692/udp"
   web:
     container_name: lobbyforge-e2e-web
     # The origin guard derives allowed origins from the INTERNAL request

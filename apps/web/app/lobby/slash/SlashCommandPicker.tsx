@@ -59,9 +59,9 @@ export function SlashCommandPicker({
   return (
     <div
       data-slash-picker
-      className="absolute bottom-full left-0 right-0 z-50 mb-2 max-h-72 overflow-y-auto rounded-lg border border-border-subtle bg-surface-raised shadow-2xl"
+      className="absolute bottom-full left-0 right-0 z-50 mb-2 max-h-72 overflow-y-auto rounded-xl border border-border-strong bg-surface-raised shadow-lg"
     >
-      <div className="flex items-center justify-between gap-2 border-b border-border-subtle px-3 py-1.5 text-[11px] text-text-muted">
+      <div className="flex items-center justify-between gap-2 border-b border-border-subtle px-3 py-1.5 text-xs text-text-muted">
         <span>{t('interactions.picker.title')}</span>
         <span className="hidden sm:inline">{t('interactions.picker.keys')}</span>
       </div>
@@ -101,7 +101,7 @@ export function SlashCommandPicker({
                     className={`flex flex-col gap-0.5 px-3 py-2 sm:flex-row sm:items-baseline sm:gap-3 ${
                       offline
                         ? 'cursor-not-allowed opacity-60'
-                        : `cursor-pointer ${active ? 'bg-primary/10' : 'hover:bg-surface-container'}`
+                        : `cursor-pointer ${active ? 'bg-surface-container-high' : 'hover:bg-surface-container'}`
                     }`}
                   >
                     <span className="font-mono text-sm font-medium text-text-primary">/{command.name}</span>

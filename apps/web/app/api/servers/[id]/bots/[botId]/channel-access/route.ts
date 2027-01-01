@@ -15,7 +15,7 @@ type RouteContext = { params: Promise<{ id: string; botId: string }> };
 const PutAccessSchema = z
   .object({
     /** null → mode `all` (every channel without a role gate); else mode `selected`, exactly these. */
-    channelIds: z.array(z.string().uuid()).min(1).max(500).nullable(),
+    channelIds: z.array(z.guid()).min(1).max(500).nullable(),
   })
   .strict();
 
@@ -23,7 +23,7 @@ const NOT_FOUND = () => NextResponse.json({ error: 'Bot not found', code: 'not_f
 const noStore = { headers: { 'Cache-Control': 'no-store' } };
 
 async function loadServerBot(serverId: string, botId: string): Promise<BotRow | null> {
-  if (!z.string().uuid().safeParse(botId).success) return null;
+  if (!z.guid().safeParse(botId).success) return null;
   const bot = await getBotById(getDb(), botId);
   return bot && bot.serverId === serverId ? bot : null;
 }

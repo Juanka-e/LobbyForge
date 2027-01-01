@@ -63,7 +63,7 @@ const ENTRIES: AuditEntryView[] = [
 function renderAudit(locale = 'en', entries = ENTRIES) {
   return render(
     <I18nProvider {...providerPropsFor(locale)}>
-      <AuditClient entries={entries} loadError={null} />
+      <AuditClient entries={entries} />
     </I18nProvider>
   );
 }

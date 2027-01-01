@@ -134,9 +134,12 @@ export async function getUserPresenceInChannel(channelId: string) {
 //   lf:{env}:bw:{serverId}:total         → cumulative float bytes
 //   lf:{env}:bw:{serverId}:{YYYY-MM-DD}  → daily float bytes (TTL 35d)
 //   lf:{env}:bw:{serverId}:{YYYY-MM-DDTHH} → hourly float bytes (TTL 8d)
-//   lf:{env}:bw:alert:{serverId}         → '1' when threshold exceeded
+//   lf:{env}:bw:{serverId}:{YYYY-MM}     → monthly float bytes (TTL 62d)
+//   lf:{env}:bw:alert:{serverId}         → '1' when this month passed the threshold
+//   lf:{env}:bw:alerted:{serverId}:{YYYY-MM} → the month's alert was raised once
 
 const BW_DAILY_TTL_SEC = 35 * 24 * 3600; // 35 days
+const BW_MONTHLY_TTL_SEC = 62 * 24 * 3600; // two months
 const BW_HOURLY_TTL_SEC = 8 * 24 * 3600; // 8 days
 
 function bwKey(serverId: string, suffix: string): string {
@@ -154,10 +157,10 @@ function pad2(n: number): string {
  * are monotonic per connection, so the lobby client diffs against the
  * previous sample and reports the increase.
  *
- * Also bumps the alert key when the configured threshold (defaults to
- * infinity) is exceeded. The admin UI reads the alert key to render
- * a "Bandwidth over budget" badge without having to compute totals on
- * every render.
+ * Also raises the alert when THIS MONTH's traffic passes the configured
+ * threshold (defaults to infinity): providers bill traffic by the month, and
+ * an all-time total would pass any threshold sooner or later and stay there.
+ * Once per month, so a dismissed alert stays dismissed until the next one.
  */
 export async function incrServerBandwidth(
   serverId: string,
@@ -168,21 +171,24 @@ export async function incrServerBandwidth(
   const now = options.now ?? new Date();
   const day = `${now.getUTCFullYear()}-${pad2(now.getUTCMonth() + 1)}-${pad2(now.getUTCDate())}`;
   const hour = `${day}T${pad2(now.getUTCHours())}`;
+  const month = day.slice(0, 7);
   const threshold = options.alertThresholdBytes ?? Number.POSITIVE_INFINITY;
 
   const pipeline = redis.pipeline();
   pipeline.incrbyfloat(bwKey(serverId, 'total'), bytesDelta);
+  pipeline.incrbyfloat(bwKey(serverId, month), bytesDelta);
+  pipeline.expire(bwKey(serverId, month), BW_MONTHLY_TTL_SEC);
   pipeline.incrbyfloat(bwKey(serverId, day), bytesDelta);
   pipeline.expire(bwKey(serverId, day), BW_DAILY_TTL_SEC);
   pipeline.incrbyfloat(bwKey(serverId, hour), bytesDelta);
   pipeline.expire(bwKey(serverId, hour), BW_HOURLY_TTL_SEC);
   await pipeline.exec();
 
-  if (Number.isFinite(threshold)) {
-    const totalStr = await redis.get(bwKey(serverId, 'total'));
-    const total = totalStr ? Number(totalStr) : 0;
-    if (total >= threshold) {
-      await redis.set(bwKey('alert', serverId), '1');
+  if (Number.isFinite(threshold) && threshold > 0) {
+    const used = Number((await redis.get(bwKey(serverId, month))) ?? 0);
+    if (used >= threshold) {
+      const first = await redis.set(bwKey('alerted', `${serverId}:${month}`), '1', 'EX', BW_MONTHLY_TTL_SEC, 'NX');
+      if (first) await redis.set(bwKey('alert', serverId), '1');
     }
   }
 }
@@ -223,6 +229,8 @@ export async function reserveUserBandwidth(
 
 export interface BandwidthSnapshot {
   totalBytes: number;
+  /** Since the 1st of the month (UTC); what the alert threshold is compared with. */
+  monthBytes: number;
   todayBytes: number;
   hourly: Array<{ hour: string; bytes: number }>;
   alertTriggered: boolean;
@@ -253,23 +261,25 @@ export async function getServerBandwidthTotals(
     bwKey(serverId, 'total'),
     bwKey(serverId, day),
     bwKey('alert', serverId),
+    bwKey(serverId, day.slice(0, 7)),
     ...hourLabels.map((h) => bwKey(serverId, h)),
   ];
   const values = await redis.mget(...keys);
   const totalBytes = values[0] ? Number(values[0]) : 0;
   const todayBytes = values[1] ? Number(values[1]) : 0;
   const alertTriggered = values[2] === '1';
+  const monthBytes = values[3] ? Number(values[3]) : 0;
   const hourly = hourLabels.map((hour, idx) => ({
     hour,
-    bytes: values[3 + idx] ? Number(values[3 + idx]) : 0,
+    bytes: values[4 + idx] ? Number(values[4 + idx]) : 0,
   }));
 
-  return { totalBytes, todayBytes, hourly, alertTriggered };
+  return { totalBytes, monthBytes, todayBytes, hourly, alertTriggered };
 }
 
 /**
- * Clear the alert flag once the admin acknowledges it. The threshold
- * logic will re-trigger if traffic keeps exceeding the limit.
+ * Clear the alert flag once the admin acknowledges it. It is raised again
+ * if next month's traffic passes the threshold too.
  */
 export async function clearBandwidthAlert(serverId: string): Promise<void> {
   await redis.del(bwKey('alert', serverId));

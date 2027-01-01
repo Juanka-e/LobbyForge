@@ -22,7 +22,7 @@ export const runtime = 'nodejs';
 
 /** A channel id Postgres can compare: anything else is simply not found (it used to throw a 500). */
 function isChannelId(channelId: string): boolean {
-  return z.string().uuid().safeParse(channelId).success;
+  return z.guid().safeParse(channelId).success;
 }
 
 /**
@@ -99,7 +99,7 @@ async function handleGet(
 
 const SendMessageSchema = z.object({
   content: z.string().min(1).max(4000),
-  replyToId: z.string().uuid().nullable().optional(),
+  replyToId: z.guid().nullable().optional(),
 }).strict();
 
 /**
@@ -205,5 +205,5 @@ export const POST = withApiSecurity(handlePost, {
   // The same cap as channel messages (lib/message-limits.ts): the old 8 KiB
   // refused a legitimate 4000-character message in a 3-byte script.
   maxBodyBytes: MESSAGE_BODY_MAX_BYTES,
-  rateLimit: { identifier: 'dm-messages-send', config: { windowMs: 60_000, maxRequests: 60 } },
+  rateLimit: { identifier: 'dm-messages-send', config: { windowMs: 60_000, maxRequests: 60 }, per: 'person' },
 });

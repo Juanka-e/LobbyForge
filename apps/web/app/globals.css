@@ -2,12 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer components {
-  .auth-input {
-    @apply w-full rounded-lg border border-border-strong bg-surface px-3 py-2.5 text-text-primary outline-none focus:border-primary;
-  }
-}
-
 .safe-area-page {
   padding-top: max(2.5rem, env(safe-area-inset-top));
   padding-right: max(1.25rem, env(safe-area-inset-right));
@@ -42,18 +36,23 @@
 }
 
 @layer base {
-  :root {
-    --lf-background: #101419;
-    --lf-page-bg: #070a0f;
-    --lf-surface: #111722;
-    --lf-surface-raised: #171e2b;
-    --lf-surface-container: #1d2025;
-    --lf-surface-container-high: #272a30;
-    --lf-surface-dim: #101419;
-    --lf-border-subtle: #263142;
-    --lf-text-primary: #f4f7fb;
-    --lf-text-secondary: #b7c0cc;
-    --lf-text-muted: #7f8a99;
+  /* `.lf-theme-dark` scopes the dark tokens to one element (a theme preview). */
+  :root,
+  .lf-theme-dark {
+    /* One hue, evenly stepped: the sidebars recede, the centre column is
+       the lightest large surface, popovers and cards sit above both. */
+    --lf-page-bg: #0a0c12;
+    --lf-surface: #11141d;
+    --lf-surface-dim: #11141d;
+    --lf-background: #171b26;
+    --lf-surface-raised: #1f2431;
+    --lf-surface-container: #222837;
+    --lf-surface-container-high: #2d3447;
+    --lf-border-subtle: #272d3d;
+    --lf-border-strong: #3c4459;
+    --lf-text-primary: #f1f4fa;
+    --lf-text-secondary: #b9c1d0;
+    --lf-text-muted: #8e98ac;
     /* The circle behind an initial when someone has no photo, under
        text-primary (`bg-secondary-container`). Dim keeps this one. */
     --lf-secondary-container: #3d4757;
@@ -73,48 +72,51 @@
   }
 
   .lf-theme-dim {
-    --lf-background: #151a22;
-    --lf-page-bg: #10141c;
-    --lf-surface: #18202b;
-    --lf-surface-raised: #202938;
-    --lf-surface-container: #252e3d;
-    --lf-surface-container-high: #303a4c;
-    --lf-surface-dim: #121720;
-    --lf-border-subtle: #334054;
-    --lf-text-primary: #eef3fb;
-    --lf-text-secondary: #c1cad7;
-    --lf-text-muted: #8d98a8;
+    --lf-page-bg: #171b25;
+    --lf-surface: #1e2330;
+    --lf-surface-dim: #1e2330;
+    --lf-background: #262c3b;
+    --lf-surface-raised: #2f3648;
+    --lf-surface-container: #313950;
+    --lf-surface-container-high: #3d465f;
+    --lf-border-subtle: #363e53;
+    --lf-border-strong: #4c5670;
+    --lf-text-primary: #f1f4fa;
+    --lf-text-secondary: #c6cddb;
+    --lf-text-muted: #a3adc0;
+    --lf-danger: #f29b9b;
   }
 
   .lf-theme-light {
-    --lf-background: #eef2f7;
-    --lf-page-bg: #f7f9fc;
-    --lf-surface: #ffffff;
-    --lf-surface-raised: #f4f7fb;
-    --lf-surface-container: #e8edf4;
-    --lf-surface-container-high: #dbe3ee;
-    --lf-surface-dim: #eef2f7;
-    --lf-border-subtle: #c9d3e0;
+    --lf-page-bg: #e3e7ef;
+    --lf-surface: #eff2f7;
+    --lf-surface-dim: #eff2f7;
+    --lf-background: #ffffff;
+    --lf-surface-raised: #ffffff;
+    --lf-surface-container: #e6eaf2;
+    --lf-surface-container-high: #d9dfeb;
+    --lf-border-subtle: #d8deea;
+    --lf-border-strong: #b6c0d2;
     --lf-text-primary: #101826;
     --lf-text-secondary: #3d4a5c;
     /* An initial (text-primary) reads 12:1 on it; #3d4757 gave 1.9:1. */
     --lf-secondary-container: #cfd8e5;
-    /* 4.8:1 on surface-dim, 4.6:1 on surface-container (WCAG AA); #6b7787 was 4.05 / 3.87. */
-    --lf-text-muted: #5f6b7b;
+    /* 4.5:1 or better on every surface above except container-high. */
+    --lf-text-muted: #5a6577;
     /* Only the FIRST paint uses these. The accent is a user preference
        that `AppearanceRuntime` writes inline on <html>, which outranks
        every rule here — see `deriveAccent`, which adapts whatever the
        user picked to the active theme. These values are what the
        default accent derives to on light, so the pre-hydration paint
        matches what lands a moment later. */
-    --lf-user-accent: #546d97;
+    --lf-user-accent: #1b61da;
     --lf-on-accent: #ffffff;
     --lf-on-accent-container: #ffffff;
     /* 5.9:1 on white, and white on it: ink and fill both read. */
-    --lf-ember: #8a5a00;
+    --lf-ember: #835500;
     --lf-on-ember: #ffffff;
     /* 5.2:1 and 6.5:1 on white. */
-    --lf-success: #1e7a52;
+    --lf-success: #1a7049;
     --lf-danger: #b42318;
   }
 
@@ -125,10 +127,7 @@
   }
 
   body {
-    background-image:
-      radial-gradient(circle at 50% 0%, rgba(143, 184, 255, 0.05) 0%, transparent 60%),
-      linear-gradient(180deg, var(--lf-page-bg) 0%, var(--lf-background) 55%, var(--lf-page-bg) 100%);
-    font-family: 'Geist', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    font-family: var(--font-geist), 'Geist', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -169,21 +168,21 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: #263142;
-    border-radius: 4px;
+    background: var(--lf-border-strong);
+    border: 2px solid transparent;
+    border-radius: 8px;
+    background-clip: content-box;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #334155;
+    background-color: var(--lf-text-muted);
   }
 }
 
 @layer components {
   /* Glass panel - used by the lobby's chat attachment cards and other raised surfaces. */
   .glass-panel {
-    background: rgba(17, 23, 34, 0.78);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border: 1px solid rgba(148, 163, 184, 0.16);
+    background: var(--lf-surface-raised);
+    border: 1px solid var(--lf-border-subtle);
     box-shadow:
       0 4px 6px -1px rgba(0, 0, 0, 0.1),
       0 2px 4px -1px rgba(0, 0, 0, 0.06);
@@ -191,8 +190,8 @@
 
   .btn-primary-sm {
     border-radius: 0.5rem;
-    background: #8fb8ff;
-    color: #07101e;
+    background: var(--lf-user-accent);
+    color: var(--lf-on-accent);
     padding: 0.375rem 0.75rem;
     font-size: 0.75rem;
     font-weight: 700;
@@ -204,10 +203,10 @@
   }
 
   .btn-secondary-sm {
-    border: 1px solid rgba(148, 163, 184, 0.28);
+    border: 1px solid var(--lf-border-strong);
     border-radius: 0.5rem;
-    background: rgba(31, 41, 55, 0.64);
-    color: #d8e0ed;
+    background: transparent;
+    color: var(--lf-text-primary);
     padding: 0.375rem 0.75rem;
     font-size: 0.75rem;
     font-weight: 600;
@@ -217,8 +216,8 @@
   }
 
   .btn-secondary-sm:hover {
-    background: rgba(51, 65, 85, 0.72);
-    color: #f4f7fb;
+    background: var(--lf-surface-container);
+    color: var(--lf-text-primary);
   }
 
   /* Highlight ring for the speaking user pulse animation. */
@@ -347,33 +346,37 @@
   .force-large-text {
     font-size: 115%;
   }
-
-  .force-high-contrast body {
-    background-image: none;
+  /* The app's own sizes are in px, which the root size does not move. */
+  .force-large-text .text-\[11px\] {
+    font-size: 13px;
+  }
+  .force-large-text .text-\[12px\] {
+    font-size: 14px;
+  }
+  .force-large-text .text-\[13px\] {
+    font-size: 15px;
+  }
+  .force-large-text .text-\[14px\] {
+    font-size: 16px;
+  }
+  .force-large-text :is(.text-\[15px\], .text-body-md) {
+    font-size: 17px;
   }
 
-  .force-high-contrast .bg-surface,
-  .force-high-contrast .bg-surface\/80,
-  .force-high-contrast .bg-surface-raised,
-  .force-high-contrast .bg-surface-container,
-  .force-high-contrast .bg-surface-container-low,
-  .force-high-contrast .bg-surface-container-high {
-    border-color: rgba(244, 247, 251, 0.42) !important;
+  /* Every theme: quiet text and lines step up to the next stronger token.
+     On <body>, so the variables still resolve to the theme's own values. */
+  .force-high-contrast body {
+    --lf-text-muted: var(--lf-text-secondary);
+    --lf-border-subtle: var(--lf-border-strong);
   }
 
   .force-visible-focus :where(a, button, input, select, textarea, [tabindex]):focus {
-    outline: 2px solid #8fb8ff;
+    outline: 2px solid var(--lf-user-accent);
     outline-offset: 2px;
   }
 
   .lf-density-compact body {
     --lf-density-scale: 0.88;
-  }
-
-  .lf-chat-compact .chat-message,
-  .lf-chat-compact [data-chat-message] {
-    padding-top: 0.25rem !important;
-    padding-bottom: 0.25rem !important;
   }
 
   .lf-chat-hide-avatars .chat-avatar,
@@ -407,17 +410,15 @@
     }
   }
 
-  .force-reduced-motion .animate-fade-in-right,
-  .force-reduced-motion .animate-fade-in-left,
-  .force-reduced-motion .animate-fade-in-up,
-  .force-reduced-motion .animate-pulse-soft,
-  .force-reduced-motion .animate-speaking-pulse,
-  .force-reduced-motion .is-speaking,
-  .force-reduced-motion .speaking-ring {
-    animation: none !important;
-    transition: none !important;
-    transform: none !important;
-    opacity: 1 !important;
+  /* Near zero, not `none`: code that waits for transitionend still runs. */
+  .force-reduced-motion *,
+  .force-reduced-motion *::before,
+  .force-reduced-motion *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

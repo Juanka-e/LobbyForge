@@ -20,7 +20,10 @@ import {
   type RequestFailure,
 } from '@/lib/bots/client-api';
 import { describeFailure } from './api-client';
-import { Alert, Switch, dangerButtonClass, primaryButtonClass, secondaryButtonClass } from './ui';
+import { Button } from '@/components/ui/Button';
+import { Checkbox, Radio, Switch } from '@/components/ui/Controls';
+import { Badge, Notice as NoticeBox } from '@/components/ui/Page';
+import { hintClass } from '@/components/ui/styles';
 
 /**
  * Bot API v2 settings for one custom bot (docs/BOT_API_V2.md §7):
@@ -75,7 +78,7 @@ function failureText(t: Translator, failure: RequestFailure): string {
   return describeFailure(t, failure.status, failure.body as Parameters<typeof describeFailure>[2]);
 }
 
-const subsectionTitle = 'flex items-center gap-1.5 text-sm font-semibold text-text-primary';
+const subsectionTitle = 'text-sm font-semibold text-text-primary';
 
 export function BotIntegrations({
   bot,
@@ -94,13 +97,13 @@ export function BotIntegrations({
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="mt-4 border-t border-border-subtle pt-3">
+    <div className="mt-3">
       <button
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center gap-2 rounded-md py-1 text-left text-sm font-medium text-text-secondary transition-colors hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+        className="-ml-1 flex items-center gap-1 rounded-md px-1 py-1 text-left text-sm font-medium text-text-secondary transition-colors duration-150 hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
       >
         <span className="material-symbols-outlined text-[20px]" aria-hidden>
           {open ? 'expand_less' : 'expand_more'}
@@ -108,7 +111,7 @@ export function BotIntegrations({
         {t('botAdmin.toggle')}
       </button>
       {open ? (
-        <div id={panelId} className="mt-3 grid gap-6">
+        <div id={panelId} className="mt-3 grid gap-7 border-l-2 border-border-subtle pl-4 sm:ml-2 sm:pl-5">
           <BotIntegrationsBody bot={bot} serverId={serverId} canMutate={canMutate} fallbackChannels={fallbackChannels} />
         </div>
       ) : null}
@@ -166,6 +169,23 @@ function BotIntegrationsBody({
       <CommandsSection bot={bot} serverId={serverId} canMutate={canMutate} reachable={reachable} />
       <EventEndpointSection bot={bot} serverId={serverId} canMutate={canMutate} />
     </>
+  );
+}
+
+/** What came of the last action, next to or under its buttons. */
+function ResultLine({ notice, className = '' }: { notice: Notice; className?: string }) {
+  if (!notice) return null;
+  const danger = notice.tone === 'danger';
+  return (
+    <p
+      role={danger ? 'alert' : 'status'}
+      className={`flex items-start gap-1.5 text-[0.8125rem] leading-5 ${danger ? 'text-danger' : 'text-text-secondary'} ${className}`}
+    >
+      <span className={`material-symbols-outlined text-[18px] ${danger ? '' : 'text-success'}`} aria-hidden>
+        {danger ? 'error' : 'check_circle'}
+      </span>
+      <span>{notice.text}</span>
+    </p>
   );
 }
 
@@ -244,12 +264,11 @@ function ChannelAccessSection({
   return (
     <section aria-labelledby={titleId} data-testid="bot-channel-access">
       <h4 id={titleId} className={subsectionTitle}>
-        <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden>tag</span>
         {t('botAdmin.access.title')}
       </h4>
-      <p className="mt-1 text-xs text-text-muted">{t('botAdmin.access.intro')}</p>
+      <p className={`mt-0.5 ${hintClass}`}>{t('botAdmin.access.intro')}</p>
 
-      {loadError ? <div className="mt-3"><Alert tone="danger">{loadError}</Alert></div> : null}
+      {loadError ? <div className="mt-3"><NoticeBox tone="danger">{loadError}</NoticeBox></div> : null}
       {!access && !loadError ? <p className="mt-3 text-sm text-text-muted">{t('common.loading')}</p> : null}
 
       {access ? (
@@ -257,85 +276,61 @@ function ChannelAccessSection({
           <fieldset className="mt-3 grid gap-2">
             <legend className="sr-only">{t('botAdmin.access.title')}</legend>
             {(['all', 'selected'] as const).map((value) => (
-              <label key={value} className="flex cursor-pointer items-start gap-2 text-sm text-text-primary">
-                <input
-                  type="radio"
-                  name={`${titleId}-mode`}
-                  value={value}
-                  checked={mode === value}
-                  disabled={disabled}
-                  onChange={() => changeMode(value)}
-                  className="mt-0.5 size-4 accent-primary"
-                />
-                <span>
-                  {value === 'all' ? t('botAdmin.access.all') : t('botAdmin.access.selected')}
-                  <span className="block text-xs text-text-muted">
-                    {value === 'all' ? t('botAdmin.access.allHint') : t('botAdmin.access.selectedHint')}
-                  </span>
-                </span>
-              </label>
+              <Radio
+                key={value}
+                name={`${titleId}-mode`}
+                value={value}
+                label={value === 'all' ? t('botAdmin.access.all') : t('botAdmin.access.selected')}
+                hint={value === 'all' ? t('botAdmin.access.allHint') : t('botAdmin.access.selectedHint')}
+                checked={mode === value}
+                disabled={disabled}
+                onSelect={() => changeMode(value)}
+              />
             ))}
           </fieldset>
 
           {access.hiddenGrantCount > 0 ? (
-            <p className="mt-2 flex items-start gap-1 text-xs text-text-muted">
-              <span className="material-symbols-outlined text-[14px]" aria-hidden>lock</span>
+            <p className={`mt-2 flex items-start gap-1.5 ${hintClass}`}>
+              <span className="material-symbols-outlined mt-0.5 text-[16px]" aria-hidden>lock</span>
               {t('botAdmin.access.hiddenGrants', { count: access.hiddenGrantCount })}
             </p>
           ) : null}
 
           {mode === 'selected' ? (
-            <fieldset className="mt-3 rounded-lg border border-border-subtle p-3">
-              <legend className="px-1 text-xs font-medium text-text-secondary">{t('botAdmin.access.channelsLegend')}</legend>
+            <fieldset className="ml-[1.875rem] mt-2">
+              <legend className="sr-only">{t('botAdmin.access.channelsLegend')}</legend>
               {channels.length === 0 ? (
                 <p className="text-sm text-text-muted">{t('botAdmin.access.noChannels')}</p>
               ) : (
-                <ul className="grid gap-2 sm:grid-cols-2">
+                <ul className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
                   {channels.map((channel) => {
                     const checked = selected.includes(channel.id);
                     // Only Manage Channels may ADD a private channel; one it already has
                     // can be kept or removed by any bot manager.
                     const locked = !channel.grantable && !(access?.channelIds ?? []).includes(channel.id);
-                    const hintId = `${titleId}-${channel.id}-hint`;
                     return (
                       <li key={channel.id}>
-                        <label className={`flex items-start gap-2 text-sm ${locked ? 'cursor-not-allowed text-text-muted' : 'cursor-pointer text-text-primary'}`}>
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            disabled={disabled || locked}
-                            aria-describedby={channel.roleGated ? hintId : undefined}
-                            onChange={(event) => toggleChannel(channel.id, event.target.checked)}
-                            className="mt-0.5 size-4 accent-primary"
-                          />
-                          <span className="min-w-0">
-                            <span className="break-words">#{channel.name}</span>
-                            {channel.roleGated ? (
-                              <span id={hintId} className="mt-0.5 flex items-center gap-1 text-xs text-text-muted">
-                                <span className="material-symbols-outlined text-[14px]" aria-hidden>lock</span>
-                                {locked ? t('botAdmin.access.gatedLocked') : t('botAdmin.access.gated')}
-                              </span>
-                            ) : null}
-                          </span>
-                        </label>
+                        <Checkbox
+                          label={`#${channel.name}`}
+                          hint={channel.roleGated ? (locked ? t('botAdmin.access.gatedLocked') : t('botAdmin.access.gated')) : undefined}
+                          checked={checked}
+                          disabled={disabled || locked}
+                          onChange={(next) => toggleChannel(channel.id, next)}
+                        />
                       </li>
                     );
                   })}
                 </ul>
               )}
-              {empty ? <p className="mt-2 text-xs text-danger">{t('botAdmin.access.chooseOne')}</p> : null}
+              {empty ? <p className="mt-2 text-[0.8125rem] leading-5 text-danger">{t('botAdmin.access.chooseOne')}</p> : null}
             </fieldset>
           ) : null}
 
-          <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-            {notice ? (
-              <p role={notice.tone === 'danger' ? 'alert' : 'status'} className={`mr-auto text-xs ${notice.tone === 'danger' ? 'text-danger' : 'text-success'}`}>
-                {notice.text}
-              </p>
-            ) : null}
-            <button type="button" onClick={() => void save()} disabled={disabled || !dirty || empty} className={primaryButtonClass}>
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Button size="sm" variant="primary" onClick={() => void save()} disabled={disabled || !dirty || empty}>
               {saving ? t('bots.working') : t('botAdmin.access.save')}
-            </button>
+            </Button>
+            <ResultLine notice={notice} />
           </div>
         </>
       ) : null}
@@ -412,43 +407,42 @@ function CommandsSection({
   return (
     <section aria-labelledby={titleId} data-testid="bot-commands">
       <h4 id={titleId} className={subsectionTitle}>
-        <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden>terminal</span>
         {t('botAdmin.commands.title')}
       </h4>
-      <p className="mt-1 text-xs text-text-muted">{t('botAdmin.commands.intro')}</p>
+      <p className={`mt-0.5 ${hintClass}`}>{t('botAdmin.commands.intro')}</p>
       {!hasPermission ? (
-        <p className="mt-2 text-xs text-text-secondary">{t('botAdmin.commands.needsPermission')}</p>
+        <p className="mt-2 text-[0.8125rem] leading-5 text-text-secondary">{t('botAdmin.commands.needsPermission')}</p>
       ) : null}
 
       {loadError ? (
-        <div className="mt-3">
-          <Alert tone="danger">{loadError}</Alert>
-          <button type="button" onClick={load} className={secondaryButtonClass}>
+        <NoticeBox tone="danger" className="mt-3">
+          <span className="mr-3">{loadError}</span>
+          <Button size="sm" onClick={load}>
             {t('botAdmin.retry')}
-          </button>
-        </div>
+          </Button>
+        </NoticeBox>
       ) : null}
       {commands === null && !loadError ? <p className="mt-3 text-sm text-text-muted">{t('common.loading')}</p> : null}
       {commands && commands.length === 0 ? (
-        <p className="mt-3 rounded-lg border border-dashed border-border-subtle p-4 text-center text-sm text-text-muted">
+        <p className="mt-3 text-sm text-text-muted">
           {t('botAdmin.commands.empty')}
         </p>
       ) : null}
 
       {commands && commands.length > 0 ? (
-        <ul className="mt-3 grid gap-2" aria-label={t('botAdmin.commands.listLabel', { name: bot.name })}>
+        <ul className="mt-2 divide-y divide-border-subtle" aria-label={t('botAdmin.commands.listLabel', { name: bot.name })}>
           {commands.map((command) => {
             const isEditing = editing?.id === command.id;
             const busy = busyId === command.id;
             return (
-              <li key={command.id} data-testid="bot-command" className="rounded-lg border border-border-subtle bg-surface-container/40 p-3">
-                <div className="flex flex-wrap items-start gap-3">
-                  <div className="min-w-0 flex-1">
+              <li key={command.id} data-testid="bot-command" className="py-3">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <div className="min-w-0 flex-1 basis-56">
                     <p className="flex flex-wrap items-baseline gap-x-2">
                       <span className="font-mono text-sm font-semibold text-text-primary">/{command.name}</span>
-                      <span className="text-xs text-text-secondary">{command.description}</span>
+                      <span className="text-sm text-text-secondary">{command.description}</span>
                     </p>
-                    <p className="mt-1 text-xs text-text-muted">
+                    <p className={`mt-0.5 ${hintClass}`}>
                       {t('botAdmin.commands.options', { count: command.options.length })}
                       {' · '}
                       {channelSummary(command)}
@@ -457,9 +451,18 @@ function CommandsSection({
                         : null}
                     </p>
                   </div>
-                  <span className={`text-xs font-medium ${command.enabled ? 'text-success' : 'text-text-muted'}`}>
-                    {command.enabled ? t('bots.status.enabled') : t('bots.status.disabled')}
-                  </span>
+                  {isEditing ? null : (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={!canMutate || busy}
+                      onClick={() =>
+                        setEditing({ id: command.id, all: !command.adminChannelIds, channelIds: command.adminChannelIds ?? [] })
+                      }
+                    >
+                      {t('botAdmin.commands.editChannels')}
+                    </Button>
+                  )}
                   <Switch
                     checked={command.enabled}
                     disabled={!canMutate || busy}
@@ -477,50 +480,36 @@ function CommandsSection({
                 </div>
 
                 {isEditing ? (
-                  <fieldset className="mt-3 rounded-lg border border-border-subtle p-3">
-                    <legend className="px-1 text-xs font-medium text-text-secondary">
-                      {t('botAdmin.commands.channelsLegend', { command: command.name })}
-                    </legend>
-                    <label className="flex cursor-pointer items-center gap-2 text-sm text-text-primary">
-                      <input
-                        type="radio"
-                        name={`${titleId}-${command.id}`}
-                        checked={editing.all}
-                        onChange={() => setEditing({ ...editing, all: true })}
-                        className="size-4 accent-primary"
-                      />
-                      {t('botAdmin.commands.everyChannel')}
-                    </label>
-                    <label className="mt-1 flex cursor-pointer items-center gap-2 text-sm text-text-primary">
-                      <input
-                        type="radio"
-                        name={`${titleId}-${command.id}`}
-                        checked={!editing.all}
-                        onChange={() => setEditing({ ...editing, all: false })}
-                        className="size-4 accent-primary"
-                      />
-                      {t('botAdmin.commands.onlyThese')}
-                    </label>
+                  <fieldset className="mt-3 border-l-2 border-border-strong pl-4">
+                    <legend className="sr-only">{t('botAdmin.commands.channelsLegend', { command: command.name })}</legend>
+                    <Radio
+                      name={`${titleId}-${command.id}`}
+                      label={t('botAdmin.commands.everyChannel')}
+                      checked={editing.all}
+                      onSelect={() => setEditing({ ...editing, all: true })}
+                    />
+                    <Radio
+                      name={`${titleId}-${command.id}`}
+                      label={t('botAdmin.commands.onlyThese')}
+                      checked={!editing.all}
+                      onSelect={() => setEditing({ ...editing, all: false })}
+                    />
                     {!editing.all ? (
-                      <ul className="mt-2 grid gap-1.5 pl-6 sm:grid-cols-2">
+                      <ul className="ml-[1.875rem] mt-1 grid gap-x-6 gap-y-1 sm:grid-cols-2">
                         {botChannels(command).map((channel) => (
                           <li key={channel.id}>
-                            <label className="flex cursor-pointer items-center gap-2 text-sm text-text-primary">
-                              <input
-                                type="checkbox"
-                                checked={editing.channelIds.includes(channel.id)}
-                                onChange={(event) =>
-                                  setEditing({
-                                    ...editing,
-                                    channelIds: event.target.checked
-                                      ? [...editing.channelIds, channel.id]
-                                      : editing.channelIds.filter((id) => id !== channel.id),
-                                  })
-                                }
-                                className="size-4 accent-primary"
-                              />
-                              #{channel.name}
-                            </label>
+                            <Checkbox
+                              label={`#${channel.name}`}
+                              checked={editing.channelIds.includes(channel.id)}
+                              onChange={(checked) =>
+                                setEditing({
+                                  ...editing,
+                                  channelIds: checked
+                                    ? [...editing.channelIds, channel.id]
+                                    : editing.channelIds.filter((id) => id !== channel.id),
+                                })
+                              }
+                            />
                           </li>
                         ))}
                         {botChannels(command).length === 0 ? (
@@ -529,16 +518,13 @@ function CommandsSection({
                       </ul>
                     ) : null}
                     {!editing.all && editing.channelIds.length === 0 ? (
-                      <p className="mt-2 text-xs text-danger">{t('botAdmin.access.chooseOne')}</p>
+                      <p className="mt-2 text-[0.8125rem] leading-5 text-danger">{t('botAdmin.access.chooseOne')}</p>
                     ) : null}
-                    <div className="mt-3 flex justify-end gap-2">
-                      <button type="button" onClick={() => setEditing(null)} className={secondaryButtonClass}>
-                        {t('common.cancel')}
-                      </button>
-                      <button
-                        type="button"
+                    <div className="mt-3 flex gap-2">
+                      <Button
+                        size="sm"
+                        variant="primary"
                         disabled={busy || (!editing.all && editing.channelIds.length === 0)}
-                        className={primaryButtonClass}
                         onClick={async () => {
                           const ok = await patch(
                             command,
@@ -550,34 +536,20 @@ function CommandsSection({
                         }}
                       >
                         {t('common.save')}
-                      </button>
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
+                        {t('common.cancel')}
+                      </Button>
                     </div>
                   </fieldset>
-                ) : (
-                  <div className="mt-2 flex justify-end">
-                    <button
-                      type="button"
-                      disabled={!canMutate || busy}
-                      className={secondaryButtonClass}
-                      onClick={() =>
-                        setEditing({ id: command.id, all: !command.adminChannelIds, channelIds: command.adminChannelIds ?? [] })
-                      }
-                    >
-                      {t('botAdmin.commands.editChannels')}
-                    </button>
-                  </div>
-                )}
+                ) : null}
               </li>
             );
           })}
         </ul>
       ) : null}
 
-      {notice ? (
-        <p role={notice.tone === 'danger' ? 'alert' : 'status'} className={`mt-2 text-xs ${notice.tone === 'danger' ? 'text-danger' : 'text-success'}`}>
-          {notice.text}
-        </p>
-      ) : null}
+      <ResultLine notice={notice} className="mt-3" />
     </section>
   );
 }
@@ -659,45 +631,38 @@ function EventEndpointSection({ bot, serverId, canMutate }: { bot: BotJson; serv
   return (
     <section aria-labelledby={titleId} data-testid="bot-event-endpoint">
       <h4 id={titleId} className={subsectionTitle}>
-        <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden>send</span>
         {t('botAdmin.endpoint.title')}
       </h4>
-      <p className="mt-1 text-xs text-text-muted">{t('botAdmin.endpoint.intro')}</p>
-      {!hasPermission ? <p className="mt-2 text-xs text-text-secondary">{t('botAdmin.endpoint.needsPermission')}</p> : null}
+      <p className={`mt-0.5 ${hintClass}`}>{t('botAdmin.endpoint.intro')}</p>
+      {!hasPermission ? <p className="mt-2 text-[0.8125rem] leading-5 text-text-secondary">{t('botAdmin.endpoint.needsPermission')}</p> : null}
 
-      {loadError ? <div className="mt-3"><Alert tone="danger">{loadError}</Alert></div> : null}
+      {loadError ? <div className="mt-3"><NoticeBox tone="danger">{loadError}</NoticeBox></div> : null}
       {endpoint === undefined && !loadError ? <p className="mt-3 text-sm text-text-muted">{t('common.loading')}</p> : null}
       {endpoint === null ? (
-        <p className="mt-3 rounded-lg border border-dashed border-border-subtle p-4 text-center text-sm text-text-muted">
+        <p className="mt-3 text-sm text-text-muted">
           {t('botAdmin.endpoint.none')}
         </p>
       ) : null}
 
       {endpoint ? (
-        <div className="mt-3 rounded-lg border border-border-subtle bg-surface-container/40 p-3">
+        <div className="mt-3">
           <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
-            <dt className="text-xs font-medium text-text-secondary">{t('botAdmin.endpoint.url')}</dt>
-            <dd className="break-all font-mono text-xs text-text-primary">{endpoint.url}</dd>
+            <dt className="text-text-muted">{t('botAdmin.endpoint.url')}</dt>
+            <dd className="break-all font-mono text-[0.8125rem] text-text-primary">{endpoint.url}</dd>
 
-            <dt className="text-xs font-medium text-text-secondary">{t('botAdmin.endpoint.status')}</dt>
+            <dt className="text-text-muted">{t('botAdmin.endpoint.status')}</dt>
             <dd>
-              <span
-                data-testid="endpoint-status"
-                className={`inline-flex items-center gap-1 rounded border px-1.5 py-px text-[11px] font-medium ${
-                  endpoint.enabled ? 'border-success/40 text-success' : 'border-danger/40 text-danger'
-                }`}
-              >
-                <span className="material-symbols-outlined text-[13px]" aria-hidden>
-                  {endpoint.enabled ? 'check_circle' : 'block'}
-                </span>
-                {endpoint.enabled ? t('botAdmin.endpoint.active') : t('botAdmin.endpoint.disabled')}
+              <span data-testid="endpoint-status">
+                <Badge tone={endpoint.enabled ? 'success' : 'danger'} icon={endpoint.enabled ? 'check_circle' : 'block'}>
+                  {endpoint.enabled ? t('botAdmin.endpoint.active') : t('botAdmin.endpoint.disabled')}
+                </Badge>
               </span>
             </dd>
 
-            <dt className="text-xs font-medium text-text-secondary">{t('botAdmin.endpoint.lastDelivery')}</dt>
+            <dt className="text-text-muted">{t('botAdmin.endpoint.lastDelivery')}</dt>
             <dd className="text-text-primary">{formatDate(t, endpoint.lastDeliveryAt) ?? t('botAdmin.endpoint.never')}</dd>
 
-            <dt className="text-xs font-medium text-text-secondary">{t('botAdmin.endpoint.lastStatus')}</dt>
+            <dt className="text-text-muted">{t('botAdmin.endpoint.lastStatus')}</dt>
             <dd className="text-text-primary">
               {endpoint.lastStatus === null
                 ? '—'
@@ -706,19 +671,19 @@ function EventEndpointSection({ bot, serverId, canMutate }: { bot: BotJson; serv
                   : t('botAdmin.endpoint.httpStatus', { status: endpoint.lastStatus })}
             </dd>
 
-            <dt className="text-xs font-medium text-text-secondary">{t('botAdmin.endpoint.failures')}</dt>
+            <dt className="text-text-muted">{t('botAdmin.endpoint.failures')}</dt>
             <dd className={endpoint.failureCount > 0 ? 'text-danger' : 'text-text-primary'}>
               {endpoint.failureCount.toLocaleString(t.locale)}
             </dd>
 
             {endpoint.events.length > 0 ? (
               <>
-                <dt className="text-xs font-medium text-text-secondary">{t('botAdmin.endpoint.events')}</dt>
+                <dt className="text-text-muted">{t('botAdmin.endpoint.events')}</dt>
                 <dd className="flex flex-wrap gap-1">
                   {endpoint.events.map((event) => (
-                    <span key={event} className="rounded bg-surface-container px-1.5 py-0.5 font-mono text-[11px] text-text-secondary">
+                    <Badge key={event} className="font-mono">
                       {event}
-                    </span>
+                    </Badge>
                   ))}
                 </dd>
               </>
@@ -726,67 +691,64 @@ function EventEndpointSection({ bot, serverId, canMutate }: { bot: BotJson; serv
 
             {endpoint.disabledReason ? (
               <>
-                <dt className="text-xs font-medium text-text-secondary">{t('botAdmin.endpoint.reasonLabel')}</dt>
+                <dt className="text-text-muted">{t('botAdmin.endpoint.reasonLabel')}</dt>
                 <dd className="text-danger">{disabledReasonText(t, endpoint.disabledReason)}</dd>
               </>
             ) : null}
           </dl>
 
           {!endpoint.enabled && tokenChanged ? (
-            <p className="mt-3 border-t border-border-subtle pt-3 text-xs text-text-muted" data-testid="endpoint-token-changed">
+            <p className={`mt-3 ${hintClass}`} data-testid="endpoint-token-changed">
               {t('botAdmin.endpoint.tokenChangedHint')}
             </p>
           ) : null}
-          {!endpoint.enabled && !tokenChanged ? (
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border-subtle pt-3">
-              <p className="text-xs text-text-muted">{t('botAdmin.endpoint.reenableHint')}</p>
-              <button type="button" onClick={() => void reenable()} disabled={!canMutate || busy} className={primaryButtonClass}>
-                {busy ? t('bots.working') : t('botAdmin.endpoint.reenable')}
-              </button>
-            </div>
-          ) : null}
+          {!endpoint.enabled && !tokenChanged ? <p className={`mt-3 ${hintClass}`}>{t('botAdmin.endpoint.reenableHint')}</p> : null}
 
-          <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-border-subtle pt-3">
+          {confirmingRemove ? (
+            <p id={confirmId} className="mt-3 text-sm text-text-primary">
+              {t('botAdmin.endpoint.removeConfirm')}
+            </p>
+          ) : null}
+          <div className="mt-3 flex flex-wrap gap-2">
             {confirmingRemove ? (
               <>
-                <p id={confirmId} className="mr-auto text-xs text-text-secondary">
-                  {t('botAdmin.endpoint.removeConfirm')}
-                </p>
-                <button type="button" onClick={() => setConfirmingRemove(false)} disabled={busy} className={secondaryButtonClass}>
-                  {t('common.cancel')}
-                </button>
-                <button
-                  type="button"
+                <Button
+                  size="sm"
+                  variant="danger"
                   onClick={() => void remove()}
                   disabled={!canMutate || busy}
                   aria-describedby={confirmId}
-                  className={dangerButtonClass}
                 >
                   {busy ? t('bots.working') : t('botAdmin.endpoint.removeConfirmAction')}
-                </button>
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setConfirmingRemove(false)} disabled={busy}>
+                  {t('common.cancel')}
+                </Button>
               </>
             ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setNotice(null);
-                  setConfirmingRemove(true);
-                }}
-                disabled={!canMutate || busy}
-                className={secondaryButtonClass}
-              >
-                {t('botAdmin.endpoint.remove')}
-              </button>
+              <>
+                {!endpoint.enabled && !tokenChanged ? (
+                  <Button size="sm" variant="primary" onClick={() => void reenable()} disabled={!canMutate || busy}>
+                    {busy ? t('bots.working') : t('botAdmin.endpoint.reenable')}
+                  </Button>
+                ) : null}
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setNotice(null);
+                    setConfirmingRemove(true);
+                  }}
+                  disabled={!canMutate || busy}
+                >
+                  {t('botAdmin.endpoint.remove')}
+                </Button>
+              </>
             )}
           </div>
         </div>
       ) : null}
 
-      {notice ? (
-        <p role={notice.tone === 'danger' ? 'alert' : 'status'} className={`mt-2 text-xs ${notice.tone === 'danger' ? 'text-danger' : 'text-success'}`}>
-          {notice.text}
-        </p>
-      ) : null}
+      <ResultLine notice={notice} className="mt-3" />
     </section>
   );
 }

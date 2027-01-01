@@ -8,7 +8,7 @@
  * and rejects an upload that would blow the budget.
  */
 import { NextResponse } from 'next/server';
-import { getUserById, getUserStoredImageBytes, USER_IMAGE_QUOTA_BYTES } from '@lobbyforge/db';
+import { getUserById, getUserChatImageBytes, getUserStoredImageBytes, USER_IMAGE_QUOTA_BYTES } from '@lobbyforge/db';
 import { getDb } from '@/lib/db';
 
 /** The machine reason the settings UI translates for a refused guest upload. */
@@ -45,8 +45,8 @@ export interface QuotaDecision {
 
 /**
  * Check whether storing `incomingBytes` more keeps the user within
- * quota. `incomingBytes` should be the FULL data URL length (the stored
- * value), not the decoded image size.
+ * quota. `incomingBytes` is what will be stored: the FULL data URL length.
+ * Avatars and banners only; images in chat have their own allowance.
  */
 export async function checkUserImageQuota(
   userId: string,
@@ -60,11 +60,28 @@ export async function checkUserImageQuota(
   };
 }
 
+const DEFAULT_CHAT_IMAGE_QUOTA_MB = 100;
+
+/** What one member may keep in chat images: `LOBBYFORGE_CHAT_IMAGE_QUOTA_MB`, 100 MiB when unset or unusable. */
+export function chatImageQuotaBytes(): number {
+  const configured = Number(process.env.LOBBYFORGE_CHAT_IMAGE_QUOTA_MB?.trim() || Number.NaN);
+  const megabytes = Number.isInteger(configured) && configured > 0 ? configured : DEFAULT_CHAT_IMAGE_QUOTA_MB;
+  return megabytes * 1024 * 1024;
+}
+
+/** The same check for an image in chat (its plain size), against that separate allowance. */
+export async function checkChatImageQuota(userId: string, incomingBytes: number): Promise<QuotaDecision> {
+  const usedBytes = await getUserChatImageBytes(getDb(), userId);
+  const quotaBytes = chatImageQuotaBytes();
+  return { ok: usedBytes + incomingBytes <= quotaBytes, usedBytes, quotaBytes };
+}
+
 /** 413 response carrying the numbers so the UI can explain the limit. */
-export function quotaExceededResponse(decision: QuotaDecision): NextResponse {
+export function quotaExceededResponse(decision: Pick<QuotaDecision, 'usedBytes' | 'quotaBytes'>): NextResponse {
   return NextResponse.json(
     {
       error: 'Image storage quota exceeded. Remove an existing image before uploading a new one.',
+      code: 'image_quota_exceeded',
       usedBytes: decision.usedBytes,
       quotaBytes: decision.quotaBytes,
     },

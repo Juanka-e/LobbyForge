@@ -24,7 +24,8 @@ const getBuiltInBotForServer = vi.fn();
 const listUserDisplayNames = vi.fn();
 const isChannelOpenToBots = vi.fn();
 
-vi.mock('@lobbyforge/db', () => ({
+vi.mock('@lobbyforge/db', async () => ({
+  ...(await import('@/lib/__tests__/chat-db-mock')).chatDbMock,
   // Bot API v2 §1.1: the channel rule lives in @lobbyforge/db; emulate it
   // over this file's channel mocks (no explicit grants → the v1 rule).
   getBotReachableChannel: async (db: unknown, bot: { serverId: string }, id: string) => {

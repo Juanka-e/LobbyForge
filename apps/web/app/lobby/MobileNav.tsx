@@ -17,7 +17,7 @@ import { useT } from '@/lib/i18n/client';
  *
  * Usage: wrap the <ServerRail> + <Sidebar> in <MobileNav>. The menu button
  * is fixed at the top left below `md`, so a centre-column header keeps
- * `pl-16 md:pl-6` (see LobbyMainArea's ChannelHeader) to stay clear of it.
+ * `pl-14 md:pl-4` (see LobbyMainArea's ChannelHeader) to stay clear of it.
  */
 
 /** The Tailwind `md` breakpoint (tailwind.config.ts uses the defaults). */
@@ -107,7 +107,7 @@ export default function MobileNav({ children }: { children: ReactNode }) {
         ref={triggerRef}
         type="button"
         onClick={() => setOpen(true)}
-        className="md:hidden fixed top-3 left-3 z-50 w-10 h-10 rounded-lg bg-surface-raised border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+        className="md:hidden fixed top-2 left-2 z-30 w-10 h-10 rounded-lg flex items-center justify-center text-text-secondary hover:text-text-primary transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
         aria-label={t('lobby.nav.open')}
         aria-expanded={open}
         aria-controls={drawerId}
@@ -151,7 +151,7 @@ export default function MobileNav({ children }: { children: ReactNode }) {
           <button
             type="button"
             onClick={close}
-            className="md:hidden absolute top-3 left-full ml-2 w-10 h-10 rounded-lg bg-surface-raised border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+            className="md:hidden absolute top-2 left-full ml-2 w-10 h-10 rounded-lg bg-surface-raised border border-border-subtle flex items-center justify-center text-text-secondary hover:text-text-primary transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
             aria-label={t('lobby.nav.close')}
           >
             <span className="material-symbols-outlined text-[20px]" aria-hidden>close</span>

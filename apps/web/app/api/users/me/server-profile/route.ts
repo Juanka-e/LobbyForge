@@ -15,7 +15,7 @@ const ServerProfileSchema = z.object({
    * without it the nickname lands in the account's newest community, which
    * is what every request did before — whichever lobby it came from.
    */
-  serverId: z.string().uuid().optional(),
+  serverId: z.guid().optional(),
   nickname: z
     .string()
     .trim()

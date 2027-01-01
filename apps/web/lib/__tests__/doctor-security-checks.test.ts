@@ -22,6 +22,7 @@ const totals = (over: Partial<Parameters<typeof buildImageStorageCheck>[0]> = {}
   guestBytes: 0,
   serverBytes: 48 * MB,
   logoBytes: 2 * MB,
+  attachmentBytes: 0,
   ...over,
 });
 

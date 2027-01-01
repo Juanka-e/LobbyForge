@@ -34,6 +34,9 @@ vi.mock('@lobbyforge/db', () => ({
   EVERYONE_ROLE_NAME: '@everyone',
 }));
 
+const publishRolesChanged = vi.fn();
+vi.mock('@/lib/member-bus', () => ({ publishRolesChanged }));
+
 vi.mock('@/lib/security-headers', () => ({
   withApiSecurity: (handler: unknown) => handler,
   applySecurityHeaders: (r: unknown) => r,
@@ -289,6 +292,7 @@ describe('POST /api/servers/{id}/roles', () => {
     });
     const res = await POST(req, { params: Promise.resolve({ id: SERVER_ID }) });
     expect(res.status).toBe(201);
+    expect(publishRolesChanged).toHaveBeenCalledWith(SERVER_ID);
     const json = (await res.json()) as { role: { id: string; name: string } };
     expect(json.role.id).toBe('role-new');
     expect(createRole).toHaveBeenCalledWith(

@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { getRealtimeClient } from '@/lib/realtime-client';
@@ -8,7 +8,8 @@ import { useProfileCard } from './ProfileCardProvider';
 import { useLiveMembers } from './LiveMembersProvider';
 import { VoiceStatusIcon } from './VoiceStatusIcon';
 import { useT } from '@/lib/i18n/client';
-import { initialOf } from '@/lib/initial';
+import { Avatar } from '@/components/Avatar';
+import { closeMembersOverlay, useMembersPanel } from './members-panel-state';
 import { displayRoleOf } from '@/lib/display-role';
 import type { ProfileRoleView } from '@/lib/member-profile';
 import {
@@ -163,6 +164,24 @@ export function LobbyMembersClient({
   const [openBotId, setOpenBotId] = useState<string | null>(null);
   const closeBotPopover = useCallback(() => setOpenBotId(null), []);
 
+  // Over the chat on a narrow screen: focus goes in, Escape brings it back.
+  const panel = useMembersPanel();
+  const asideRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!panel.overlay) return;
+    const before = document.activeElement as HTMLElement | null;
+    asideRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      // A profile card opened from here closes first.
+      if (event.key === 'Escape' && asideRef.current?.contains(document.activeElement)) closeMembersOverlay();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      before?.focus?.();
+    };
+  }, [panel.overlay]);
+
   // Polling fallback
   const refresh = useCallback(async () => {
     try {
@@ -292,21 +311,48 @@ export function LobbyMembersClient({
 
   return (
     <>
-      <aside className="w-[200px] lg:w-[230px] flex-shrink-0 bg-surface-dim border-l border-border-subtle hidden lg:flex flex-col h-full z-20 overflow-y-auto p-4 animate-fade-in-left">
+      {panel.overlay ? (
+        <div className="fixed inset-0 z-40 bg-black/50 lg:hidden" onClick={closeMembersOverlay} aria-hidden data-testid="members-backdrop" />
+      ) : null}
+      <aside
+        ref={asideRef}
+        tabIndex={-1}
+        aria-label={t('lobby.members.title')}
+        className={`h-full w-[260px] flex-shrink-0 flex-col overflow-y-auto border-l border-border-subtle bg-surface-dim px-2 py-4 outline-none lg:static lg:z-20 lg:w-[240px] lg:shadow-none ${
+          panel.overlay ? 'fixed inset-y-0 right-0 z-50 flex shadow-2xl' : 'hidden'
+        } ${panel.docked ? 'lg:flex' : 'lg:hidden'}`}
+        data-members-panel
+      >
         {members.length === 0 ? (
-          <p className="font-label-xs text-text-muted italic">{t('lobby.roster.empty')}</p>
+          <p className="px-2 text-[12px] text-text-secondary italic">{t('lobby.roster.empty')}</p>
         ) : null}
-        {roleGroups.map(({ role, members: roleMembers }) => (
-          <MemberSection key={role.id} label={`${role.name} - ${roleMembers.length}`} members={roleMembers} roleColor={role.color} roleIcon={role.icon} currentUserId={currentUserId} openUserId={openUserId} onOpen={openPopover} />
-        ))}
-        <MemberSection label={t('lobby.roster.onlineGroup', { count: ungroupedOnline.length })} members={ungroupedOnline} currentUserId={currentUserId} openUserId={openUserId} onOpen={openPopover} />
-        <BotSection bots={bots} openBotId={openBotId} onToggle={toggleBotPopover} />
-        <MemberSection label={t('lobby.roster.offlineGroup', { count: offline.length })} members={offline} dimmed currentUserId={currentUserId} openUserId={openUserId} onOpen={openPopover} />
+        <div className="space-y-5">
+          {roleGroups.map(({ role, members: roleMembers }) => (
+            <MemberSection key={role.id} label={`${role.name} - ${roleMembers.length}`} members={roleMembers} roleColor={role.color} roleIcon={role.icon} currentUserId={currentUserId} openUserId={openUserId} onOpen={openPopover} />
+          ))}
+          <MemberSection label={t('lobby.roster.onlineGroup', { count: ungroupedOnline.length })} members={ungroupedOnline} currentUserId={currentUserId} openUserId={openUserId} onOpen={openPopover} />
+          <BotSection bots={bots} openBotId={openBotId} onToggle={toggleBotPopover} />
+          <MemberSection label={t('lobby.roster.offlineGroup', { count: offline.length })} members={offline} dimmed currentUserId={currentUserId} openUserId={openUserId} onOpen={openPopover} />
+        </div>
       </aside>
       {openBot ? (
         <BotProfilePopover bot={openBot} anchorRect={anchorRect} onClose={closeBotPopover} settingsHref={botSettingsHref} />
       ) : null}
     </>
+  );
+}
+
+/**
+ * A group heading, sized like the sidebar's channel groups. The sizes are
+ * explicit: `font-label-*` only names a font family, so on its own it left
+ * these headings (and the names) at the page's 16px.
+ */
+function GroupHeading({ label, roleColor, roleIcon }: { label: string; roleColor?: string | null; roleIcon?: string | null }) {
+  return (
+    <h3 className="mb-1 flex min-w-0 items-center gap-1.5 px-2 text-[12px] font-semibold leading-4 text-text-secondary">
+      {roleIcon ? <span className="material-symbols-outlined text-[14px]" style={{ color: roleColor ?? undefined }} aria-hidden>{roleIcon}</span> : null}
+      <span className="truncate" style={{ color: roleColor ?? undefined }}>{label}</span>
+    </h3>
   );
 }
 
@@ -323,12 +369,9 @@ function BotSection({
   const t = useT();
   if (bots.length === 0) return null;
   return (
-    <div className="mb-6" data-testid="members-bots">
-      <h3 className="font-label-xs uppercase tracking-wider mb-2 flex items-center gap-2 text-text-secondary">
-        <span>{t('lobbyMain.bots.group', { count: bots.length })}</span>
-        <div className="h-[1px] flex-1 bg-border-subtle" />
-      </h3>
-      <ul className="space-y-1">
+    <section data-testid="members-bots">
+      <GroupHeading label={t('lobbyMain.bots.group', { count: bots.length })} />
+      <ul className="space-y-px">
         {bots.map((bot) => (
           <li key={bot.id}>
             <button
@@ -339,16 +382,16 @@ function BotSection({
                 event.stopPropagation();
                 onToggle(bot, event.currentTarget.getBoundingClientRect());
               }}
-              className="flex w-full min-w-0 items-center gap-3 rounded-md px-2 py-1.5 text-left hover:bg-surface-container/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+              className={`group flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-[5px] text-left [.lf-density-compact_&]:py-0.5 transition-colors hover:bg-surface-container/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${openBotId === bot.id ? 'bg-surface-container/60' : ''}`}
             >
               <BotAvatar size="sm" />
-              <span className="min-w-0 flex-1 truncate font-label-sm text-text-secondary">{bot.name}</span>
+              <span className="min-w-0 flex-1 truncate text-[14px] font-medium leading-5 text-text-secondary transition-colors group-hover:text-text-primary">{bot.name}</span>
               <BotBadge />
             </button>
           </li>
         ))}
       </ul>
-    </div>
+    </section>
   );
 }
 
@@ -377,13 +420,9 @@ function MemberSection({
   // Text keeps a themed token that clears 4.5:1 on this panel in every
   // theme (text-secondary; text-muted is only 4.05:1 on the light theme).
   return (
-    <div className="mb-6">
-      <h3 className="font-label-xs uppercase tracking-wider mb-2 flex items-center gap-2 text-text-secondary">
-        {roleIcon ? <span className="material-symbols-outlined text-[14px]" style={{ color: roleColor ?? undefined }} aria-hidden>{roleIcon}</span> : null}
-        <span style={{ color: roleColor ?? undefined }}>{label}</span>
-        <div className="h-[1px] flex-1 bg-border-subtle" />
-      </h3>
-      <ul className="space-y-1">
+    <section>
+      <GroupHeading label={label} roleColor={roleColor} roleIcon={roleIcon} />
+      <ul className="space-y-px">
         {members.map((m) => (
           <MemberRow
             key={m.id}
@@ -395,7 +434,7 @@ function MemberSection({
           />
         ))}
       </ul>
-    </div>
+    </section>
   );
 }
 
@@ -423,51 +462,59 @@ function MemberRow({
     onOpen(e.currentTarget);
   }
 
+  // Their custom status under the name while they are around; a guest
+  // says so on the same line.
+  const statusLine = member.status !== 'offline' ? member.statusText?.trim() || null : null;
+
   return (
     <li>
-      <div className="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-surface-container/50 group">
+      <div
+        className={`group flex items-center gap-0.5 rounded-md pr-1 transition-colors hover:bg-surface-container/60 ${isOpen ? 'bg-surface-container/60' : ''}`}
+        data-member-row
+      >
         <button
           type="button"
           data-user-popover-anchor
           aria-haspopup="dialog"
           aria-expanded={isOpen}
           onClick={handleClick}
-          className="min-w-0 flex flex-1 items-center gap-3 text-left"
+          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 py-[5px] text-left [.lf-density-compact_&]:py-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
         >
           <div className={dimmed ? 'relative size-8 flex-shrink-0 opacity-50' : 'relative size-8 flex-shrink-0'} data-member-avatar>
-            <div
-              className={member.grayscale ? 'size-8 overflow-hidden rounded-full bg-secondary-container grayscale' : 'size-8 overflow-hidden rounded-full bg-secondary-container'}
-              style={roleColor ? { boxShadow: `0 0 0 2px ${roleColor}` } : undefined}
-            >
-              {member.avatarUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element -- User avatars may be validated data URLs.
-                <img src={member.avatarUrl} alt="" className="size-full object-cover" />
-              ) : (
-                <span className="flex size-full items-center justify-center text-label-sm font-bold text-text-primary">{initialOf(member.name, { locale: t.locale })}</span>
-              )}
-            </div>
+            <Avatar
+              userId={member.id}
+              name={member.name}
+              avatarUrl={member.avatarUrl}
+              locale={t.locale}
+              size={32}
+            />
             {member.status !== 'offline' ? (
               <span
-                className={`absolute -bottom-px -right-px size-3 rounded-full border-2 border-surface-dim ${PRESENCE_DOT_CLASS[member.presence ?? 'online']}`}
+                className={`absolute -bottom-0.5 -right-0.5 size-3.5 rounded-full border-[3px] border-surface-dim ${PRESENCE_DOT_CLASS[member.presence ?? 'online']}`}
                 aria-label={t(PRESENCE_LABEL_KEYS[member.presence ?? 'online'])}
               />
             ) : (
-              <span className="absolute -bottom-px -right-px grid size-3 place-items-center rounded-full border-2 border-surface-dim bg-surface-container" aria-label={t('lobby.roster.offlineStatus')}><span className="size-1 rounded-full bg-text-muted" /></span>
+              <span className="absolute -bottom-0.5 -right-0.5 grid size-3.5 place-items-center rounded-full border-[3px] border-surface-dim bg-surface-container" aria-label={t('lobby.roster.offlineStatus')}><span className="size-1 rounded-full bg-text-muted" /></span>
             )}
           </div>
-          <div className="min-w-0 flex flex-col">
-            <span
-              className={
-                member.status === 'in-voice'
-                  ? 'font-label-sm text-text-primary font-medium truncate'
-                  : 'font-label-sm text-text-secondary truncate'
-              }
-              style={roleColor ? { color: roleColor } : undefined}
-            >
-              {member.name}
-            </span>
-            {member.isGuest ? (
-              <span className="text-[10px] text-text-secondary font-medium truncate">{t('lobby.roster.guest')}</span>
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 items-center gap-1">
+              <span
+                className="truncate text-[14px] font-medium leading-5 text-text-secondary transition-colors group-hover:text-text-primary"
+                style={roleColor ? { color: roleColor } : undefined}
+              >
+                {member.name}
+              </span>
+              {member.status === 'in-voice' ? (
+                <VoiceStatusIcon icon="volume_up" label={t('shell.profile.status.inVoice')} className="text-[14px] text-text-secondary" />
+              ) : null}
+            </div>
+            {statusLine || member.isGuest ? (
+              <div className="flex min-w-0 items-center gap-1 text-[12px] leading-4 text-text-secondary">
+                {member.isGuest ? <span className="flex-none text-text-secondary">{t('lobby.roster.guest')}</span> : null}
+                {member.isGuest && statusLine ? <span aria-hidden>·</span> : null}
+                {statusLine ? <span className="truncate" title={statusLine}>{statusLine}</span> : null}
+              </div>
             ) : null}
           </div>
         </button>

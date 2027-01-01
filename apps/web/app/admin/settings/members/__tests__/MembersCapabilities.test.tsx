@@ -16,6 +16,8 @@ import MembersClient, { type MemberCapabilities, type MemberView } from '../Memb
 // this file's queued fetch answers.
 vi.mock('../BansSection', () => ({ default: () => null }));
 
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
 const OWNER = '00000000-0000-4000-8000-000000000001';
 const ME = '00000000-0000-4000-8000-000000000002';
 const ADA = '00000000-0000-4000-8000-000000000003';
@@ -52,7 +54,7 @@ const fetchMock = vi.fn(
 );
 
 /** The viewer ("Me") holds Staff (position 5): above Ada, equal to Peer, below Boss (Admin). */
-function renderAs(capabilities: Partial<MemberCapabilities>, serverId: string | null = null, viewer: string = ME) {
+function renderAs(capabilities: Partial<MemberCapabilities>, serverId = 'srv-1', viewer: string = ME) {
   return render(
     <I18nProvider {...providerPropsFor('en')}>
       <MembersClient
@@ -67,7 +69,6 @@ function renderAs(capabilities: Partial<MemberCapabilities>, serverId: string | 
           member(PEER, 'Peer', { roleIds: ['r-staff'] }),
         ]}
         roles={ROLES}
-        loadError={null}
         capabilities={{ ...NONE, ...capabilities }}
       />
     </I18nProvider>
@@ -92,7 +93,7 @@ describe('member actions by permission', () => {
     expect(screen.getByRole('button', { name: 'Kick' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Ban' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Save roles' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Moderator' })).toBeNull();
+    expect(screen.queryByRole('checkbox', { name: 'Moderator' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Mark email as verified' })).toBeNull();
   });
 
@@ -104,7 +105,7 @@ describe('member actions by permission', () => {
   it('a role manager gets the role picker but no kick or ban', () => {
     renderAs({ setRoles: true });
     fireEvent.click(manage('Ada')!);
-    expect(screen.getByRole('button', { name: 'Moderator' })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Moderator' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Save roles' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Kick' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Ban' })).toBeNull();
@@ -138,9 +139,9 @@ describe('member actions by permission', () => {
   it('only roles below the viewer’s own can be handed out', () => {
     renderAs({ setRoles: true });
     fireEvent.click(manage('Ada')!);
-    expect(screen.getByRole('button', { name: 'Moderator' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Staff' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Admin' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: 'Moderator' })).toBeEnabled();
+    expect(screen.getByRole('checkbox', { name: 'Staff' })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: 'Admin' })).toBeDisabled();
   });
 
   it('nobody is offered their own roles; leaving stays', () => {
@@ -152,12 +153,12 @@ describe('member actions by permission', () => {
   });
 
   it('the owner acts on everyone else and may hand out any role', () => {
-    renderAs({ setRoles: true, kick: true, ban: true }, null, OWNER);
+    renderAs({ setRoles: true, kick: true, ban: true }, 'srv-1', OWNER);
     expect(manage('Olivia')).toBeNull();
     fireEvent.click(manage('Boss')!);
     expect(screen.getByRole('button', { name: 'Kick' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Admin' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Staff' })).toBeEnabled();
+    expect(screen.getByRole('checkbox', { name: 'Admin' })).toBeEnabled();
+    expect(screen.getByRole('checkbox', { name: 'Staff' })).toBeEnabled();
   });
 
   it('loads the join-request queue only for those who may review it', () => {

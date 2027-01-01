@@ -11,6 +11,8 @@
  *   suppressWhileInVoice                   no desktop notifications in a voice room
  */
 
+import { onUserSettingsChanged } from './user-settings-event';
+
 export type NotificationLevel = 'all' | 'mentions' | 'nothing';
 export type NotificationSound = 'default' | 'subtle' | 'none';
 
@@ -55,6 +57,20 @@ export function loadNotificationPrefs(fetcher: typeof fetch = fetch): Promise<No
     .then((body) => parseNotificationPrefs(body?.settings?.notifications))
     .catch(() => ({ ...DEFAULT_NOTIFICATION_PREFS }));
   return pending;
+}
+
+/**
+ * Calls `listener` with the new settings each time they are saved on this
+ * page (Settings opens over the lobby, which keeps running), and keeps
+ * later `loadNotificationPrefs()` calls up to date. Returns the unsubscribe.
+ */
+export function onNotificationPrefsChanged(listener: (prefs: NotificationPrefs) => void): () => void {
+  return onUserSettingsChanged((settings) => {
+    if (settings.notifications === undefined) return;
+    const prefs = parseNotificationPrefs(settings.notifications);
+    pending = Promise.resolve(prefs);
+    listener(prefs);
+  });
 }
 
 /** Test hook. */

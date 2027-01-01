@@ -15,14 +15,11 @@ import {
   type RequestFailure,
   type WebhookSecret,
 } from '@/lib/bots/client-api';
-import {
-  Dialog,
-  Switch,
-  dangerButtonClass,
-  inputClass,
-  primaryButtonClass,
-  secondaryButtonClass,
-} from '../bots/ui';
+import { Button } from '@/components/ui/Button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { Field, Switch, TextInput } from '@/components/ui/Controls';
+import { Badge, Hint, Notice as NoticeBox } from '@/components/ui/Page';
+import { Dialog } from '../bots/ui';
 import EmailUnverifiedNotice, {
   handleEmailUnverified,
   useEmailRestriction,
@@ -76,7 +73,6 @@ export function ChannelWebhooks({
 }) {
   const t = useT();
   const titleId = useId();
-  const nameId = useId();
   const [webhooks, setWebhooks] = useState<ChannelWebhook[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [name, setName] = useState('');
@@ -161,113 +157,94 @@ export function ChannelWebhooks({
   }
 
   return (
-    <section aria-labelledby={titleId} data-testid="channel-webhooks" className="mt-3 rounded-lg border border-border-subtle bg-surface-container/40 p-3">
-      <h3 id={titleId} className="flex items-center gap-1.5 text-sm font-semibold text-text-primary">
-        <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden>webhook</span>
+    <section aria-labelledby={titleId} data-testid="channel-webhooks" className="mb-3 mt-3 border-l-2 border-border-strong pl-4 sm:ml-2.5">
+      <h3 id={titleId} className="text-sm font-semibold text-text-primary">
         {t('webhooks.title')}
       </h3>
-      <p className="mt-1 text-xs text-text-muted">{t('webhooks.intro', { channel: channel.name })}</p>
+      <p className="mt-0.5 text-[0.8125rem] leading-5 text-text-muted">{t('webhooks.intro', { channel: channel.name })}</p>
 
-      <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end">
-        <div className="min-w-0 flex-1">
-          <label htmlFor={nameId} className="mb-1 block text-xs font-medium text-text-secondary">
-            {t('webhooks.nameLabel')}
-          </label>
-          <input
-            id={nameId}
-            value={name}
-            maxLength={WEBHOOK_NAME_MAX_LENGTH}
-            disabled={busy || atLimit || webhooks === null || createLocked}
-            placeholder={t('webhooks.namePlaceholder')}
-            onChange={(event) => setName(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                void create();
-              }
-            }}
-            className={inputClass}
-          />
-        </div>
-        <button
-          type="button"
-          onClick={() => void create()}
+      <form
+        className="mt-4 flex max-w-xl items-end gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void create();
+        }}
+      >
+        <Field label={t('webhooks.nameLabel')} className="flex-1">
+          {(ids) => (
+            <TextInput
+              {...ids}
+              value={name}
+              maxLength={WEBHOOK_NAME_MAX_LENGTH}
+              autoComplete="off"
+              disabled={busy || atLimit || webhooks === null || createLocked}
+              placeholder={t('webhooks.namePlaceholder')}
+              onChange={(event) => setName(event.target.value)}
+            />
+          )}
+        </Field>
+        <Button
+          type="submit"
+          variant="primary"
           disabled={busy || atLimit || webhooks === null || !name.trim() || createLocked}
-          className={primaryButtonClass}
         >
           {t('webhooks.create')}
-        </button>
-      </div>
-      {atLimit ? <p className="mt-1 text-xs text-text-muted">{t('webhooks.error.limit', { count: MAX_WEBHOOKS_PER_CHANNEL })}</p> : null}
-      {createLocked ? <EmailUnverifiedNotice action="createWebhook" className="mt-2" /> : null}
+        </Button>
+      </form>
+      {atLimit ? <Hint className="mt-1.5">{t('webhooks.error.limit', { count: MAX_WEBHOOKS_PER_CHANNEL })}</Hint> : null}
+      {createLocked ? <EmailUnverifiedNotice action="createWebhook" className="mt-3" /> : null}
 
       {notice ? (
-        <p role={notice.tone === 'danger' ? 'alert' : 'status'} className={`mt-2 text-xs ${notice.tone === 'danger' ? 'text-danger' : 'text-success'}`}>
+        <NoticeBox tone={notice.tone} className="mt-3">
           {notice.text}
-        </p>
+        </NoticeBox>
       ) : null}
-
       {loadError ? (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <p role="alert" className="text-sm text-danger">{loadError}</p>
-          <button type="button" onClick={load} className={secondaryButtonClass}>
+        <NoticeBox tone="danger" className="mt-3">
+          <span className="mr-3">{loadError}</span>
+          <Button size="sm" onClick={load}>
             {t('webhooks.retry')}
-          </button>
-        </div>
+          </Button>
+        </NoticeBox>
       ) : null}
-      {webhooks === null && !loadError ? <p className="mt-3 text-sm text-text-muted">{t('common.loading')}</p> : null}
-      {webhooks && webhooks.length === 0 ? (
-        <p className="mt-3 rounded-lg border border-dashed border-border-subtle p-4 text-center text-sm text-text-muted">
-          {t('webhooks.empty')}
-        </p>
-      ) : null}
+      {webhooks === null && !loadError ? <p className="mt-4 text-sm text-text-muted">{t('common.loading')}</p> : null}
+      {webhooks && webhooks.length === 0 ? <p className="mt-4 text-sm text-text-muted">{t('webhooks.empty')}</p> : null}
 
       {webhooks && webhooks.length > 0 ? (
-        <ul className="mt-3 grid gap-2" aria-label={t('webhooks.listLabel', { channel: channel.name })}>
+        <ul className="mt-4 divide-y divide-border-subtle" aria-label={t('webhooks.listLabel', { channel: channel.name })}>
           {webhooks.map((webhook) => (
-            <li key={webhook.id} data-testid="channel-webhook" className="rounded-lg border border-border-subtle bg-surface p-3">
-              <div className="flex flex-wrap items-start gap-3">
-                <span className="material-symbols-outlined mt-0.5 text-[20px] text-text-muted" aria-hidden>webhook</span>
-                <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-center gap-2">
-                    <span className="break-words font-medium text-text-primary">{webhook.name}</span>
-                    <span className={`text-xs font-medium ${webhook.enabled ? 'text-success' : 'text-text-muted'}`}>
-                      {webhook.enabled ? t('webhooks.status.enabled') : t('webhooks.status.disabled')}
-                    </span>
-                  </p>
-                  <p className="mt-0.5 text-xs text-text-muted">
-                    {webhook.createdAt ? t('webhooks.createdAt', { date: formatDate(t, webhook.createdAt) ?? '' }) : null}
-                    {webhook.createdBy?.name ? ` · ${t('webhooks.createdBy', { name: webhook.createdBy.name })}` : null}
-                    {' · '}
-                    {webhook.lastUsedAt
-                      ? t('webhooks.lastUsed', { date: formatDate(t, webhook.lastUsedAt) ?? '' })
-                      : t('webhooks.neverUsed')}
-                  </p>
-                </div>
-                <Switch
-                  checked={webhook.enabled}
-                  disabled={busy}
-                  label={t('webhooks.toggle', { name: webhook.name })}
-                  onChange={(value) => void toggle(webhook, value)}
-                />
+            <li key={webhook.id} data-testid="channel-webhook" className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+              <div className="min-w-0 flex-1 basis-56">
+                <p className="flex flex-wrap items-center gap-2 text-sm">
+                  <span className="break-words font-medium text-text-primary">{webhook.name}</span>
+                  <Badge tone={webhook.enabled ? 'success' : 'neutral'}>
+                    {webhook.enabled ? t('webhooks.status.enabled') : t('webhooks.status.disabled')}
+                  </Badge>
+                </p>
+                <p className="mt-0.5 text-[0.8125rem] leading-5 text-text-muted">
+                  {webhook.createdAt ? t('webhooks.createdAt', { date: formatDate(t, webhook.createdAt) ?? '' }) : null}
+                  {webhook.createdBy?.name ? ` · ${t('webhooks.createdBy', { name: webhook.createdBy.name })}` : null}
+                  {' · '}
+                  {webhook.lastUsedAt
+                    ? t('webhooks.lastUsed', { date: formatDate(t, webhook.lastUsedAt) ?? '' })
+                    : t('webhooks.neverUsed')}
+                </p>
               </div>
-              <div className="mt-3 flex flex-wrap justify-end gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setConfirm({ kind: 'rotate', webhook })}
-                  className={secondaryButtonClass}
-                >
+              <div className="flex flex-none items-center gap-2">
+                <Button size="sm" variant="ghost" disabled={busy} onClick={() => setConfirm({ kind: 'rotate', webhook })}>
                   {t('webhooks.rotate')}
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setConfirm({ kind: 'delete', webhook })}
-                  className={dangerButtonClass}
-                >
+                </Button>
+                <Button size="sm" variant="danger" disabled={busy} onClick={() => setConfirm({ kind: 'delete', webhook })}>
                   {t('webhooks.delete')}
-                </button>
+                </Button>
+                <span className="ml-1">
+                  <Switch
+                    checked={webhook.enabled}
+                    disabled={busy}
+                    label={t('webhooks.toggle', { name: webhook.name })}
+                    onChange={(value) => void toggle(webhook, value)}
+                  />
+                </span>
               </div>
             </li>
           ))}
@@ -275,34 +252,22 @@ export function ChannelWebhooks({
       ) : null}
 
       {confirm ? (
-        <Dialog
+        <ConfirmDialog
           title={
             confirm.kind === 'delete'
               ? t('webhooks.confirm.deleteTitle', { name: confirm.webhook.name })
               : t('webhooks.confirm.rotateTitle', { name: confirm.webhook.name })
           }
+          confirmLabel={confirm.kind === 'delete' ? t('webhooks.confirm.deleteAction') : t('webhooks.confirm.rotateAction')}
+          danger={confirm.kind === 'delete'}
+          busy={busy}
+          onConfirm={() => void runConfirmed()}
           onClose={() => setConfirm(null)}
-          footer={
-            <>
-              <button type="button" onClick={() => setConfirm(null)} disabled={busy} className={secondaryButtonClass}>
-                {t('common.cancel')}
-              </button>
-              <button
-                type="button"
-                data-autofocus
-                onClick={() => void runConfirmed()}
-                disabled={busy}
-                className={confirm.kind === 'delete' ? dangerButtonClass : primaryButtonClass}
-              >
-                {confirm.kind === 'delete' ? t('webhooks.confirm.deleteAction') : t('webhooks.confirm.rotateAction')}
-              </button>
-            </>
-          }
         >
           {confirm.kind === 'delete'
             ? t('webhooks.confirm.deleteBody', { name: confirm.webhook.name })
             : t('webhooks.confirm.rotateBody', { name: confirm.webhook.name })}
-        </Dialog>
+        </ConfirmDialog>
       ) : null}
 
       {reveal ? <WebhookUrlDialog secret={reveal} onClose={() => setReveal(null)} /> : null}
@@ -314,7 +279,6 @@ export function ChannelWebhooks({
 function WebhookUrlDialog({ secret, onClose }: { secret: WebhookSecret; onClose: () => void }) {
   const t = useT();
   const [copied, setCopied] = useState(false);
-  const fieldId = useId();
 
   async function copy() {
     try {
@@ -331,29 +295,32 @@ function WebhookUrlDialog({ secret, onClose }: { secret: WebhookSecret; onClose:
       onClose={onClose}
       footer={
         <>
-          <button type="button" onClick={() => void copy()} className={secondaryButtonClass}>
+          <Button icon="content_copy" onClick={() => void copy()}>
             {copied ? t('webhooks.reveal.copied') : t('webhooks.reveal.copy')}
-          </button>
-          <button type="button" onClick={onClose} className={primaryButtonClass}>
+          </Button>
+          <Button variant="primary" onClick={onClose}>
             {t('webhooks.reveal.done')}
-          </button>
+          </Button>
         </>
       }
     >
-      <p>{t('webhooks.reveal.body')}</p>
-      <label htmlFor={fieldId} className="mb-1.5 mt-3 block text-xs font-medium text-text-secondary">
-        {t('webhooks.reveal.label')}
-      </label>
-      <input
-        id={fieldId}
-        readOnly
-        data-autofocus
-        data-testid="webhook-url"
-        value={secret.url}
-        onFocus={(event) => event.currentTarget.select()}
-        className={`${inputClass} font-mono text-xs`}
-      />
-      <p className="mt-3 text-xs text-danger">{t('webhooks.reveal.warning')}</p>
+      <p className="mb-4">{t('webhooks.reveal.body')}</p>
+      <Field label={t('webhooks.reveal.label')}>
+        {(ids) => (
+          <TextInput
+            {...ids}
+            readOnly
+            data-autofocus
+            data-testid="webhook-url"
+            value={secret.url}
+            onFocus={(event) => event.currentTarget.select()}
+            className="font-mono text-xs"
+          />
+        )}
+      </Field>
+      <NoticeBox tone="warning" className="mt-4">
+        {t('webhooks.reveal.warning')}
+      </NoticeBox>
       <p role="status" className="sr-only">
         {copied ? t('webhooks.reveal.copied') : ''}
       </p>

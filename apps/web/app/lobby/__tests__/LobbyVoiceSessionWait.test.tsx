@@ -107,7 +107,7 @@ describe('joining voice while the session lookup is in flight', () => {
     });
 
     await waitFor(() => expect(tokenRequests).toBe(1));
-    await waitFor(() => expect(error()).toBe('token stub'));
+    await waitFor(() => expect(error()).toBe('Could not join the voice channel (503).'));
     expect(error()).not.toBe(NOT_READY);
   });
 

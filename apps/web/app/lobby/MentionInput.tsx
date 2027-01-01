@@ -1,15 +1,17 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState, type InputHTMLAttributes, type KeyboardEvent, type MutableRefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type MutableRefObject, type TextareaHTMLAttributes } from 'react';
+import { Avatar } from '@/components/Avatar';
 import { useT } from '@/lib/i18n/client';
-import { initialOf } from '@/lib/initial';
+import { AutoTextarea, enterAddsLine } from './chat/AutoTextarea';
 
 /**
- * @mention autocomplete dropdown for the lobby message composer.
+ * The composer's text field: grows with its text, Enter sends and
+ * Shift+Enter adds a line (on a touch screen Enter adds the line and the
+ * button sends), with @mention autocomplete.
  *
- * When the user types @ followed by at least one character, this
- * component fetches the server's member list and shows a filtered
- * dropdown. Selecting a member inserts @displayName into the input
+ * When the user types @ followed by at least one character, a list of the
+ * members that match opens. Selecting one inserts @displayName into the text
  * and reports the userId and that name (`onMention`): the composer sends
  * the picks with the post, and the server stores them as the message's
  * mentions (docs/PROFILES.md "Mentions"). A member matches on their name
@@ -44,11 +46,15 @@ export interface MentionInputProps {
    * Runs before the mention keys; return true when the key was handled
    * (the composer's slash command picker owns the arrows while it is open).
    */
-  onBeforeKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => boolean;
+  onBeforeKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
+  /** Keys nothing above wanted: Arrow-Up in an empty field, Escape… */
+  onUnhandledKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
+  /** Enter, where Enter sends. */
+  onEnter?: () => void;
   /** Extra attributes for the input — e.g. the combobox role and its ARIA state. */
-  inputProps?: InputHTMLAttributes<HTMLInputElement> & { [data: `data-${string}`]: string | boolean | undefined };
+  inputProps?: TextareaHTMLAttributes<HTMLTextAreaElement> & { [data: `data-${string}`]: string | boolean | undefined };
   /** Receives the input element, for callers that move focus back to it. */
-  inputRef?: MutableRefObject<HTMLInputElement | null>;
+  inputRef?: MutableRefObject<HTMLTextAreaElement | null>;
 }
 
 export function MentionInput({
@@ -60,11 +66,13 @@ export function MentionInput({
   className,
   onMention,
   onBeforeKeyDown,
+  onUnhandledKeyDown,
+  onEnter,
   inputProps,
   inputRef: externalRef,
 }: MentionInputProps) {
   const t = useT();
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
   /** Where the caret goes once the value with a picked mention is in the input. */
@@ -107,7 +115,7 @@ export function MentionInput({
     setMentionIndex(0);
   }
 
-  function handleChange(e: React.ChangeEvent<HTMLInputElement>) {
+  function handleChange(e: ChangeEvent<HTMLTextAreaElement>) {
     const newVal = e.target.value;
     onChange(newVal);
     detectMention(newVal, e.target.selectionStart ?? newVal.length);
@@ -139,7 +147,9 @@ export function MentionInput({
     onMention?.(user.userId, user.displayName);
   }
 
-  function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+  function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    // Enter and the arrows belong to an input method while it composes.
+    if (e.nativeEvent.isComposing) return;
     if (onBeforeKeyDown?.(e)) return;
     if (mentionQuery !== null && filtered.length > 0) {
       if (e.key === 'ArrowDown') {
@@ -161,15 +171,19 @@ export function MentionInput({
         return;
       }
     }
-    // When mention dropdown is closed, let Enter propagate to the form
-    // (natural submit behavior). Do NOT preventDefault here.
+    if (e.key === 'Enter' && onEnter && !e.shiftKey && !e.altKey && !enterAddsLine()) {
+      e.preventDefault();
+      onEnter();
+      return;
+    }
+    onUnhandledKeyDown?.(e);
   }
 
   return (
-    <div className="relative flex-1">
-      <input
+    <div className="min-w-0 flex-1">
+      <AutoTextarea
         {...inputProps}
-        ref={(el) => {
+        textareaRef={(el) => {
           inputRef.current = el;
           if (externalRef) externalRef.current = el;
         }}
@@ -178,13 +192,12 @@ export function MentionInput({
         onKeyDown={handleKeyDown}
         onBlur={() => setTimeout(() => setMentionQuery(null), 150)}
         disabled={disabled}
-        className={className ?? 'flex-1 bg-transparent border-none focus:ring-0 text-body-md text-text-primary placeholder:text-text-muted py-2 outline-none'}
+        className={className}
         placeholder={placeholder}
-        type="text"
       />
       {mentionQuery !== null && filtered.length > 0 ? (
-        <div className="absolute bottom-full left-0 mb-2 w-64 max-h-64 overflow-y-auto rounded-lg border border-border-subtle bg-surface-raised shadow-2xl z-50">
-          <div className="px-3 py-1.5 text-[10px] uppercase tracking-wider text-text-muted border-b border-border-subtle">
+        <div className="absolute bottom-full left-0 z-50 mb-2 max-h-72 w-72 max-w-full overflow-y-auto rounded-xl border border-border-strong bg-surface-raised p-1 shadow-lg">
+          <div className="px-2 pb-1 pt-1.5 text-xs font-semibold text-text-muted">
             {t('lobbyMain.composer.mentionMatches', { query: mentionQuery })}
           </div>
           {/* A list of choices to screen readers too: the arrow keys move the
@@ -201,31 +214,19 @@ export function MentionInput({
                     e.preventDefault();
                     selectMention(user);
                   }}
-                  className={`w-full flex items-center gap-3 px-3 py-2 text-left transition-colors ${
-                    idx === mentionIndex ? 'bg-primary/10' : 'hover:bg-surface-container'
+                  className={`flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left ${
+                    idx === mentionIndex ? 'bg-surface-container-high' : 'hover:bg-surface-container'
                   }`}
                 >
-                  <div className="w-7 h-7 rounded-full bg-secondary-container flex items-center justify-center font-bold text-text-primary text-xs flex-shrink-0 overflow-hidden">
-                    {user.avatarUrl ? (
-                      // eslint-disable-next-line @next/next/no-img-element -- same-origin avatar route
-                      <img src={user.avatarUrl} alt="" className="w-full h-full object-cover" />
-                    ) : (
-                      initialOf(user.displayName, { locale: t.locale })
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <span
-                      className="text-sm font-medium text-text-primary truncate block"
-                      style={user.roleColor ? { color: user.roleColor } : undefined}
-                    >
-                      {user.displayName}
-                    </span>
+                  <Avatar userId={user.userId} name={user.displayName} avatarUrl={user.avatarUrl} locale={t.locale} size={28} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium text-text-primary">{user.displayName}</span>
                     {user.username || user.roleName ? (
-                      <span className="text-[10px] text-text-muted truncate block">
+                      <span className="block truncate text-xs text-text-muted">
                         {[user.username ? `@${user.username}` : null, user.roleName].filter(Boolean).join(' · ')}
                       </span>
                     ) : null}
-                  </div>
+                  </span>
                 </button>
               </li>
             ))}

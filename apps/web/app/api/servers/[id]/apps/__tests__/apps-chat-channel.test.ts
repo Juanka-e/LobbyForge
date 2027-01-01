@@ -42,6 +42,9 @@ const authorizeChannelVisibility = vi.hoisted(() =>
 vi.mock('@/lib/permissions', () => ({ authorizeChannelVisibility }));
 const publish = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/activity-bus', () => ({ publishActivityStateChange: publish }));
+// docs/REALTIME.md "Lobby structure": the lobbies' Activities lists follow.
+const publishAppsChanged = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/member-bus', () => ({ publishAppsChanged }));
 const plugins = vi.hoisted(() => ({
   chatty: {
     manifest: { id: 'chatty', name: 'Chatty', version: '1.0.0', type: 'game', minAppVersion: '0', permissions: ['chat', 'manage_timer'], locales: ['en'], entryClient: '' },
@@ -81,6 +84,7 @@ async function save(settings: Record<string, unknown>, extra: Record<string, unk
 beforeEach(() => {
   for (const fn of Object.values(db)) fn.mockClear();
   publish.mockClear();
+  publishAppsChanged.mockClear();
   authorizeChannelVisibility.mockClear();
   access.permissions = ['manage_server'];
   access.owner = false;
@@ -204,6 +208,14 @@ describe('uninstalling or disabling an app ends its open sessions', () => {
     expect((await save({}, { enabled: true })).status).toBe(200);
     expect(db.endOpenGameSessionsForPlugin).not.toHaveBeenCalled();
   });
+
+  it('enable, disable and uninstall each tell the open lobbies', async () => {
+    expect((await save({}, { enabled: true })).status).toBe(200);
+    expect(publishAppsChanged).toHaveBeenLastCalledWith(SERVER);
+    expect((await save({}, { enabled: false })).status).toBe(200);
+    expect((await uninstall()).status).toBe(200);
+    expect(publishAppsChanged).toHaveBeenCalledTimes(3);
+  });
 });
 
 // Security review 2026-10 (A1): a timed-out member installs, changes and
@@ -228,6 +240,7 @@ describe('a timed-out manager changes no apps (actor_timed_out)', () => {
     expect(db.upsertPluginInstall).not.toHaveBeenCalled();
     expect(db.deletePluginInstall).not.toHaveBeenCalled();
     expect(db.endOpenGameSessionsForPlugin).not.toHaveBeenCalled();
+    expect(publishAppsChanged).not.toHaveBeenCalled();
 
     access.owner = true;
     db.getActiveMemberTimeout.mockClear();

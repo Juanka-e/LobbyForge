@@ -85,7 +85,6 @@ function renderPage(locale = 'en') {
         serverId={SERVER}
         initialChannels={[channel({}), channel({ id: 'v-1', name: 'Lounge', type: 'voice', position: 1 })]}
         roles={[]}
-        loadError={null}
       />
     </I18nProvider>
   );

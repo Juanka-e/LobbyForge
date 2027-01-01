@@ -255,6 +255,25 @@ export async function findMembersByUsernames(
   return rows.filter((row): row is { userId: string; username: string } => typeof row.username === 'string');
 }
 
+/**
+ * The names people go by in a community — nickname, else the account's
+ * name — for message authors, members or not. One query.
+ */
+export async function listNamesInServer(
+  db: DbClient,
+  serverId: string,
+  userIds: readonly string[]
+): Promise<Map<string, string>> {
+  const ids = [...new Set(userIds)];
+  if (ids.length === 0) return new Map();
+  const rows = await db
+    .select({ id: users.id, displayName: users.displayName, nickname: memberships.nickname })
+    .from(users)
+    .leftJoin(memberships, and(eq(memberships.userId, users.id), eq(memberships.serverId, serverId)))
+    .where(inArray(users.id, ids));
+  return new Map(rows.map((row) => [row.id, row.nickname?.trim() || row.displayName]));
+}
+
 export interface ServerNicknameRow {
   serverId: string;
   serverName: string;

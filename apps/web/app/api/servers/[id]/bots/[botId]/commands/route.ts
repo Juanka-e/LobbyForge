@@ -20,7 +20,7 @@ async function handleGet(req: Request, ctx: RouteContext): Promise<NextResponse>
   const { id: serverId, botId } = await ctx.params;
   const auth = await requireBotManager(req, serverId);
   if (!auth.ok) return auth.response;
-  const bot = z.string().uuid().safeParse(botId).success ? await getBotById(getDb(), botId) : null;
+  const bot = z.guid().safeParse(botId).success ? await getBotById(getDb(), botId) : null;
   if (!bot || bot.serverId !== serverId) {
     return NextResponse.json({ error: 'Bot not found', code: 'not_found' }, { status: 404 });
   }

@@ -3,6 +3,7 @@ import { getEffectiveServerVoiceSettings, type ServerVoiceSettingsRow } from '@l
 import { adminPageMetadata, requireAdminSection } from '@/lib/admin-access';
 import { getDb } from '@/lib/db';
 import SettingsShell from '@/app/SettingsShell';
+import NoCommunity from '@/app/admin/NoCommunity';
 import VoiceMediaClient, { type VoiceSettingsView } from './VoiceMediaClient';
 
 export const dynamic = 'force-dynamic';
@@ -14,31 +15,12 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function VoiceMediaSettingsPage() {
   const access = await requireAdminSection('voiceMedia');
-  const db = getDb();
-
-  let serverId: string | null = null;
-  let settings: ServerVoiceSettingsRow | null = null;
-  let loadError: string | null = null;
-
-  if (access.userId) {
-    try {
-      const firstServer = access.server;
-      if (firstServer) {
-        serverId = firstServer.id;
-        settings = await getEffectiveServerVoiceSettings(db, firstServer.id);
-      }
-    } catch (err) {
-      loadError = (err as Error).message;
-    }
-  }
+  if (!access.server) return <NoCommunity titleKey="adminSettings.voiceMedia.title" sections={access.sections} />;
+  const settings = await getEffectiveServerVoiceSettings(getDb(), access.server.id).catch(() => null);
 
   return (
     <SettingsShell scope="community" sections={access.sections}>
-      <VoiceMediaClient
-        serverId={serverId}
-        initial={settings ? toView(settings) : null}
-        loadError={loadError}
-      />
+      <VoiceMediaClient serverId={access.server.id} initial={settings ? toView(settings) : null} />
     </SettingsShell>
   );
 }

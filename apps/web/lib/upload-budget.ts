@@ -1,17 +1,18 @@
 /**
  * security-review FILE-001: a DAILY upload byte budget per client address.
  *
- * The per-user image quota (`lib/upload-quota.ts`, 24 MiB stored) bounds
+ * The per-user image quota (`lib/upload-quota.ts`) bounds
  * what one account keeps, not how many accounts one client fills: guests
  * cost nothing to create (10 / hour / address behind ALTCHA). This budget
  * counts the bytes of every accepted image upload (avatar, profile banner,
- * server banner) against the caller's address for 24 hours — generous for a
- * person (64 MiB ≈ a dozen full-size banners a day), a wall for a script.
+ * server banner, images in chat) against the caller's address for 24 hours — generous for a
+ * household or an office that shares one address (256 MiB ≈ 60 phone photos a
+ * day), a wall for a script.
  *
  * When the app cannot tell clients apart (no `LOBBYFORGE_TRUSTED_PROXY`,
  * every visitor is "unknown") one much larger instance-wide backstop
  * applies instead, like the bot protection limits (`lib/captcha/limits.ts`):
- * a 64 MiB budget shared by everyone would be a one-client denial of
+ * a budget of that size shared by everyone would be a one-client denial of
  * service.
  *
  * Counters live in Redis in production (or with
@@ -26,9 +27,9 @@ import { resolveClientAddress } from '@/lib/security-headers';
 
 export const UPLOAD_BUDGET_WINDOW_MS = 24 * 60 * 60 * 1000;
 /** Per client address, per 24 hours. */
-export const UPLOAD_BYTES_PER_ADDRESS = 64 * 1024 * 1024;
+export const UPLOAD_BYTES_PER_ADDRESS = 256 * 1024 * 1024;
 /** For everyone together when client addresses are unknown (no trusted proxy). */
-export const UPLOAD_BYTES_UNKNOWN_BACKSTOP = 512 * 1024 * 1024;
+export const UPLOAD_BYTES_UNKNOWN_BACKSTOP = 2048 * 1024 * 1024;
 
 const UNAVAILABLE_RETRY_SECONDS = 5;
 

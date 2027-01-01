@@ -17,6 +17,7 @@ import { readGuestSession } from '@/lib/guest-session';
 import { withApiSecurity } from '@/lib/security-headers';
 import { CorePermission, authorizeChannelVisibility, authorizeServerPermission } from '@/lib/permissions';
 import { refuseTimedOutActor } from '@/lib/actor-timeout';
+import { publishChannelsChanged } from '@/lib/member-bus';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -32,7 +33,7 @@ const PatchChannelSchema = z.object({
    * channel. [] clears every override (visible to all members again).
    * Roles are validated to belong to this server.
    */
-  visibleToRoleIds: z.array(z.string().uuid()).max(64).optional(),
+  visibleToRoleIds: z.array(z.guid()).max(64).optional(),
 });
 
 function getSessionSecret(): string {
@@ -253,6 +254,8 @@ async function handlePatch(req: Request, ctx: RouteContext): Promise<NextRespons
           : {}),
       },
     }).catch((err) => console.error('[audit] channel.update failed:', (err as Error).message));
+    // A new name, topic, place or audience: the open lobbies render again.
+    publishChannelsChanged(serverId);
     return NextResponse.json(
       { channel: toJson(updated) },
       { headers: { 'Cache-Control': 'no-store' } }
@@ -286,6 +289,7 @@ async function handleDelete(req: Request, ctx: RouteContext): Promise<NextRespon
     const channelChanges = await import('@/lib/bots/channel-changes');
     const botIds = await channelChanges.listBotsGrantedChannel(channelId);
     await deleteChannel(getDb(), channelId);
+    publishChannelsChanged(serverId);
     // A voice room ends with its channel: nobody stays connected to a room
     // that can no longer be seen, joined or moderated.
     if (access.channel.type === 'voice' || access.channel.type === 'stage') {

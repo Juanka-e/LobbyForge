@@ -50,12 +50,15 @@ export async function isInstanceAdminAllowed(
   return isOwner && (await isSessionActive(session));
 }
 
-export async function requireInstanceAdmin(req: Request): Promise<NextResponse | null> {
+/** Does this request come from the instance owner, or carry the operator token? */
+export async function isInstanceAdminRequest(req: Request): Promise<boolean> {
   const headerToken = req.headers.get(ADMIN_TOKEN_HEADER);
   const cookieToken = readCookie(req.headers.get('cookie'), ADMIN_TOKEN_COOKIE);
-  if (await isInstanceAdminAllowed(req.headers.get('cookie'), headerToken ?? cookieToken)) {
-    return null;
-  }
+  return isInstanceAdminAllowed(req.headers.get('cookie'), headerToken ?? cookieToken);
+}
+
+export async function requireInstanceAdmin(req: Request): Promise<NextResponse | null> {
+  if (await isInstanceAdminRequest(req)) return null;
   return NextResponse.json({ error: 'Instance owner authentication required' }, { status: 401 });
 }
 

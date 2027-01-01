@@ -60,7 +60,7 @@ async function saveEnabled(card: Locator, switchName: string) {
 }
 
 function composer(page: Page): Locator {
-  return page.locator('input[placeholder^="Message #"]').first();
+  return page.locator('[data-composer-input]').first();
 }
 
 test.describe('Bots: welcome, moderation and the Bot API', () => {

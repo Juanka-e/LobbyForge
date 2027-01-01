@@ -4,6 +4,7 @@ import { isOfficialDeployment } from '@/lib/deployment-mode';
 import { getTranslator } from '@/lib/i18n/server';
 import { offeredMailProviders } from '@/lib/mail/providers';
 import SettingsShell from '@/app/SettingsShell';
+import { PageHeader } from '@/components/ui/Page';
 import EmailSettingsCard from './EmailSettingsCard';
 
 export const dynamic = 'force-dynamic';
@@ -34,13 +35,8 @@ export default async function EmailSettingsPage() {
 
   return (
     <SettingsShell scope="community" sections={access.sections}>
-      <section>
-        <h1 className="text-2xl font-semibold text-text-primary">{t('adminSettings.email.title')}</h1>
-        <p className="mt-1 text-sm text-text-secondary">{t('adminSettings.email.subtitle')}</p>
-        <div className="mt-6 max-w-4xl">
-          <EmailSettingsCard providers={providers} />
-        </div>
-      </section>
+      <PageHeader title={t('adminSettings.email.title')} description={t('adminSettings.email.subtitle')} />
+      <EmailSettingsCard providers={providers} />
     </SettingsShell>
   );
 }

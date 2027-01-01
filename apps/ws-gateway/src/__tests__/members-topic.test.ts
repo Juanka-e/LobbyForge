@@ -1,7 +1,8 @@
 /**
  * docs/PROFILES.md "Live updates": the `members:{serverId}` topic — parsed
  * like presence, authorised by membership alone, and forwarded only in the
- * three content-free shapes `sanitizeMemberEvent` lets through.
+ * content-free shapes `sanitizeMemberEvent` lets through (members, roles,
+ * and the lobby's channels and apps — docs/REALTIME.md "Lobby structure").
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -85,5 +86,15 @@ describe('sanitizeMemberEvent', () => {
     expect(sanitizeMemberEvent({ type: 'members-changed', userIds: [USER_ID, 7] })).toBeNull();
     const many = Array.from({ length: MEMBER_EVENT_MAX_IDS + 1 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
     expect(sanitizeMemberEvent({ type: 'members-changed', userIds: many })).toBeNull();
+  });
+
+  it('passes the lobby structure signals bare: no channel, app or member ever rides along', () => {
+    expect(sanitizeMemberEvent({ type: 'channels-changed', channel: { name: 'secret-plans' }, userIds: [USER_ID] })).toEqual({
+      type: 'channels-changed',
+    });
+    expect(sanitizeMemberEvent({ type: 'apps-changed', pluginId: 'hushle', enabled: true })).toEqual({ type: 'apps-changed' });
+    // Naming the channel would tell everyone that a private one exists and is active.
+    expect(sanitizeMemberEvent({ type: 'unread-changed', channelId: OTHER_ID })).toEqual({ type: 'unread-changed' });
+    expect(sanitizeMemberEvent({ type: 'channel-created' })).toBeNull();
   });
 });

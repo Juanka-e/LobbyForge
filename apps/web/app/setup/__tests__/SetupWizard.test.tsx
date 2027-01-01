@@ -43,8 +43,6 @@ function renderWizard(initialLocale = 'en') {
       defaultInstanceName="Kaplan Guild"
       defaultOwnerDisplayName=""
       setupTokenRequired={false}
-      instanceId="self-host"
-      isOfficialHost={false}
       languages={setupLanguages(root)}
       initialLocale={initialLocale}
     />
@@ -89,9 +87,24 @@ describe('SetupWizard — the language step', () => {
     expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Adım 1/6 · Dil');
     expect(screen.getByRole('button', { name: 'Devam et' })).toBeInTheDocument();
     // Tagged with its language, for casing and screen readers.
-    expect(container.querySelector('section')).toHaveAttribute('lang', 'tr');
+    expect(container.firstElementChild).toHaveAttribute('lang', 'tr');
     expect(document.documentElement.lang).toBe('tr');
     expect(document.cookie).toContain('lf_locale=tr');
+  });
+
+  it('Enter in an early step goes on, or says what is missing — it never finishes setup', () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const { container } = renderWizard();
+    const form = container.querySelector('form')!;
+    fireEvent.submit(form);
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Step 2 of 6');
+    fireEvent.change(screen.getByLabelText('Community name'), { target: { value: '   ' } });
+    fireEvent.submit(form);
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Step 2 of 6');
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 
   it('renders a half-translated language with English filling the gaps', () => {
@@ -107,12 +120,12 @@ describe('SetupWizard — the language step', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Devam et' }));
 
     expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('Adım 2/6');
-    expect(screen.getByLabelText(/^Kurulum adı/)).toHaveValue('Kaplan Guild');
+    expect(screen.getByLabelText(/^Topluluk adı/)).toHaveValue('Kaplan Guild');
     fireEvent.click(screen.getByRole('button', { name: 'Devam et' }));
 
-    fireEvent.change(screen.getByLabelText(/^Sahibin görünen adı/), { target: { value: 'Juanka' } });
-    fireEvent.change(screen.getByLabelText(/^Sahibin e-postası/), { target: { value: 'owner@example.org' } });
-    fireEvent.change(screen.getByLabelText(/^Sahibin şifresi/), { target: { value: 'a long enough password' } });
+    fireEvent.change(screen.getByLabelText(/^Adın/), { target: { value: 'Juanka' } });
+    fireEvent.change(screen.getByLabelText(/^E-postan/), { target: { value: 'owner@example.org' } });
+    fireEvent.change(screen.getByLabelText(/^Şifre/), { target: { value: 'a long enough password' } });
     fireEvent.click(screen.getByRole('button', { name: 'Devam et' }));
     fireEvent.click(screen.getByRole('button', { name: 'Devam et' }));
     fireEvent.click(screen.getByRole('button', { name: 'Devam et' }));

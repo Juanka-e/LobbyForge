@@ -331,8 +331,9 @@ The interaction contract is fixed:
 - `/settings/appearance` stores the account theme through `/api/settings/me`
   and stores accent, density, compact chat, avatar visibility, and empty-channel
   hiding as local browser preferences. `AppearanceRuntime` runs from the root
-  layout so these preferences are re-applied on navigation and reload; the page
-  also previews changes immediately before save.
+  layout so these preferences are re-applied on navigation and reload, and
+  keeps the theme in the `lf_theme` cookie so the server renders the next page
+  in it from the first byte. Every choice on the page applies and saves at once.
 - `/admin/settings/members` loads real server membership data and supports
   client-side search, role filtering, and sorting. Server nicknames are shown
   beside global display names so admins can audit identity changes in context.

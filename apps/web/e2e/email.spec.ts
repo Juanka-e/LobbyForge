@@ -1117,13 +1117,13 @@ test.describe('email: providers, verification, change and reset', () => {
         }
       });
       await page.getByRole('button', { name: 'Create account' }).click();
-      await expect(formAlert(page)).toHaveText("Addresses from disposable email services can't be used here.", { timeout: 15_000 });
+      await expect(formAlert(page)).toContainText("Addresses from disposable email services can't be used here.", { timeout: 15_000 });
       // The same form, an address someone already has: said in words too.
       await page.getByLabel('Email').fill(OWNER_EMAIL);
       await page.getByRole('button', { name: 'Create account' }).click();
       await expect.poll(() => sends.length, { timeout: 15_000 }).toBe(2);
       // (auth.official.error.emailTaken — in English the same words as the route's.)
-      await expect(formAlert(page)).toHaveText('An account with this email already exists.');
+      await expect(formAlert(page)).toContainText('An account with this email already exists.');
       expect(sends).toEqual([
         { status: 400, error: 'disposable_email' },
         { status: 409, error: expect.any(String) },

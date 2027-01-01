@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { Modal, ModalCancelButton } from '@/components/Modal';
+import { linkClass } from '@/components/ui/styles';
 import { useT } from '@/lib/i18n/client';
 import EmailCodeEntry from './EmailCodeEntry';
 import { needsVerification } from './email-status';
@@ -26,11 +27,11 @@ export default function VerifyEmailDialog({ open, onClose }: { open: boolean; on
       open={open}
       onClose={onClose}
       title={t('emailVerification.dialog.title')}
-      size="md"
+      size="lg"
       footer={<ModalCancelButton onClick={onClose}>{t('common.close')}</ModalCancelButton>}
     >
       {pending ? (
-        <div className="space-y-4 pb-2">
+        <div className="space-y-4">
           <p className="text-pretty text-sm text-text-secondary">
             {t(changing ? 'emailVerification.banner.bodyChange' : 'emailVerification.banner.body', { email: target })}
           </p>
@@ -47,15 +48,15 @@ export default function VerifyEmailDialog({ open, onClose }: { open: boolean; on
             <Link
               href={CHANGE_EMAIL_HREF}
               onClick={onClose}
-              className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              className={linkClass}
             >
               {t('emailVerification.action.changeEmail')}
             </Link>
           </p>
         </div>
       ) : (
-        <p role="status" className="flex items-start gap-2 pb-2 text-sm text-text-primary">
-          <span className="material-symbols-outlined text-[18px] text-success" aria-hidden>
+        <p role="status" className="flex items-start gap-2 text-sm text-text-primary">
+          <span className="material-symbols-outlined text-[20px] text-success" aria-hidden>
             check_circle
           </span>
           <span>{t(status?.verified ? 'emailVerification.dialog.verified' : 'emailVerification.dialog.nothingToDo')}</span>

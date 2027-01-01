@@ -1,8 +1,13 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
+import { Avatar } from '@/components/Avatar';
+import { ModerationDialog, type ModerationRequest } from '@/components/modals/profile/ModerationDialog';
+import { Button, IconButton } from '@/components/ui/Button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { Checkbox, SearchInput, Select } from '@/components/ui/Controls';
+import { Badge, EmptyState, Notice, PageHeader } from '@/components/ui/Page';
 import { useT } from '@/lib/i18n/client';
-import { initialOf } from '@/lib/initial';
 import { displayRoleOf } from '@/lib/display-role';
 import { GENERIC_REFUSAL_KEY, profileActionErrorMessage } from '@/lib/profile-action-errors';
 import JoinRequestsSection from './JoinRequestsSection';
@@ -13,6 +18,8 @@ export interface MemberView {
   displayName: string;
   globalDisplayName: string;
   nickname: string | null;
+  /** The account's handle; null = none chosen. */
+  username?: string | null;
   avatarUrl: string | null;
   isGuest: boolean;
   roleName: string | null;
@@ -67,18 +74,19 @@ export default function MembersClient({
   ownerUserId,
   members,
   roles,
-  loadError,
+  loadFailed = false,
   capabilities = ALL_CAPABILITIES,
 }: {
-  serverId: string | null;
+  serverId: string;
   currentUserId: string | null;
   ownerUserId: string | null;
   members: MemberView[];
   roles: RoleOption[];
-  loadError: string | null;
+  loadFailed?: boolean;
   capabilities?: MemberCapabilities;
 }) {
   const t = useT();
+  const listTitleId = useId();
   const [memberList, setMemberList] = useState(members);
   // An approved join request refreshes the page: take the new server list.
   useEffect(() => setMemberList(members), [members]);
@@ -88,6 +96,7 @@ export default function MembersClient({
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
   const [draftRoles, setDraftRoles] = useState<string[]>([]);
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
+  const [asking, setAsking] = useState<{ kind: 'kick' | 'ban' | 'leave'; member: MemberView } | null>(null);
   const [banRevision, setBanRevision] = useState(0);
   const [message, setMessage] = useState<{ tone: 'success' | 'danger'; text: string } | null>(null);
 
@@ -114,6 +123,7 @@ export default function MembersClient({
           member.displayName,
           member.globalDisplayName,
           member.nickname ?? '',
+          member.username ?? '',
           member.userId,
           roleName,
         ].some((value) => value.toLowerCase().includes(normalizedQuery));
@@ -127,13 +137,12 @@ export default function MembersClient({
   }, [memberList, query, roleFilter, sortMode, guestLabel, memberLabel]);
 
   const joinedFormat = useMemo(
-    () => new Intl.DateTimeFormat(t.locale, { month: 'short', year: 'numeric', timeZone: 'UTC' }),
+    () => new Intl.DateTimeFormat(t.locale, { dateStyle: 'medium' }),
     [t.locale]
   );
 
   const total = memberList.length;
   const guests = memberList.filter((m) => m.isGuest).length;
-  const moderators = memberList.filter((m) => /mod|admin|owner/i.test(m.roleName ?? '')).length;
 
   // The hierarchy the member routes apply (lib/member-authorization.ts):
   // only the owner skips it. Anyone else acts on a member only when their
@@ -175,7 +184,7 @@ export default function MembersClient({
   }
 
   async function saveRoles(member: MemberView) {
-    if (!serverId || busyUserId) return;
+    if (busyUserId) return;
     setBusyUserId(member.userId);
     setMessage(null);
     try {
@@ -212,55 +221,53 @@ export default function MembersClient({
     }
   }
 
-  async function kickMember(member: MemberView) {
-    if (!serverId || busyUserId) return;
-    if (!window.confirm(t('adminSettings.members.confirmKick', { name: member.displayName }))) return;
-    setBusyUserId(member.userId);
-    setMessage(null);
+  /** The member is gone from here: kicked, banned, or left. */
+  function removed(member: MemberView, key: string) {
+    setAsking(null);
+    setMemberList((current) => current.filter((item) => item.userId !== member.userId));
+    setExpandedUserId(null);
+    setMessage({ tone: 'success', text: t(key, { name: member.displayName }) });
+  }
+
+  /** Resolves to why it failed, for the dialog that asked, or null. */
+  async function kickMember(member: MemberView, doneKey: string): Promise<string | null> {
     try {
       const response = await fetch(
         `/api/servers/${encodeURIComponent(serverId)}/members/${encodeURIComponent(member.userId)}`,
         { method: 'DELETE' }
       );
-      if (!response.ok) {
-        setMessage({ tone: 'danger', text: await refusalText('kick', response, 'adminSettings.members.kickFailed') });
-        return;
+      if (!response.ok) return await refusalText('kick', response, 'adminSettings.members.kickFailed');
+      if (member.userId === currentUserId) {
+        // A full load: nothing cached here is theirs to see any more.
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+        window.location.assign('/lobby');
+        return null;
       }
-      setMemberList((current) => current.filter((item) => item.userId !== member.userId));
-      setExpandedUserId(null);
-      setMessage({ tone: 'success', text: t('adminSettings.members.kicked') });
+      removed(member, doneKey);
+      return null;
     } catch {
-      setMessage({ tone: 'danger', text: t('shell.profile.error.network') });
-    } finally {
-      setBusyUserId(null);
+      return t('shell.profile.error.network');
     }
   }
 
-  async function banMember(member: MemberView) {
-    if (!serverId || busyUserId) return;
-    const reason = window.prompt(t('adminSettings.members.banPrompt', { name: member.displayName }));
-    if (reason === null) return;
-    setBusyUserId(member.userId);
-    setMessage(null);
+  async function banMember(member: MemberView, request: ModerationRequest): Promise<string | null> {
     try {
       const response = await fetch(`/api/servers/${encodeURIComponent(serverId)}/bans`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: member.userId, reason: reason.trim() || undefined }),
+        body: JSON.stringify({
+          userId: member.userId,
+          reason: request.reason,
+          ...(request.durationMs ? { expiresAt: new Date(Date.now() + request.durationMs).toISOString() } : {}),
+        }),
       });
-      if (!response.ok) {
-        setMessage({ tone: 'danger', text: await refusalText('ban', response, 'adminSettings.members.banFailed') });
-        return;
-      }
-      setMemberList((current) => current.filter((item) => item.userId !== member.userId));
-      setExpandedUserId(null);
-      setMessage({ tone: 'success', text: t('adminSettings.members.banned') });
+      if (!response.ok) return await refusalText('ban', response, 'adminSettings.members.banFailed');
+      removed(member, 'adminSettings.members.banned');
       // The ban list below reads again.
       setBanRevision((revision) => revision + 1);
+      return null;
     } catch {
-      setMessage({ tone: 'danger', text: t('shell.profile.error.network') });
-    } finally {
-      setBusyUserId(null);
+      return t('shell.profile.error.network');
     }
   }
 
@@ -295,107 +302,73 @@ export default function MembersClient({
     );
   }
 
+  const pickableRoles = roles.filter((role) => role.name !== '@everyone');
+
   return (
-    <section className="max-w-4xl mx-auto pb-32">
-      <header className="mb-6">
-        <h1 className="text-2xl font-semibold text-text-primary">{t('adminSettings.members.title')}</h1>
-        <p className="mt-1 text-sm text-text-secondary">{t('adminSettings.members.subtitle')}</p>
-      </header>
+    <>
+      <PageHeader title={t('adminSettings.members.title')} description={t('adminSettings.members.subtitle')} />
 
-      {serverId && capabilities.reviewJoinRequests ? <JoinRequestsSection serverId={serverId} /> : null}
-      {serverId && capabilities.ban ? <BansSection key={banRevision} serverId={serverId} /> : null}
+      {loadFailed ? (
+        <Notice tone="danger" className="mb-6">
+          {t('adminSettings.members.loadError')}
+        </Notice>
+      ) : null}
+      {capabilities.reviewJoinRequests ? <JoinRequestsSection serverId={serverId} /> : null}
 
-      <div className="flex flex-col md:flex-row gap-4 mb-6">
-        <div className="relative flex-1">
-          <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-text-muted text-[20px]">
-            search
-          </span>
-          <input
-            type="search"
+      <section aria-labelledby={listTitleId}>
+        <h2 id={listTitleId} className="mb-3 text-[0.9375rem] font-semibold leading-6 text-text-primary">
+          {[
+            t('adminSettings.members.count', { count: total }),
+            guests > 0 ? t('adminSettings.members.guestCount', { count: guests }) : null,
+            filtered.length !== total ? t('adminSettings.members.shownCount', { count: filtered.length }) : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </h2>
+        <div className="mb-3 flex flex-wrap gap-2">
+          <SearchInput
+            label={t('adminSettings.members.searchPlaceholder')}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder={t('adminSettings.members.searchPlaceholder')}
-            className="w-full bg-surface border border-border-subtle rounded-lg py-2 pl-10 pr-4 text-text-primary placeholder-text-muted focus:outline-none focus:border-primary-container focus:ring-1 focus:ring-primary-container transition-all"
+            className="flex-1 basis-full sm:basis-60"
           />
-        </div>
-        <div className="flex flex-wrap gap-3">
-          <label className="sr-only" htmlFor="member-role-filter">{t('adminSettings.members.roleFilter')}</label>
-          <select
-            id="member-role-filter"
+          <Select
+            aria-label={t('adminSettings.members.roleFilter')}
             value={roleFilter}
             onChange={(event) => setRoleFilter(event.target.value)}
-            className="rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-secondary focus:outline-none focus:ring-1 focus:ring-primary-container"
+            className="w-40 flex-1 basis-0 sm:flex-none sm:basis-auto"
           >
             {roleOptions.map((role) => (
               <option key={role} value={role}>
                 {role === 'all' ? t('adminSettings.members.allRoles') : role}
               </option>
             ))}
-          </select>
-          <label className="sr-only" htmlFor="member-sort">{t('adminSettings.members.sortLabel')}</label>
-          <select
-            id="member-sort"
+          </Select>
+          <Select
+            aria-label={t('adminSettings.members.sortLabel')}
             value={sortMode}
             onChange={(event) => setSortMode(event.target.value as SortMode)}
-            className="rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-text-secondary focus:outline-none focus:ring-1 focus:ring-primary-container"
+            className="w-44 flex-1 basis-0 sm:flex-none sm:basis-auto"
           >
             <option value="recent">{t('adminSettings.members.sort.recent')}</option>
             <option value="oldest">{t('adminSettings.members.sort.oldest')}</option>
             <option value="name">{t('adminSettings.members.sort.name')}</option>
-          </select>
+          </Select>
         </div>
-      </div>
 
-      <div className="flex flex-wrap gap-2 mb-6">
-        <Chip label={t('adminSettings.members.count', { count: total })} />
-        <Chip label={t('adminSettings.members.moderatorCount', { count: moderators })} tone="primary" />
-        <Chip label={t('adminSettings.members.guestCount', { count: guests })} tone="muted" />
-        {filtered.length !== total ? (
-          <Chip label={t('adminSettings.members.shownCount', { count: filtered.length })} tone="primary" />
+        {message ? (
+          <Notice tone={message.tone} className="my-4">
+            {message.text}
+          </Notice>
         ) : null}
-      </div>
-
-      {loadError ? (
-        <div className="rounded-lg border border-danger/40 bg-danger/10 p-4 text-sm text-danger">
-          {t('adminSettings.members.loadError', { error: loadError })}
-        </div>
-      ) : null}
-      {!serverId ? (
-        <div className="rounded-lg border border-danger/40 bg-danger/10 p-4 text-sm text-danger">
-          {t('adminSettings.common.noServer')}
-        </div>
-      ) : null}
-      {message ? (
-        <div
-          className={
-            message.tone === 'success'
-              ? 'mb-4 rounded-lg border border-success/40 bg-success/10 p-4 text-sm text-success'
-              : 'mb-4 rounded-lg border border-danger/40 bg-danger/10 p-4 text-sm text-danger'
-          }
-        >
-          {message.text}
-        </div>
-      ) : null}
-
-      <div className="bg-surface rounded-xl border border-border-subtle overflow-hidden">
-        <div className="grid grid-cols-[auto_1fr_auto_auto] gap-4 px-6 py-3 border-b border-border-subtle bg-surface-dim/50">
-          <div className="col-span-2 font-label-sm uppercase tracking-wider text-text-muted">
-            {t('adminSettings.members.col.member')}
-          </div>
-          <div className="font-label-sm uppercase tracking-wider text-text-muted hidden sm:block">
-            {t('adminSettings.members.col.joined')}
-          </div>
-          <div className="font-label-sm uppercase tracking-wider text-text-muted text-right">
-            {t('adminSettings.members.col.role')}
-          </div>
-        </div>
 
         {filtered.length === 0 ? (
-          <p className="p-6 text-sm text-text-muted">
-            {memberList.length === 0
-              ? t('adminSettings.members.emptyNone')
-              : t('adminSettings.members.emptyFiltered')}
-          </p>
+          loadFailed ? null : (
+            <EmptyState
+              icon="group"
+              title={memberList.length === 0 ? t('adminSettings.members.emptyNone') : t('adminSettings.members.emptyFiltered')}
+            />
+          )
         ) : (
           <ul className="divide-y divide-border-subtle">
             {filtered.map((member) => {
@@ -415,131 +388,94 @@ export default function MembersClient({
               const showBan = capabilities.ban && !protectedMember && !self && outranks;
               const showRoles = capabilities.setRoles && !protectedMember && !self && outranks;
               const hasActions = showRoles || showMarkVerified || showKick || showBan;
+              const drawerId = `${listTitleId}-${member.userId}`;
               return (
-                <li key={member.userId} className="hover:bg-surface-raised/50 transition-colors">
-                  <div className="grid grid-cols-[auto_1fr_auto_auto_auto] gap-4 px-6 py-4 items-center">
-                    <Avatar name={member.displayName} url={member.avatarUrl} />
-                    <div className="min-w-0">
-                      <div className="flex items-center space-x-2">
-                        <span className="font-label-sm text-text-primary truncate font-medium">
-                          {member.displayName}
-                        </span>
-                        {member.nickname ? (
-                          <RoleBadge label={t('adminSettings.members.badge.nickname')} tone="primary" />
-                        ) : null}
-                        {member.isGuest ? <RoleBadge label={guestLabel} tone="muted" /> : null}
-                        {member.emailState === 'verified' || member.emailState === 'unverified' ? (
-                          <EmailStateBadge state={member.emailState} />
-                        ) : null}
+                <li key={member.userId} className="py-2.5">
+                  <div className="flex items-center gap-3">
+                    <Avatar userId={member.userId} name={member.displayName} avatarUrl={member.avatarUrl} locale={t.locale} size={36} />
+                    <div className="min-w-0 flex-1">
+                      <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="min-w-0 truncate text-sm font-medium text-text-primary">{member.displayName}</span>
                         {protectedMember ? (
-                          <RoleBadge label={t('adminSettings.members.badge.owner')} tone="danger" />
+                          <Badge tone="info" icon="crown">
+                            {t('adminSettings.members.badge.owner')}
+                          </Badge>
                         ) : null}
-                      </div>
-                      <div className="text-text-muted text-[13px] truncate">
-                        {member.nickname ? `${member.globalDisplayName} - ` : ''}ID {member.userId.slice(0, 8)}
-                      </div>
-                    </div>
-                    <div className="text-text-secondary text-[13px] hidden sm:block whitespace-nowrap">
-                      {joinedFormat.format(new Date(member.joinedAt))}
-                    </div>
-                    <div className="text-right">
-                      <RoleBadge
-                        label={roleNameOf(member)}
-                        tone={member.roleName ? 'primary' : 'muted'}
-                        color={member.roleColor}
-                      />
+                        {protectedMember && roleNameOf(member) === t('adminSettings.members.badge.owner') ? null : (
+                          <RoleBadge label={roleNameOf(member)} color={member.roleColor} />
+                        )}
+                      </p>
+                      <p className="text-[0.8125rem] leading-5 text-text-muted">
+                        {member.username ? `@${member.username} · ` : member.nickname ? `${member.globalDisplayName} · ` : null}
+                        {t('adminSettings.members.joined', { date: joinedFormat.format(new Date(member.joinedAt)) })}
+                        {member.emailState === 'verified' || member.emailState === 'unverified' ? (
+                          <>
+                            {' · '}
+                            <EmailState state={member.emailState} />
+                          </>
+                        ) : null}
+                      </p>
                     </div>
                     {hasActions ? (
-                      <button
-                        type="button"
+                      <IconButton
+                        icon={expanded ? 'expand_less' : 'more_horiz'}
+                        label={t('adminSettings.members.manage', { name: member.displayName })}
+                        aria-expanded={expanded}
+                        aria-controls={expanded ? drawerId : undefined}
                         onClick={() => openMember(member)}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border-subtle text-text-secondary hover:bg-surface-container hover:text-text-primary"
-                        aria-label={t('adminSettings.members.manage', { name: member.displayName })}
-                      >
-                        <span className="material-symbols-outlined text-[18px]">{expanded ? 'expand_less' : 'more_horiz'}</span>
-                      </button>
-                    ) : (
-                      <span className="h-8 w-8" aria-hidden />
-                    )}
+                      />
+                    ) : null}
                   </div>
                   {expanded && hasActions ? (
-                    <div className="border-t border-border-subtle bg-surface-container-low px-6 py-4">
-                      <div className="grid gap-4 lg:grid-cols-[1fr_auto]">
-                        {showRoles ? (
-                        <div>
-                          <p className="mb-3 text-xs uppercase tracking-wider text-text-muted">
-                            {t('adminSettings.members.roles')}
-                          </p>
-                          <div className="flex flex-wrap gap-2">
-                            {roles.map((role) => {
-                              const checked = draftRoles.includes(role.id);
-                              return (
-                                <button
-                                  key={role.id}
-                                  type="button"
-                                  onClick={() => toggleDraftRole(role.id)}
-                                  // Only roles below the viewer's own can be handed out or taken away.
-                                  disabled={busy || !assignable(role)}
-                                  className={
-                                    checked
-                                      ? 'rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary disabled:opacity-50'
-                                      : 'rounded-lg border border-border-subtle bg-surface px-3 py-1.5 text-xs font-medium text-text-secondary disabled:opacity-50'
-                                  }
-                                >
-                                  {role.name}
-                                </button>
-                              );
-                            })}
+                    <div id={drawerId} className="mb-2 mt-3 border-l-2 border-border-strong pl-4 sm:ml-[1.0625rem] sm:pl-7">
+                      {showRoles ? (
+                        <fieldset className="mb-4">
+                          <legend className="mb-1 text-sm font-medium text-text-primary">{t('adminSettings.members.roles')}</legend>
+                          <div className="grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
+                            {pickableRoles.map((role) => (
+                              <Checkbox
+                                key={role.id}
+                                label={role.name}
+                                checked={draftRoles.includes(role.id)}
+                                // Only roles below the viewer's own can be handed out or taken away.
+                                disabled={busy || !assignable(role)}
+                                onChange={() => toggleDraftRole(role.id)}
+                              />
+                            ))}
                           </div>
                           {roles.some((role) => draftRoles.includes(role.id) && role.permissions.includes('administrator')) ? (
-                            <p className="mt-3 text-xs text-danger">{t('adminSettings.members.adminWarning')}</p>
+                            <Notice tone="warning" className="mt-3">
+                              {t('adminSettings.members.adminWarning')}
+                            </Notice>
                           ) : null}
-                        </div>
-                        ) : (
-                          <div />
-                        )}
-                        <div className="flex flex-wrap items-end gap-2 lg:justify-end">
-                          {showMarkVerified ? (
-                            <button
-                              type="button"
-                              onClick={() => markEmailVerified(member)}
-                              disabled={busy}
-                              className="rounded-lg border border-border-subtle px-3 py-2 text-xs font-semibold text-text-secondary hover:bg-surface-container hover:text-text-primary disabled:opacity-50"
-                            >
-                              {t('adminSettings.members.email.mark')}
-                            </button>
-                          ) : null}
-                          {showRoles ? (
-                            <button
-                              type="button"
-                              onClick={() => saveRoles(member)}
-                              disabled={busy}
-                              className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-on-primary disabled:opacity-50"
-                            >
-                              {t('adminSettings.members.saveRoles')}
-                            </button>
-                          ) : null}
-                          {showKick ? (
-                            <button
-                              type="button"
-                              onClick={() => kickMember(member)}
-                              disabled={busy}
-                              className="rounded-lg border border-border-subtle px-3 py-2 text-xs font-semibold text-text-secondary disabled:opacity-50"
-                            >
-                              {self ? t('adminSettings.members.leave') : t('adminSettings.members.kick')}
-                            </button>
-                          ) : null}
-                          {showBan ? (
-                            <button
-                              type="button"
-                              onClick={() => banMember(member)}
-                              disabled={busy}
-                              className="rounded-lg border border-danger/40 px-3 py-2 text-xs font-semibold text-danger disabled:opacity-50"
-                            >
-                              {t('adminSettings.members.ban')}
-                            </button>
-                          ) : null}
-                        </div>
+                        </fieldset>
+                      ) : null}
+                      <div className="flex flex-wrap gap-2">
+                        {showRoles ? (
+                          <Button size="sm" variant="primary" onClick={() => void saveRoles(member)} disabled={busy}>
+                            {t('adminSettings.members.saveRoles')}
+                          </Button>
+                        ) : null}
+                        {showMarkVerified ? (
+                          <Button size="sm" onClick={() => void markEmailVerified(member)} disabled={busy}>
+                            {t('adminSettings.members.email.mark')}
+                          </Button>
+                        ) : null}
+                        {showKick ? (
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            onClick={() => setAsking({ kind: self ? 'leave' : 'kick', member })}
+                            disabled={busy}
+                          >
+                            {self ? t('adminSettings.members.leave') : t('adminSettings.members.kick')}
+                          </Button>
+                        ) : null}
+                        {showBan ? (
+                          <Button size="sm" variant="danger" onClick={() => setAsking({ kind: 'ban', member })} disabled={busy}>
+                            {t('adminSettings.members.ban')}
+                          </Button>
+                        ) : null}
                       </div>
                     </div>
                   ) : null}
@@ -548,72 +484,60 @@ export default function MembersClient({
             })}
           </ul>
         )}
-      </div>
+      </section>
 
-      <p className="mt-6 text-xs text-text-muted">{t('adminSettings.members.footer')}</p>
-    </section>
+      {capabilities.ban ? <BansSection key={banRevision} serverId={serverId} /> : null}
+
+      {asking?.kind === 'kick' || asking?.kind === 'ban' ? (
+        <ModerationDialog
+          kind={asking.kind}
+          name={asking.member.displayName}
+          onCancel={() => setAsking(null)}
+          onConfirm={(request) =>
+            request.kind === 'ban' ? banMember(asking.member, request) : kickMember(asking.member, 'adminSettings.members.kicked')
+          }
+        />
+      ) : null}
+      {asking?.kind === 'leave' ? (
+        <ConfirmDialog
+          title={t('adminSettings.members.confirmLeave')}
+          confirmLabel={t('adminSettings.members.leave')}
+          onConfirm={async () => {
+            const failure = await kickMember(asking.member, 'adminSettings.members.kicked');
+            if (failure) {
+              setAsking(null);
+              setMessage({ tone: 'danger', text: failure });
+            }
+          }}
+          onClose={() => setAsking(null)}
+        >
+          {t('adminSettings.members.confirmLeaveBody')}
+        </ConfirmDialog>
+      ) : null}
+    </>
   );
 }
 
 /** Words and an icon, never colour alone (verified / not verified). */
-function EmailStateBadge({ state }: { state: 'verified' | 'unverified' }) {
+function EmailState({ state }: { state: 'verified' | 'unverified' }) {
   const t = useT();
   const verified = state === 'verified';
   return (
-    <span
-      className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] font-medium text-text-primary ${
-        verified ? 'border-success/40 bg-success/10' : 'border-ember/40 bg-ember/10'
-      }`}
-    >
-      <span className={`material-symbols-outlined text-[13px] ${verified ? 'text-success' : 'text-ember'}`} aria-hidden>
+    <span className="inline-flex items-center gap-1 whitespace-nowrap align-bottom">
+      <span className={`material-symbols-outlined text-[16px] ${verified ? 'text-success' : 'text-ember'}`} aria-hidden>
         {verified ? 'verified' : 'mark_email_unread'}
       </span>
-      {t(verified ? 'adminSettings.members.email.verified' : 'adminSettings.members.email.unverified')}
+      <span>{t(verified ? 'adminSettings.members.email.verified' : 'adminSettings.members.email.unverified')}</span>
     </span>
   );
 }
 
-function Avatar({ name, url }: { name: string; url: string | null }) {
-  const t = useT();
-  const initial = initialOf(name, { locale: t.locale });
+/** A role's colour is a dot, so its name stays readable whatever was picked. */
+function RoleBadge({ label, color }: { label: string; color: string | null }) {
   return (
-    <div className="relative w-10 h-10 rounded-full bg-surface-variant border border-border-strong overflow-hidden flex items-center justify-center text-text-secondary font-label-sm">
-      {url ? (
-        // eslint-disable-next-line @next/next/no-img-element -- User avatars may be validated data URLs.
-        <img src={url} alt={name} className="w-full h-full object-cover" />
-      ) : (
-        <span aria-hidden>{initial}</span>
-      )}
-    </div>
-  );
-}
-
-function Chip({ label, tone = 'muted' }: { label: string; tone?: 'muted' | 'primary' }) {
-  const className =
-    tone === 'primary'
-      ? 'px-3 py-1 bg-primary/10 border border-primary/20 rounded-full text-primary text-xs font-medium'
-      : 'px-3 py-1 bg-surface-raised border border-border-subtle rounded-full text-text-secondary text-xs font-medium';
-  return <span className={className}>{label}</span>;
-}
-
-function RoleBadge({
-  label,
-  tone,
-  color,
-}: {
-  label: string;
-  tone: 'primary' | 'muted' | 'danger';
-  color?: string | null;
-}) {
-  const className =
-    tone === 'danger'
-      ? 'px-1.5 py-0.5 rounded text-[10px] font-semibold bg-danger/20 text-danger border border-danger/30 uppercase tracking-wide'
-      : tone === 'primary'
-        ? 'px-1.5 py-0.5 rounded text-[10px] font-semibold bg-primary/10 text-primary border border-primary/20 uppercase tracking-wide'
-        : 'px-1.5 py-0.5 rounded text-[10px] font-semibold bg-surface-variant text-text-muted border border-border-subtle uppercase tracking-wide';
-  return (
-    <span className={className} style={color ? { color, borderColor: color } : undefined}>
+    <Badge>
+      {color ? <span aria-hidden className="size-2 flex-none rounded-full" style={{ backgroundColor: color }} /> : null}
       {label}
-    </span>
+    </Badge>
   );
 }

@@ -129,11 +129,11 @@ export default function ConnectPage() {
   const busy = status.kind === 'busy';
 
   return (
-    <section className="text-text-primary">
-      <h1 className="mt-0 text-2xl font-semibold">{t('auth.connect.demo.title')}</h1>
-      <p className="mt-2 text-text-secondary">{t('auth.connect.demo.intro')}</p>
+    <section className="mx-auto w-full max-w-2xl px-5 py-10 text-text-primary">
+      <h1 className="text-xl font-semibold">{t('auth.connect.demo.title')}</h1>
+      <p className="mt-1 text-sm text-text-secondary">{t('auth.connect.demo.intro')}</p>
 
-      <div className="mt-4 grid max-w-[640px] gap-4">
+      <div className="mt-4 grid gap-4">
         <Step
           step={1}
           title={t('auth.connect.demo.guestSession')}
@@ -211,8 +211,8 @@ function Step(props: { step: number; title: string; description: string; extra?:
   const t = useT();
   return (
     <div className="rounded-lg border border-border-subtle bg-surface-container-low p-4">
-      <strong className="text-lg">{t('auth.connect.demo.stepHeading', { step: props.step, title: props.title })}</strong>
-      <p className="my-2 text-text-secondary">{props.description}</p>
+      <strong className="text-[0.9375rem] font-semibold">{t('auth.connect.demo.stepHeading', { step: props.step, title: props.title })}</strong>
+      <p className="my-2 text-sm text-text-secondary">{props.description}</p>
       {props.extra}
       <div className="mt-2 flex flex-wrap gap-2">{props.actions}</div>
     </div>

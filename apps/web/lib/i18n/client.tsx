@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import {
   SOURCE_LOCALE,
   createTranslator,
@@ -40,15 +40,44 @@ const I18nContext = createContext<I18nContextValue>({
   choice: 'system',
 });
 
+function sameMessages(a: Messages, b: Messages): boolean {
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  for (const key of keys) if (a[key] !== b[key]) return false;
+  return true;
+}
+
+function sameJson(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * The value from the previous render when the new one says the same. A
+ * `router.refresh()` (the lobby renders itself again when a channel is
+ * added — docs/REALTIME.md "Lobby structure") re-renders the root layout,
+ * which sends the same catalogue as a new object; without this, `t` would
+ * change identity and every effect that lists it would run again (chat
+ * topics resubscribed, history re-read).
+ */
+function useSameWhenEqual<T>(value: T, same: (a: T, b: T) => boolean): T {
+  const [kept, setKept] = useState(value);
+  if (kept === value || same(kept, value)) return kept;
+  setKept(value);
+  return value;
+}
+
 export function I18nProvider({
   locale,
   dir,
-  messages,
-  englishPlurals,
-  locales,
+  messages: incomingMessages,
+  englishPlurals: incomingPlurals,
+  locales: incomingLocales,
   choice,
   children,
 }: I18nContextValue & { children: ReactNode }) {
+  const messages = useSameWhenEqual(incomingMessages, sameMessages);
+  const englishPlurals = useSameWhenEqual(incomingPlurals, sameJson);
+  const locales = useSameWhenEqual(incomingLocales, sameJson);
   const value = useMemo(
     () => ({ locale, dir, messages, englishPlurals, locales, choice }),
     [locale, dir, messages, englishPlurals, locales, choice]

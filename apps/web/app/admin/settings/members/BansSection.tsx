@@ -9,8 +9,11 @@
  * moderator is refused) — both authorize again.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Avatar } from '@/components/Avatar';
+import { Button } from '@/components/ui/Button';
+import { Badge, Notice as NoticeBox } from '@/components/ui/Page';
+import { sectionTitleClass } from '@/components/ui/styles';
 import { useT } from '@/lib/i18n/client';
-import { initialOf } from '@/lib/initial';
 import { profileActionErrorMessage, GENERIC_REFUSAL_KEY } from '@/lib/profile-action-errors';
 
 interface BanJson {
@@ -78,59 +81,40 @@ export default function BansSection({ serverId }: { serverId: string }) {
   }
 
   return (
-    <section aria-labelledby="bans-title" className="mb-8 rounded-xl border border-border-subtle bg-surface" data-testid="bans-section">
-      <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle px-6 py-4">
-        <div>
-          <h2 id="bans-title" className="text-lg font-semibold text-text-primary">
-            {t('adminSettings.bans.title')}
-          </h2>
-          <p className="mt-1 text-sm text-text-secondary">{t('adminSettings.bans.subtitle')}</p>
-        </div>
-        {state === 'ready' ? (
-          <span className="rounded-full border border-border-subtle bg-surface-raised px-3 py-1 text-xs font-medium text-text-secondary">
-            {t('adminSettings.bans.count', { count: bans.length })}
-          </span>
-        ) : null}
-      </header>
-
-      <div role="status" aria-live="polite" className="empty:hidden">
-        {notice ? (
-          <p
-            className={
-              notice.tone === 'success'
-                ? 'mx-6 mt-4 rounded-lg border border-success/40 bg-success/10 p-3 text-sm text-success'
-                : 'mx-6 mt-4 rounded-lg border border-danger/40 bg-danger/10 p-3 text-sm text-danger'
-            }
-          >
-            {notice.text}
-          </p>
-        ) : null}
+    <section aria-labelledby="bans-title" className="mt-10 border-t border-border-subtle pt-7" data-testid="bans-section">
+      <div className="mb-3 max-w-2xl">
+        <h2 id="bans-title" className={`flex items-center gap-2 ${sectionTitleClass}`}>
+          {t('adminSettings.bans.title')}
+          {state === 'ready' && bans.length > 0 ? <Badge>{t('adminSettings.bans.count', { count: bans.length })}</Badge> : null}
+        </h2>
+        <p className="mt-0.5 text-pretty text-sm leading-6 text-text-secondary">{t('adminSettings.bans.subtitle')}</p>
       </div>
 
+      {notice ? (
+        <NoticeBox tone={notice.tone} role="status" className="mb-3">
+          {notice.text}
+        </NoticeBox>
+      ) : null}
+
       {state === 'loading' ? (
-        <p className="px-6 py-5 text-sm text-text-muted">{t('adminSettings.bans.loading')}</p>
+        <p className="text-sm text-text-muted">{t('adminSettings.bans.loading')}</p>
       ) : state === 'forbidden' ? (
-        <p className="px-6 py-5 text-sm text-text-muted">{t('adminSettings.bans.forbidden')}</p>
+        <p className="text-sm text-text-muted">{t('adminSettings.bans.forbidden')}</p>
       ) : state === 'failed' ? (
-        <p className="px-6 py-5 text-sm text-danger">{t('adminSettings.bans.loadFailed')}</p>
+        <p className="text-sm text-danger">{t('adminSettings.bans.loadFailed')}</p>
       ) : bans.length === 0 ? (
-        <p className="px-6 py-5 text-sm text-text-muted">{t('adminSettings.bans.empty')}</p>
+        <p className="text-sm text-text-muted">{t('adminSettings.bans.empty')}</p>
       ) : (
         <ul className="divide-y divide-border-subtle">
           {bans.map((ban) => {
             const name = ban.displayName ?? t('adminSettings.bans.unknownUser');
             const busy = busyUserId === ban.userId;
             return (
-              <li key={ban.id} className="flex flex-col gap-3 px-6 py-4 sm:flex-row sm:items-start" data-ban-user={ban.userId}>
-                <div
-                  aria-hidden
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-border-strong bg-surface-variant font-label-sm text-text-secondary"
-                >
-                  {initialOf(name, { locale: t.locale })}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium text-text-primary">{name}</p>
-                  <p className="mt-0.5 text-[13px] text-text-muted">
+              <li key={ban.id} className="flex flex-wrap items-start gap-x-3 gap-y-2 py-3" data-ban-user={ban.userId}>
+                <Avatar userId={ban.userId} name={name} locale={t.locale} size={36} />
+                <div className="min-w-0 flex-1 basis-56">
+                  <p className="truncate text-sm font-medium text-text-primary">{name}</p>
+                  <p className="text-[0.8125rem] leading-5 text-text-muted">
                     {t('adminSettings.bans.since', { date: dateFormat.format(new Date(ban.createdAt)) })}
                     {' · '}
                     {ban.expiresAt
@@ -138,44 +122,32 @@ export default function BansSection({ serverId }: { serverId: string }) {
                       : t('adminSettings.bans.permanent')}
                   </p>
                   {ban.reason ? (
-                    <p className="mt-2 whitespace-pre-wrap break-words rounded-lg border border-border-subtle bg-surface-container-low px-3 py-2 text-sm text-text-secondary">
+                    <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-text-secondary">
                       <span className="sr-only">{t('adminSettings.bans.reasonLabel')}: </span>
-                      {ban.reason}
+                      <span>{ban.reason}</span>
                     </p>
                   ) : null}
                 </div>
-                <div className="flex shrink-0 flex-wrap items-center gap-2 sm:pt-1">
+                <div className="flex flex-none flex-wrap items-center gap-2">
                   {confirmUserId === ban.userId ? (
                     <>
-                      <span className="text-xs text-text-secondary">{t('adminSettings.bans.confirm', { name })}</span>
-                      <button
-                        type="button"
-                        onClick={() => void lift(ban)}
-                        disabled={busy}
-                        autoFocus
-                        className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-on-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50"
-                      >
+                      <span className="text-sm text-text-secondary">{t('adminSettings.bans.confirm', { name })}</span>
+                      <Button size="sm" variant="primary" onClick={() => void lift(ban)} disabled={busy} autoFocus>
                         {t('adminSettings.bans.lift')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmUserId(null)}
-                        disabled={busy}
-                        className="rounded-lg border border-border-subtle px-3 py-2 text-xs font-medium text-text-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
-                      >
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => setConfirmUserId(null)} disabled={busy}>
                         {t('common.cancel')}
-                      </button>
+                      </Button>
                     </>
                   ) : (
-                    <button
-                      type="button"
+                    <Button
+                      size="sm"
                       onClick={() => setConfirmUserId(ban.userId)}
                       disabled={busyUserId !== null}
                       aria-label={t('adminSettings.bans.liftAria', { name })}
-                      className="rounded-lg border border-border-subtle px-3 py-2 text-xs font-semibold text-text-primary hover:bg-surface-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
                     >
                       {t('adminSettings.bans.lift')}
-                    </button>
+                    </Button>
                   )}
                 </div>
               </li>

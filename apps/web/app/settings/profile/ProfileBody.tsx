@@ -1,10 +1,15 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import type { ServerNicknameRow, UserRow } from '@lobbyforge/db';
-import { ChangeAvatarModal } from '@/components/modals/ChangeAvatarModal';
+import { CROP_ACCEPT, ImageCropModal } from '@/components/modals/ImageCropModal';
+import { Button } from '@/components/ui/Button';
+import { nextChoice, Select, TextArea, TextInput } from '@/components/ui/Controls';
+import { Hint, Notice, PageHeader, Row, Rows, Section } from '@/components/ui/Page';
+import { FOCUS_RING } from '@/components/ui/styles';
 import { useT } from '@/lib/i18n/client';
 import type { Translator } from '@/lib/i18n/core';
+import { avatarTone } from '@/lib/avatar-tone';
 import { initialOf } from '@/lib/initial';
 import {
   ACCENT_COLOR_PRESETS,
@@ -59,7 +64,8 @@ export default function ProfileBody({
   initialServerId: string | null;
 }) {
   const t = useT();
-  const [avatarOpen, setAvatarOpen] = useState(false);
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [bannerFile, setBannerFile] = useState<File | null>(null);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(user?.avatarUrl ?? null);
   const [bannerUrl, setBannerUrl] = useState<string | null>(user?.bannerUrl ?? null);
   const [displayName, setDisplayName] = useState(user?.displayName ?? '');
@@ -77,19 +83,16 @@ export default function ProfileBody({
   const [busy, setBusy] = useState(false);
   const [accentBusy, setAccentBusy] = useState(false);
   const [bannerBusy, setBannerBusy] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const bannerInputRef = useRef<HTMLInputElement | null>(null);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const communitySelectId = useId();
   // EMAIL.md §4.2: new avatar and banner images are uploads.
   const emailLock = useEmailRestriction({ enabled: Boolean(user && !user.isGuest) });
 
   if (!user) {
-    return (
-      <section className="max-w-3xl mx-auto">
-        <h1 className="text-2xl font-semibold text-text-primary">{t('settings.nav.user.profile')}</h1>
-        <p className="mt-2 text-sm text-text-muted">{t('settings.profile.signedOut')}</p>
-      </section>
-    );
+    return <PageHeader title={t('settings.nav.user.profile')} description={t('settings.profile.signedOut')} />;
   }
 
   const initial = initialOf(displayName, { locale: t.locale });
@@ -108,61 +111,48 @@ export default function ProfileBody({
     return new Error(t('settings.profile.error.generic', { status }));
   }
 
-  async function saveAvatar({ croppedDataUrl }: { file: File; croppedDataUrl: string }) {
+  /** Throws what the crop dialog shows; the picture stays open to try again. */
+  async function uploadImage(kind: 'avatar' | 'banner', dataUrl: string | null): Promise<void> {
     setError(null);
-    const res = await fetch('/api/users/me/avatar', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ dataUrl: croppedDataUrl }),
-    });
-    if (!res.ok) {
-      const detail = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
-      throw uploadError(res.status, detail);
-    }
-    const body = (await res.json()) as { avatarUrl: string };
-    setAvatarUrl(body.avatarUrl);
-  }
-
-  async function saveBanner(dataUrl: string | null) {
-    setBannerBusy(true);
-    setError(null);
+    let res: Response;
     try {
-      const res = await fetch('/api/users/me/banner', {
+      res = await fetch(`/api/users/me/${kind}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ dataUrl }),
       });
-      if (!res.ok) {
-        const detail = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
-        throw uploadError(res.status, detail);
-      }
-      const body = (await res.json()) as { bannerUrl: string | null };
-      setBannerUrl(body.bannerUrl);
-    } catch (err) {
-      setError(err instanceof TypeError ? t('settings.profile.error.network') : (err as Error).message);
+    } catch {
+      throw new Error(t('settings.profile.error.network'));
+    }
+    if (!res.ok) {
+      const detail = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+      throw uploadError(res.status, detail);
+    }
+    const body = (await res.json()) as { avatarUrl?: string | null; bannerUrl?: string | null };
+    if (kind === 'avatar') setAvatarUrl(body.avatarUrl ?? null);
+    else setBannerUrl(body.bannerUrl ?? null);
+  }
+
+  async function removeAvatar() {
+    setAvatarBusy(true);
+    try {
+      await uploadImage('avatar', null);
+    } catch (problem) {
+      setError((problem as Error).message);
     } finally {
-      setBannerBusy(false);
+      setAvatarBusy(false);
     }
   }
 
-  async function handleBannerFile(file: File | undefined) {
-    if (!file) return;
-    if (!/^image\/(png|jpe?g|webp)$/.test(file.type)) {
-      setError(t('settings.profile.banner.badType'));
-      return;
+  async function removeBanner() {
+    setBannerBusy(true);
+    try {
+      await uploadImage('banner', null);
+    } catch (problem) {
+      setError((problem as Error).message);
+    } finally {
+      setBannerBusy(false);
     }
-    if (file.size > 6 * 1024 * 1024) {
-      setError(t('settings.profile.banner.tooLarge'));
-      return;
-    }
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error(t('settings.profile.banner.readFailed')));
-      reader.readAsDataURL(file);
-    });
-    await saveBanner(dataUrl);
-    if (bannerInputRef.current) bannerInputRef.current.value = '';
   }
 
   function beginEdit(field: EditableField | 'username') {
@@ -268,336 +258,387 @@ export default function ProfileBody({
     }
   }
 
+  const editor = { draft, busy, onDraft: setDraft, onSave: () => void saveProfileField(), onCancel: () => setEditing(null) };
+  const overlayButton = `inline-flex h-8 items-center gap-1.5 rounded-lg bg-black/60 px-3 text-[0.8125rem] font-medium text-white transition-colors duration-150 hover:bg-black/75 disabled:cursor-not-allowed disabled:opacity-60 ${FOCUS_RING}`;
+
   return (
     <>
-      <section className="max-w-3xl mx-auto pb-32 space-y-8">
-        <header>
-          <h1 className="text-2xl font-semibold text-text-primary">{t('settings.nav.user.profile')}</h1>
-          <p className="mt-1 text-sm text-text-secondary">{t('settings.profile.description')}</p>
-        </header>
+      <PageHeader title={t('settings.nav.user.profile')} description={t('settings.profile.description')} />
+      {error && !editing ? (
+        <Notice tone="danger" className="mb-6">
+          {error}
+        </Notice>
+      ) : null}
 
-        <div className="rounded-xl border border-border-subtle bg-surface overflow-hidden" data-testid="profile-preview">
-          <div
-            className={`relative h-36 bg-cover bg-center ${bannerUrl || accentColor ? '' : 'bg-gradient-to-br from-primary/30 to-tertiary/20'}`}
-            style={bannerUrl ? { backgroundImage: `url(${bannerUrl})` } : accentColor ? { backgroundColor: accentColor } : undefined}
-            data-preview-band={bannerUrl ? undefined : (accentColor ?? 'default')}
-          >
-            <div className="absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-black/10" />
-            <div className="absolute right-4 top-4 flex gap-2">
-              <input
-                ref={bannerInputRef}
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                className="hidden"
-                onChange={(event) => void handleBannerFile(event.target.files?.[0])}
-              />
-              {bannerUrl ? (
-                <button
-                  type="button"
-                  disabled={bannerBusy}
-                  onClick={() => void saveBanner(null)}
-                  className="rounded-md border border-white/20 bg-black/45 px-3 py-1.5 text-xs font-medium text-white backdrop-blur-sm transition-colors hover:bg-black/60 disabled:opacity-50"
-                >
-                  {t('settings.profile.banner.remove')}
-                </button>
-              ) : null}
-              {isGuest ? null : (
-                <button
-                  type="button"
-                  disabled={bannerBusy || emailLock.restricted}
-                  onClick={() => bannerInputRef.current?.click()}
-                  className="rounded-md border border-white/20 bg-black/45 px-3 py-1.5 text-xs font-medium text-white backdrop-blur-sm transition-colors hover:bg-black/60 disabled:opacity-50"
-                >
-                  {t(
-                    bannerBusy
-                      ? 'settings.footer.saving'
-                      : bannerUrl
-                        ? 'settings.profile.banner.change'
-                        : 'settings.profile.banner.add'
-                  )}
-                </button>
-              )}
-            </div>
+      <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface" data-testid="profile-preview">
+        <div
+          className={`relative h-36 bg-cover bg-center ${bannerUrl || accentColor ? '' : 'bg-surface-container-high'}`}
+          style={bannerUrl ? { backgroundImage: `url(${bannerUrl})` } : accentColor ? { backgroundColor: accentColor } : undefined}
+          data-preview-band={bannerUrl ? undefined : (accentColor ?? 'default')}
+        >
+          <div className="absolute right-3 top-3 flex gap-2">
+            <ImageInput inputRef={bannerInputRef} onPick={setBannerFile} />
+            {bannerUrl ? (
+              <button type="button" disabled={bannerBusy} onClick={() => void removeBanner()} className={overlayButton}>
+                {t('settings.profile.banner.remove')}
+              </button>
+            ) : null}
+            {isGuest ? null : (
+              <button
+                type="button"
+                disabled={bannerBusy || emailLock.restricted}
+                onClick={() => bannerInputRef.current?.click()}
+                className={overlayButton}
+              >
+                {t(bannerUrl ? 'settings.profile.banner.change' : 'settings.profile.banner.add')}
+              </button>
+            )}
           </div>
-          <div className="px-6 pb-6 -mt-12 flex items-end justify-between gap-4">
-            <div className="flex min-w-0 items-end gap-4">
+        </div>
+        {/* `relative`: the band above is positioned, so without it the band
+            painted over the avatar's top half. */}
+        <div className="relative -mt-12 flex flex-wrap items-end justify-between gap-x-4 gap-y-3 px-5 pb-5" data-preview-identity>
+          <div className="flex min-w-0 items-end gap-4">
+            {/* Drawn like the profile card's avatar: a cut-out in the page
+                colour, and the profile colour as a thin ring inside it —
+                never outside, where it ran into the band. */}
+            <div className="relative size-24 flex-none" data-preview-avatar>
               <div
-                className="size-24 flex-none rounded-full border-4 border-surface bg-surface-variant overflow-hidden flex items-center justify-center text-text-secondary text-2xl font-medium"
-                style={accentColor ? { boxShadow: `0 0 0 2px ${accentColor}` } : undefined}
+                className="flex size-full items-center justify-center overflow-hidden rounded-full border-[6px] border-surface text-[2rem] font-semibold text-white"
+                style={avatarUrl ? undefined : { backgroundColor: avatarTone(user.id) }}
               >
                 {avatarUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element -- User avatars may be validated data URLs.
-                  <img src={avatarUrl} alt={displayName} className="w-full h-full object-cover" />
+                  <img src={avatarUrl} alt={displayName} className="size-full object-cover" />
                 ) : (
                   <span aria-hidden>{initial}</span>
                 )}
               </div>
-              <div className="min-w-0 pb-1">
-                <p className="truncate text-lg font-bold text-text-primary">{displayName}</p>
-                <p className="truncate text-sm text-text-secondary" data-testid="profile-preview-handle">
-                  {[username ? `@${username}` : null, pronouns || null].filter(Boolean).join(' · ') || '\u00a0'}
-                </p>
-              </div>
+              {accentColor ? (
+                <span
+                  aria-hidden
+                  data-preview-accent-ring
+                  className="pointer-events-none absolute inset-[5px] rounded-full"
+                  style={{ boxShadow: `0 0 0 2px ${accentColor}` }}
+                />
+              ) : null}
             </div>
-            <button
-              type="button"
-              onClick={() => setAvatarOpen(true)}
-              disabled={emailLock.restricted || isGuest}
+            <div className="min-w-0 pb-1">
+              <p className="truncate text-lg font-semibold leading-6 text-text-primary">{displayName}</p>
+              <p className="truncate text-sm text-text-secondary" data-testid="profile-preview-handle">
+                {[username ? `@${username}` : null, pronouns || null].filter(Boolean).join(' · ') || '\u00a0'}
+              </p>
+            </div>
+          </div>
+          <ImageInput inputRef={avatarInputRef} onPick={setAvatarFile} />
+          <div className="flex flex-wrap gap-2">
+            {avatarUrl ? (
+              <Button size="sm" variant="ghost" onClick={() => void removeAvatar()} disabled={avatarBusy}>
+                {t('settings.profile.removeAvatar')}
+              </Button>
+            ) : null}
+            <Button
+              size="sm"
+              onClick={() => avatarInputRef.current?.click()}
+              disabled={avatarBusy || emailLock.restricted || isGuest}
               aria-describedby={isGuest ? 'profile-guest-images' : undefined}
-              className="flex-none rounded-md border border-border-strong px-3 py-1.5 text-sm text-text-secondary hover:bg-surface-raised transition-colors disabled:cursor-not-allowed disabled:opacity-50"
             >
               {t('settings.profile.changeAvatar')}
-            </button>
+            </Button>
           </div>
         </div>
-        {isGuest ? (
-          <p id="profile-guest-images" className="text-sm text-text-secondary">
-            {t('settings.profile.guestImages')}
-          </p>
-        ) : null}
-        {emailLock.restricted ? <EmailUnverifiedNotice action="upload" /> : null}
+      </div>
+      {isGuest ? (
+        <p id="profile-guest-images" className="mt-3 text-sm leading-6 text-text-secondary">
+          {t('settings.profile.guestImages')}
+        </p>
+      ) : null}
+      {emailLock.restricted ? (
+        <div className="mt-3">
+          <EmailUnverifiedNotice action="upload" />
+        </div>
+      ) : null}
 
-        <Section title={t('settings.nav.user.profile')}>
-          <EditableRow
-            label={t('settings.profile.displayName')}
-            value={displayName}
-            editing={editing === 'displayName'}
-            draft={draft}
-            maxLength={64}
-            busy={busy}
-            onBegin={() => beginEdit('displayName')}
-            onDraft={setDraft}
-            onSave={saveProfileField}
-            onCancel={() => setEditing(null)}
-          />
-          <UsernameRow
-            value={username}
-            editing={editing === 'username'}
-            draft={draft}
-            busy={busy}
-            isGuest={isGuest}
-            onBegin={() => beginEdit('username')}
-            onDraft={setDraft}
-            onSave={saveProfileField}
-            onCancel={() => setEditing(null)}
-          />
-          <EditableRow
-            label={t('settings.profile.pronouns.label')}
-            value={pronouns || t('settings.profile.pronouns.empty')}
-            editing={editing === 'pronouns'}
-            draft={draft}
-            maxLength={PRONOUNS_MAX_LENGTH}
-            placeholder={t('settings.profile.pronouns.placeholder')}
-            busy={busy}
-            onBegin={() => beginEdit('pronouns')}
-            onDraft={setDraft}
-            onSave={saveProfileField}
-            onCancel={() => setEditing(null)}
-          />
-          <EditableRow
-            label={t('settings.profile.status')}
-            value={statusText || t('settings.profile.statusEmpty')}
-            editing={editing === 'statusText'}
-            draft={draft}
-            maxLength={128}
-            busy={busy}
-            onBegin={() => beginEdit('statusText')}
-            onDraft={setDraft}
-            onSave={saveProfileField}
-            onCancel={() => setEditing(null)}
-          />
-          <EditableRow
-            label={t('settings.profile.bio')}
-            value={bio || t('settings.profile.bioEmpty')}
-            editing={editing === 'bio'}
-            draft={draft}
-            maxLength={190}
-            busy={busy}
-            last
-            onBegin={() => beginEdit('bio')}
-            onDraft={setDraft}
-            onSave={saveProfileField}
-            onCancel={() => setEditing(null)}
-          />
+      <div className="mt-9">
+        <Section title={t('settings.profile.about')}>
+          <Rows>
+            <EditableRow
+              label={t('settings.profile.displayName')}
+              value={displayName}
+              editing={editing === 'displayName'}
+              error={error}
+              maxLength={64}
+              onBegin={() => beginEdit('displayName')}
+              {...editor}
+            />
+            <UsernameRow
+              value={username}
+              editing={editing === 'username'}
+              error={error}
+              isGuest={isGuest}
+              onBegin={() => beginEdit('username')}
+              {...editor}
+            />
+            <EditableRow
+              label={t('settings.profile.pronouns.label')}
+              value={pronouns}
+              empty={t('settings.profile.pronouns.empty')}
+              editing={editing === 'pronouns'}
+              error={error}
+              maxLength={PRONOUNS_MAX_LENGTH}
+              placeholder={t('settings.profile.pronouns.placeholder')}
+              onBegin={() => beginEdit('pronouns')}
+              {...editor}
+            />
+            <EditableRow
+              label={t('settings.profile.status')}
+              value={statusText}
+              empty={t('settings.profile.statusEmpty')}
+              editing={editing === 'statusText'}
+              error={error}
+              maxLength={128}
+              onBegin={() => beginEdit('statusText')}
+              {...editor}
+            />
+            <EditableRow
+              label={t('settings.profile.bio')}
+              value={bio}
+              empty={t('settings.profile.bioEmpty')}
+              editing={editing === 'bio'}
+              error={error}
+              maxLength={190}
+              multiline
+              onBegin={() => beginEdit('bio')}
+              {...editor}
+            />
+          </Rows>
         </Section>
 
-        <Section title={t('settings.profile.accent.title')}>
+        <Section title={t('settings.profile.accent.title')} description={t('settings.profile.accent.description')}>
           <AccentPicker value={accentColor} busy={accentBusy} onPick={(color) => void saveAccent(color)} />
         </Section>
 
-        <Section title={t('settings.profile.server.title')}>
+        <Section title={t('settings.profile.server.title')} description={t('settings.profile.server.description')}>
           {community ? (
-            <>
+            <Rows>
               {communities.length > 1 ? (
-                <div className="flex flex-col gap-1.5 border-b border-border-subtle pb-6 sm:flex-row sm:items-center sm:justify-between">
-                  <label htmlFor={communitySelectId} className="text-[10px] uppercase tracking-wider text-text-muted">
-                    {t('settings.profile.server.pick')}
-                  </label>
-                  <select
-                    id={communitySelectId}
-                    value={community.serverId}
-                    onChange={(event) => {
-                      setServerId(event.target.value);
-                      if (editing === 'serverNickname') setEditing(null);
-                    }}
-                    className="w-full max-w-xs rounded-md border border-border-strong bg-surface-raised px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-primary"
-                  >
-                    {communities.map((c) => (
-                      <option key={c.serverId} value={c.serverId}>
-                        {c.serverName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <Row
+                  stack
+                  label={t('settings.profile.server.pick')}
+                  labelFor={communitySelectId}
+                  control={
+                    <Select
+                      id={communitySelectId}
+                      value={community.serverId}
+                      onChange={(event) => {
+                        setServerId(event.target.value);
+                        if (editing === 'serverNickname') setEditing(null);
+                      }}
+                      className="w-full sm:w-64"
+                    >
+                      {communities.map((c) => (
+                        <option key={c.serverId} value={c.serverId}>
+                          {c.serverName}
+                        </option>
+                      ))}
+                    </Select>
+                  }
+                />
               ) : null}
               <EditableRow
                 label={t('settings.profile.server.nicknameIn', { server: community.serverName })}
-                value={serverNickname || t('settings.profile.server.nicknameDefault', { name: displayName })}
+                value={serverNickname}
+                empty={t('settings.profile.server.nicknameDefault', { name: displayName })}
                 editing={editing === 'serverNickname'}
-                draft={draft}
+                error={error}
                 maxLength={64}
-                busy={busy}
-                last
                 onBegin={() => beginEdit('serverNickname')}
-                onDraft={setDraft}
-                onSave={saveProfileField}
-                onCancel={() => setEditing(null)}
+                {...editor}
               />
-            </>
+            </Rows>
           ) : (
-            <Row label={t('settings.profile.server.nickname')} value={t('settings.profile.server.none')} last />
+            <Hint>{t('settings.profile.server.none')}</Hint>
           )}
         </Section>
+      </div>
 
-        {error ? (
-          <p className="text-sm text-danger" role="alert">
-            {error}
-          </p>
-        ) : null}
-      </section>
-
-      <ChangeAvatarModal
-        open={avatarOpen}
-        onClose={() => setAvatarOpen(false)}
-        currentAvatarUrl={avatarUrl}
-        displayName={displayName}
-        onSave={saveAvatar}
+      <ImageCropModal
+        kind="avatar"
+        file={avatarFile}
+        onClose={() => setAvatarFile(null)}
+        onSave={(dataUrl) => uploadImage('avatar', dataUrl)}
+      />
+      <ImageCropModal
+        kind="banner"
+        file={bannerFile}
+        onClose={() => setBannerFile(null)}
+        onSave={(dataUrl) => uploadImage('banner', dataUrl)}
       />
     </>
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+/** The hidden file picker behind a "change picture" button. */
+function ImageInput({
+  inputRef,
+  onPick,
+}: {
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  onPick: (file: File) => void;
+}) {
   return (
-    <section className="space-y-4">
-      <h2 className="text-xs uppercase tracking-wider text-text-secondary border-b border-border-subtle pb-2">
-        {title}
-      </h2>
-      <div className="rounded-xl bg-surface border border-border-subtle p-6 space-y-6">{children}</div>
-    </section>
+    <input
+      ref={inputRef}
+      type="file"
+      accept={CROP_ACCEPT}
+      className="hidden"
+      onChange={(event) => {
+        const file = event.target.files?.[0];
+        if (file) onPick(file);
+        event.target.value = '';
+      }}
+    />
   );
 }
 
-function Row({
+/** What an open editor works with: the same draft whichever row is open. */
+interface EditorProps {
+  draft: string;
+  busy: boolean;
+  onDraft: (value: string) => void;
+  onSave: () => void;
+  onCancel: () => void;
+}
+
+/** A profile field: what it says now, and an editor in its place. */
+function FieldRow({
   label,
   value,
-  badge,
-  last = false,
+  editing,
+  error,
+  busy,
+  canSave = true,
+  onBegin,
+  onSave,
+  onCancel,
+  children,
 }: {
   label: string;
-  value: string;
-  badge?: string;
-  last?: boolean;
+  value: ReactNode;
+  editing: boolean;
+  error: string | null;
+  busy: boolean;
+  canSave?: boolean;
+  /** Absent when the field cannot be changed. */
+  onBegin?: () => void;
+  onSave: () => void;
+  onCancel: () => void;
+  children: ReactNode;
 }) {
+  const t = useT();
+  const editButton = useRef<HTMLButtonElement | null>(null);
+  const wasEditing = useRef(false);
+  useEffect(() => {
+    // Closing the editor removes what had focus: back to the button that opened it.
+    if (wasEditing.current && !editing && document.activeElement === document.body) editButton.current?.focus();
+    wasEditing.current = editing;
+  }, [editing]);
   return (
-    <div
-      className={`flex justify-between items-center ${
-        last ? '' : 'border-b border-border-subtle pb-6'
-      }`}
+    <Row
+      label={label}
+      hint={editing ? null : value}
+      control={
+        editing || !onBegin ? null : (
+          <Button ref={editButton} size="sm" onClick={onBegin} aria-label={`${t('settings.profile.edit')}: ${label}`}>
+            {t('settings.profile.edit')}
+          </Button>
+        )
+      }
     >
-      <div>
-        <p className="text-[10px] uppercase tracking-wider text-text-muted mb-1">{label}</p>
-        <p className="text-sm text-text-primary">{value}</p>
-      </div>
-      {badge ? (
-        <span className="px-2 py-1 rounded bg-surface-container-high text-text-muted text-[10px] uppercase tracking-wide">
-          {badge}
-        </span>
+      {editing ? (
+        <div className="mt-2 max-w-xl">
+          {children}
+          {error ? (
+            <p role="alert" className="mt-1.5 text-[0.8125rem] leading-5 text-danger">
+              {error}
+            </p>
+          ) : null}
+          <div className="mt-3 flex gap-2">
+            <Button size="sm" variant="primary" disabled={busy || !canSave} onClick={onSave}>
+              {busy ? t('settings.footer.saving') : t('common.save')}
+            </Button>
+            <Button size="sm" disabled={busy} onClick={onCancel}>
+              {t('common.cancel')}
+            </Button>
+          </div>
+        </div>
       ) : null}
-    </div>
+    </Row>
   );
 }
 
 function EditableRow({
   label,
   value,
+  empty,
   editing,
+  error,
   draft,
   maxLength,
   placeholder,
+  multiline = false,
   busy,
   onBegin,
   onDraft,
   onSave,
   onCancel,
-  last = false,
-}: {
+}: EditorProps & {
   label: string;
   value: string;
+  /** Shown while there is no value. */
+  empty?: string;
   editing: boolean;
-  draft: string;
+  error: string | null;
   maxLength: number;
   placeholder?: string;
-  busy: boolean;
+  multiline?: boolean;
   onBegin: () => void;
-  onDraft: (value: string) => void;
-  onSave: () => void;
-  onCancel: () => void;
-  last?: boolean;
 }) {
-  const t = useT();
+  const input = {
+    value: draft,
+    maxLength,
+    placeholder,
+    'aria-label': label,
+    autoFocus: true,
+    onChange: (event: { target: { value: string } }) => onDraft(event.target.value),
+    onKeyDown: (event: React.KeyboardEvent) => {
+      if (event.key === 'Enter' && !event.nativeEvent.isComposing && !(multiline && event.shiftKey)) {
+        event.preventDefault();
+        if (!busy) onSave();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        onCancel();
+      }
+    },
+  };
   return (
-    <div className={`flex justify-between items-center gap-4 ${last ? '' : 'border-b border-border-subtle pb-6'}`}>
-      <div className="min-w-0 flex-1">
-        <p className="text-[10px] uppercase tracking-wider text-text-muted mb-1">{label}</p>
-        {editing ? (
-          <input
-            value={draft}
-            maxLength={maxLength}
-            placeholder={placeholder}
-            aria-label={label}
-            onChange={(event) => onDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !busy) {
-                event.preventDefault();
-                onSave();
-              } else if (event.key === 'Escape') {
-                event.preventDefault();
-                onCancel();
-              }
-            }}
-            className="w-full max-w-md bg-surface-raised border border-border-strong rounded-md px-3 py-2 text-sm text-text-primary focus:outline-none focus:ring-1 focus:ring-primary"
-            autoFocus
-          />
-        ) : (
-          <p className="text-sm text-text-primary truncate">{value}</p>
-        )}
-      </div>
-      {editing ? (
-        <div className="flex gap-2">
-          <button type="button" disabled={busy} onClick={onCancel} className="btn-secondary-sm disabled:opacity-40">
-            {t('common.cancel')}
-          </button>
-          <button type="button" disabled={busy} onClick={onSave} className="btn-primary-sm disabled:opacity-40">
-            {busy ? t('settings.footer.saving') : t('common.save')}
-          </button>
-        </div>
-      ) : (
-        <button type="button" onClick={onBegin} className="btn-secondary-sm" aria-label={`${t('settings.profile.edit')}: ${label}`}>
-          {t('settings.profile.edit')}
-        </button>
-      )}
-    </div>
+    <FieldRow
+      label={label}
+      value={<span className="break-words">{value || empty}</span>}
+      editing={editing}
+      error={error}
+      busy={busy}
+      onBegin={onBegin}
+      onSave={onSave}
+      onCancel={onCancel}
+    >
+      {multiline ? <TextArea rows={3} {...input} /> : <TextInput {...input} />}
+      {multiline ? (
+        <p aria-hidden className="mt-1 text-right text-xs tabular-nums text-text-muted">
+          {draft.length}/{maxLength}
+        </p>
+      ) : null}
+    </FieldRow>
   );
 }
 
@@ -618,6 +659,7 @@ const USERNAME_CHECK_DELAY_MS = 400;
 function UsernameRow({
   value,
   editing,
+  error,
   draft,
   busy,
   isGuest,
@@ -625,16 +667,12 @@ function UsernameRow({
   onDraft,
   onSave,
   onCancel,
-}: {
+}: EditorProps & {
   value: string;
   editing: boolean;
-  draft: string;
-  busy: boolean;
+  error: string | null;
   isGuest: boolean;
   onBegin: () => void;
-  onDraft: (value: string) => void;
-  onSave: () => void;
-  onCancel: () => void;
 }) {
   const t = useT();
   const label = t('settings.profile.username.label');
@@ -681,82 +719,69 @@ function UsernameRow({
 
   const blocked = availability.state === 'problem' || availability.state === 'checking';
   return (
-    <div className="flex justify-between items-start gap-4 border-b border-border-subtle pb-6">
-      <div className="min-w-0 flex-1">
-        <p className="text-[10px] uppercase tracking-wider text-text-muted mb-1">{label}</p>
-        {editing ? (
-          <>
-            <div className="flex w-full max-w-md items-center rounded-md border border-border-strong bg-surface-raised focus-within:ring-1 focus-within:ring-primary">
-              <span className="pl-3 text-sm text-text-muted" aria-hidden>@</span>
-              <input
-                value={draft}
-                maxLength={USERNAME_MAX_LENGTH}
-                aria-label={label}
-                aria-describedby={`${hintId} ${statusId}`}
-                aria-invalid={availability.state === 'problem' || undefined}
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                onChange={(event) => onDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !busy && !blocked) {
-                    event.preventDefault();
-                    onSave();
-                  } else if (event.key === 'Escape') {
-                    event.preventDefault();
-                    onCancel();
-                  }
-                }}
-                className="w-full bg-transparent py-2 pl-1 pr-3 text-sm text-text-primary focus:outline-none"
-                autoFocus
-              />
-            </div>
-            <p id={hintId} className="mt-1.5 text-xs text-text-secondary">
-              {t('settings.profile.username.hint')}
-            </p>
-            <p
-              id={statusId}
-              aria-live="polite"
-              className={`mt-1 min-h-4 text-xs ${
-                availability.state === 'problem' ? 'text-danger' : availability.state === 'available' ? 'text-success' : 'text-text-secondary'
-              }`}
-            >
-              {availability.state === 'checking'
-                ? t('settings.profile.username.checking')
-                : availability.state === 'available'
-                  ? t('settings.profile.username.available', { name: availability.name })
-                  : availability.state === 'problem'
-                    ? t(USERNAME_PROBLEM_KEYS[availability.problem])
-                    : ''}
-            </p>
-          </>
-        ) : (
-          <p className="text-sm text-text-primary truncate">
-            {value ? `@${value}` : t(isGuest ? 'settings.profile.username.guest' : 'settings.profile.username.empty')}
-          </p>
-        )}
+    <FieldRow
+      label={label}
+      value={value ? `@${value}` : t(isGuest ? 'settings.profile.username.guest' : 'settings.profile.username.empty')}
+      editing={editing}
+      error={error}
+      busy={busy}
+      canSave={!blocked}
+      onBegin={isGuest ? undefined : onBegin}
+      onSave={onSave}
+      onCancel={onCancel}
+    >
+      <div className="relative">
+        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-text-muted" aria-hidden>
+          @
+        </span>
+        <TextInput
+          value={draft}
+          maxLength={USERNAME_MAX_LENGTH}
+          aria-label={label}
+          aria-describedby={`${hintId} ${statusId}`}
+          aria-invalid={availability.state === 'problem' || undefined}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          autoFocus
+          onChange={(event) => onDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !busy && !blocked) {
+              event.preventDefault();
+              onSave();
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              onCancel();
+            }
+          }}
+          className="pl-7"
+        />
       </div>
-      {editing ? (
-        <div className="flex gap-2">
-          <button type="button" disabled={busy} onClick={onCancel} className="btn-secondary-sm disabled:opacity-40">
-            {t('common.cancel')}
-          </button>
-          <button type="button" disabled={busy || blocked} onClick={onSave} className="btn-primary-sm disabled:opacity-40">
-            {busy ? t('settings.footer.saving') : t('common.save')}
-          </button>
-        </div>
-      ) : isGuest ? null : (
-        <button type="button" onClick={onBegin} className="btn-secondary-sm" aria-label={`${t('settings.profile.edit')}: ${label}`}>
-          {t('settings.profile.edit')}
-        </button>
-      )}
-    </div>
+      <p id={hintId} className="mt-1.5 text-pretty text-[0.8125rem] leading-5 text-text-muted">
+        {t('settings.profile.username.hint')}
+      </p>
+      <p
+        id={statusId}
+        aria-live="polite"
+        className={`min-h-5 text-[0.8125rem] leading-5 ${
+          availability.state === 'problem' ? 'text-danger' : availability.state === 'available' ? 'text-success' : 'text-text-muted'
+        }`}
+      >
+        {availability.state === 'checking'
+          ? t('settings.profile.username.checking')
+          : availability.state === 'available'
+            ? t('settings.profile.username.available', { name: availability.name })
+            : availability.state === 'problem'
+              ? t(USERNAME_PROBLEM_KEYS[availability.problem])
+              : ''}
+      </p>
+    </FieldRow>
   );
 }
 
 /**
  * The profile colour: automatic (from the avatar), a swatch, or any colour.
- * A radio group — arrow keys move between the choices. Each pick saves.
+ * Each pick saves.
  */
 function AccentPicker({
   value,
@@ -768,29 +793,40 @@ function AccentPicker({
   onPick: (color: string | null) => void;
 }) {
   const t = useT();
-  const descriptionId = useId();
   const customId = useId();
   const custom = value && !ACCENT_COLOR_PRESETS.includes(value) ? value : null;
   const [customDraft, setCustomDraft] = useState(custom ?? '#5865f2');
-  const swatch =
-    'relative grid size-9 place-items-center rounded-full border-2 transition-transform focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50';
+  const swatch = `grid size-9 place-items-center rounded-full disabled:opacity-60 ${FOCUS_RING}`;
+  // Not `disabled` while saving: that would drop the keyboard's place.
+  const pick = (color: string | null) => !busy && onPick(color);
+  const picked = 'ring-2 ring-text-primary ring-offset-2 ring-offset-background';
   return (
-    <div className="space-y-3" aria-busy={busy || undefined}>
-      <p id={descriptionId} className="text-sm text-text-secondary">
-        {t('settings.profile.accent.description')}
-      </p>
-      <div role="radiogroup" aria-describedby={descriptionId} aria-label={t('settings.profile.accent.title')} className="flex flex-wrap items-center gap-2">
+    <div className="space-y-4" aria-busy={busy || undefined}>
+      <div
+        role="radiogroup"
+        aria-label={t('settings.profile.accent.title')}
+        className="flex flex-wrap items-center gap-2.5"
+        // Arrows move; Space or Enter picks (each pick is a save).
+        onKeyDown={(event) => {
+          const swatches = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+          const next = nextChoice(event, swatches.indexOf(event.target as HTMLButtonElement), swatches.length);
+          if (next === null) return;
+          event.preventDefault();
+          swatches[next]?.focus();
+        }}
+      >
         <button
           type="button"
           role="radio"
           aria-checked={value === null}
-          disabled={busy}
-          onClick={() => onPick(null)}
+          onClick={() => pick(null)}
           title={t('settings.profile.accent.auto')}
           aria-label={t('settings.profile.accent.auto')}
-          className={`${swatch} bg-gradient-to-br from-primary/40 to-tertiary/30 ${value === null ? 'border-text-primary' : 'border-transparent'}`}
+          className={`${swatch} bg-surface-container-high text-text-primary ${value === null ? picked : ''}`}
         >
-          <span className="material-symbols-outlined text-[18px] text-text-primary" aria-hidden>auto_awesome</span>
+          <span className="material-symbols-outlined text-[20px]" aria-hidden>
+            {value === null ? 'check' : 'format_color_reset'}
+          </span>
         </button>
         {ACCENT_COLOR_PRESETS.map((color) => (
           <button
@@ -798,22 +834,23 @@ function AccentPicker({
             type="button"
             role="radio"
             aria-checked={value === color}
-            disabled={busy}
-            onClick={() => onPick(color)}
+            onClick={() => pick(color)}
             title={color}
             aria-label={t('settings.profile.accent.swatch', { color })}
-            className={`${swatch} ${value === color ? 'border-text-primary scale-110' : 'border-transparent'}`}
+            className={`${swatch} ${value === color ? picked : ''}`}
             style={{ backgroundColor: color }}
             data-accent-swatch={color}
           >
             {value === color ? (
-              <span className="material-symbols-outlined text-[18px] text-white drop-shadow" aria-hidden>check</span>
+              <span className="material-symbols-outlined text-[20px] text-white" aria-hidden>
+                check
+              </span>
             ) : null}
           </button>
         ))}
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <label htmlFor={customId} className="text-sm text-text-secondary">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <label htmlFor={customId} className="text-sm font-medium text-text-primary">
           {t('settings.profile.accent.custom')}
         </label>
         <input
@@ -822,17 +859,18 @@ function AccentPicker({
           value={customDraft}
           disabled={busy}
           onChange={(event) => setCustomDraft(event.target.value)}
-          className="h-9 w-12 cursor-pointer rounded border border-border-strong bg-surface-raised p-0.5 disabled:opacity-50"
+          className={`h-8 w-12 cursor-pointer rounded-lg border border-border-strong bg-surface-container p-0.5 disabled:opacity-50 ${FOCUS_RING}`}
         />
-        <button
-          type="button"
+        <Button
+          size="sm"
           disabled={busy || !normalizeAccentColor(customDraft) || normalizeAccentColor(customDraft) === value}
           onClick={() => onPick(normalizeAccentColor(customDraft))}
-          className="btn-secondary-sm disabled:opacity-40"
         >
           {t('settings.profile.accent.useCustom')}
-        </button>
-        {custom ? <span className="text-xs text-text-secondary">{t('settings.profile.accent.current', { color: custom })}</span> : null}
+        </Button>
+        {custom ? (
+          <span className="text-[0.8125rem] text-text-muted">{t('settings.profile.accent.current', { color: custom })}</span>
+        ) : null}
       </div>
     </div>
   );

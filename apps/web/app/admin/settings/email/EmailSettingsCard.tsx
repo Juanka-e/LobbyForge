@@ -1,6 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { Button } from '@/components/ui/Button';
+import { Checkbox, Radio } from '@/components/ui/Controls';
+import { Notice, Section } from '@/components/ui/Page';
+import { labelClass, linkClass } from '@/components/ui/styles';
 import { useT } from '@/lib/i18n/client';
 import type { Translator } from '@/lib/i18n/core';
 import { MAIL_PROVIDERS } from '@/lib/mail/providers';
@@ -35,19 +39,7 @@ import {
   type SecretAction,
   type SmtpSecurity,
 } from './mail-settings-model';
-import {
-  ChoiceCards,
-  LockedNote,
-  Note,
-  Section,
-  Toggle,
-  fieldLabel,
-  focusRing,
-  hintClass,
-  inputClass,
-  primaryButton,
-  secondaryButton,
-} from './parts';
+import { ChoiceCards, LockedNote, Note, fieldLabel, hintClass, inputClass, secondaryButton, selectClass, textareaClass } from './parts';
 
 const ENDPOINT = '/api/admin/mail';
 
@@ -260,32 +252,24 @@ export default function EmailSettingsCard({ providers }: { providers: readonly M
   }, [providers, saved]);
   const groups = useMemo(() => groupProviders(offered), [offered]);
 
-  const header = (
-    <div className="mb-4">
-      <h2 id={`${ids}-title`} className="text-base font-semibold text-text-primary">
-        {t('adminSettings.email.card.title')}
-      </h2>
-      <p className="mt-1 max-w-2xl text-pretty text-sm text-text-secondary">{t('adminSettings.email.card.description')}</p>
-    </div>
-  );
+  const regionName = t('adminSettings.email.card.title');
 
   if (load !== 'ready' || !saved || !draft) {
     return (
-      <section aria-labelledby={`${ids}-title`} className="rounded-xl border border-border-subtle bg-surface p-5">
-        {header}
+      <div role="region" aria-label={regionName}>
         {load === 'error' ? (
-          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger/40 bg-danger/10 p-4">
-            <p className="text-sm text-text-primary">{t('adminSettings.email.loadFailed')}</p>
-            <button type="button" onClick={() => void fetchSettings()} className={secondaryButton}>
-              {t('adminSettings.email.retry')}
-            </button>
+          <div className="flex flex-wrap items-center gap-3">
+            <Notice tone="danger" role="alert" className="flex-1 basis-72">
+              {t('adminSettings.email.loadFailed')}
+            </Notice>
+            <Button onClick={() => void fetchSettings()}>{t('adminSettings.email.retry')}</Button>
           </div>
         ) : (
           <p role="status" className="text-sm text-text-muted">
             {t('adminSettings.email.loading')}
           </p>
         )}
-      </section>
+      </div>
     );
   }
 
@@ -414,90 +398,94 @@ export default function EmailSettingsCard({ providers }: { providers: readonly M
   ];
 
   return (
-    <section aria-labelledby={`${ids}-title`} className="rounded-xl border border-border-subtle bg-surface p-5">
-      {header}
-
-      {/* Provider */}
-      <fieldset disabled={saved.locked.provider} className="min-w-0">
-        <legend className="mb-3 text-sm font-semibold text-text-primary">{t('adminSettings.email.provider.legend')}</legend>
-        <ProviderOption
-          name={`${ids}-provider`}
-          value="none"
-          checked={off}
-          locked={saved.locked.provider}
-          disabled={requiredOn && !off}
-          describedBy={requiredOn && !off ? ids + '-none-why' : undefined}
-          title={t('adminSettings.email.provider.none.title')}
-          line={t('adminSettings.email.provider.none.description')}
-          onChoose={chooseProvider}
-        />
-        {requiredOn && !off ? (
-          <p id={ids + '-none-why'} className="mt-2 flex gap-2 text-sm text-text-secondary">
-            <span className="material-symbols-outlined text-lg text-text-muted" aria-hidden>
-              lock
-            </span>
-            <span className="text-pretty">{t('adminSettings.email.provider.noneBlockedByRequired')}</span>
-          </p>
-        ) : null}
-        {TIERS.map((tier) =>
-          groups[tier].length > 0 ? (
-            <div key={tier} className="mt-5">
-              <p className="text-xs font-semibold uppercase tracking-wider text-text-secondary">
-                {t(`adminSettings.email.provider.tier.${tier}.title`)}
-              </p>
-              <p className="mt-1 text-pretty text-sm text-text-secondary">{t(`adminSettings.email.provider.tier.${tier}.description`)}</p>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {groups[tier].map((item) => (
-                  <ProviderOption
-                    key={item.id}
-                    name={`${ids}-provider`}
-                    value={item.id}
-                    checked={draft.provider === item.id}
-                    locked={saved.locked.provider}
-                    title={item.id === 'custom' ? t('adminSettings.email.provider.custom.title') : item.name}
-                    line={
-                      freeLimitText(t, item.freeTier) ??
-                      (item.tier === 'professional'
-                        ? t('adminSettings.email.provider.payAsYouGo')
-                        : t(`adminSettings.email.provider.${item.tier === 'development' ? 'mailpit' : 'custom'}.description`))
-                    }
-                    onChoose={chooseProvider}
-                  />
-                ))}
-              </div>
-            </div>
-          ) : null
-        )}
-        {saved.locked.provider ? <LockedNote name={LOCK_ENV.provider} /> : null}
-      </fieldset>
-
-      {/* About the chosen provider */}
-      {preset ? (
-        <div className="mt-5 space-y-2 rounded-xl border border-border-subtle bg-surface-container/40 p-4" data-testid="provider-notes">
-          <a
-            href={preset.docsUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={`inline-flex items-center gap-1.5 rounded-sm text-sm font-medium text-primary underline-offset-4 hover:underline ${focusRing}`}
-          >
-            {t('adminSettings.email.provider.docs', {
-              name: preset.id === 'custom' ? t('adminSettings.email.provider.custom.docsName') : preset.name,
-            })}
-            <span className="material-symbols-outlined text-[16px]" aria-hidden>
-              open_in_new
-            </span>
-            <span className="sr-only">{t('auth.official.newTab')}</span>
-          </a>
-          {preset.freeTier?.noteKey ? <Note icon="savings">{t(preset.freeTier.noteKey)}</Note> : null}
-          {preset.pricingNoteKey ? <Note icon="payments">{t(preset.pricingNoteKey)}</Note> : null}
-          {preset.dataRegionNoteKey ? <Note icon="public">{t(preset.dataRegionNoteKey)}</Note> : null}
-          {preset.crossBorder ? (
-            <Note icon="policy" tone="warning">
-              {t('adminSettings.email.kvkk', { name: preset.name })}
-            </Note>
+    <div role="region" aria-label={regionName}>
+      <Section title={t('adminSettings.email.provider.legend')} description={t('adminSettings.email.card.description')}>
+        <fieldset disabled={saved.locked.provider} className="min-w-0">
+          <legend className="sr-only">{t('adminSettings.email.provider.legend')}</legend>
+          <ProviderOption
+            name={`${ids}-provider`}
+            value="none"
+            checked={off}
+            locked={saved.locked.provider}
+            disabled={requiredOn && !off}
+            describedBy={requiredOn && !off ? ids + '-none-why' : undefined}
+            title={t('adminSettings.email.provider.none.title')}
+            line={t('adminSettings.email.provider.none.description')}
+            onChoose={chooseProvider}
+          />
+          {requiredOn && !off ? (
+            <p id={ids + '-none-why'} className="mt-2 flex gap-2 text-sm text-text-secondary">
+              <span className="material-symbols-outlined text-[20px] text-text-muted" aria-hidden>
+                lock
+              </span>
+              <span className="text-pretty">{t('adminSettings.email.provider.noneBlockedByRequired')}</span>
+            </p>
           ) : null}
-        </div>
-      ) : null}
+          {TIERS.map((tier) =>
+            groups[tier].length > 0 ? (
+              <div key={tier} className="mt-5">
+                <p className={labelClass}>
+                  {t(`adminSettings.email.provider.tier.${tier}.title`)}
+                </p>
+                <p className="text-pretty text-[0.8125rem] leading-5 text-text-muted">{t(`adminSettings.email.provider.tier.${tier}.description`)}</p>
+                <div className="mt-1 grid gap-x-8 sm:grid-cols-2">
+                  {groups[tier].map((item) => (
+                    <ProviderOption
+                      key={item.id}
+                      name={`${ids}-provider`}
+                      value={item.id}
+                      checked={draft.provider === item.id}
+                      locked={saved.locked.provider}
+                      title={item.id === 'custom' ? t('adminSettings.email.provider.custom.title') : item.name}
+                      line={
+                        freeLimitText(t, item.freeTier) ??
+                        (item.tier === 'professional'
+                          ? t('adminSettings.email.provider.payAsYouGo')
+                          : t(`adminSettings.email.provider.${item.tier === 'development' ? 'mailpit' : 'custom'}.description`))
+                      }
+                      onChoose={chooseProvider}
+                    />
+                  ))}
+                </div>
+              </div>
+            ) : null
+          )}
+          {saved.locked.provider ? <LockedNote name={LOCK_ENV.provider} /> : null}
+        </fieldset>
+
+        {/* About the chosen provider */}
+        {preset ? (
+          <div className="mt-5 grid gap-2 border-l-2 border-border-strong pl-4" data-testid="provider-notes">
+            <a
+              href={preset.docsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`inline-flex w-fit items-center gap-1.5 text-sm ${linkClass}`}
+            >
+              {t('adminSettings.email.provider.docs', {
+                name: preset.id === 'custom' ? t('adminSettings.email.provider.custom.docsName') : preset.name,
+              })}
+              <span className="material-symbols-outlined text-[16px]" aria-hidden>
+                open_in_new
+              </span>
+              <span className="sr-only">{t('auth.official.newTab')}</span>
+            </a>
+            {preset.freeTier?.noteKey ? <Note icon="savings">{t(preset.freeTier.noteKey)}</Note> : null}
+            {preset.pricingNoteKey ? <Note icon="payments">{t(preset.pricingNoteKey)}</Note> : null}
+            {preset.dataRegionNoteKey ? <Note icon="public">{t(preset.dataRegionNoteKey)}</Note> : null}
+            {preset.crossBorder ? (
+              <Note icon="policy" tone="warning">
+                {t('adminSettings.email.kvkk', { name: preset.name })}
+              </Note>
+            ) : null}
+          </div>
+        ) : null}
+        {off ? (
+          <div className="mt-4">
+            <Note icon="mail_off">{t('adminSettings.email.offNote')}</Note>
+          </div>
+        ) : null}
+      </Section>
 
       {/* Connection */}
       {!off ? (
@@ -513,7 +501,7 @@ export default function EmailSettingsCard({ providers }: { providers: readonly M
                   value={draft.region ?? preset.regions[0]!.id}
                   disabled={saved.locked.host}
                   onChange={(event) => update({ region: event.target.value, host: hostForPreset(preset, event.target.value) })}
-                  className={inputClass}
+                  className={selectClass}
                 >
                   {preset.regions.map((region) => (
                     <option key={region.id} value={region.id}>
@@ -550,7 +538,7 @@ export default function EmailSettingsCard({ providers }: { providers: readonly M
                   value={draft.port}
                   disabled={saved.locked.security}
                   onChange={(event) => setDraft(applyPort(draft, preset, event.target.value))}
-                  className={inputClass}
+                  className={selectClass}
                 >
                   {presetPorts.map((option, index) => (
                     <option key={option.port} value={String(option.port)}>
@@ -601,7 +589,7 @@ export default function EmailSettingsCard({ providers }: { providers: readonly M
                 // A preset's port decides its security; a custom server picks it.
                 disabled={saved.locked.security || Boolean(presetPorts)}
                 onChange={(event) => update({ security: event.target.value as SmtpSecurity })}
-                className={inputClass}
+                className={selectClass}
               >
                 <option value="starttls">STARTTLS</option>
                 <option value="tls">TLS</option>
@@ -672,11 +660,7 @@ export default function EmailSettingsCard({ providers }: { providers: readonly M
             <p className="mt-3 text-sm text-text-secondary">{t('adminSettings.email.connection.incomplete')}</p>
           ) : null}
         </Section>
-      ) : (
-        <div className="mt-5">
-          <Note icon="mail_off">{t('adminSettings.email.offNote')}</Note>
-        </div>
-      )}
+      ) : null}
 
       {/* Sending limit */}
       {!off ? (
@@ -731,25 +715,17 @@ export default function EmailSettingsCard({ providers }: { providers: readonly M
                 className={inputClass}
               />
             </div>
-            <button
-              type="button"
-              onClick={() => void runTest()}
-              disabled={test.state === 'running'}
-              className={`${secondaryButton} inline-flex shrink-0 items-center justify-center gap-2 px-4 py-2`}
-            >
-              <span className="material-symbols-outlined text-lg" aria-hidden>
-                send
-              </span>
+            <Button icon="send" onClick={() => void runTest()} disabled={test.state === 'running'}>
               {test.state === 'running' ? t('adminSettings.email.test.running') : t('adminSettings.email.test.button')}
-            </button>
+            </Button>
           </div>
-          <div className="mt-3 min-h-5 min-w-0 text-sm" aria-live="polite">
+          <div className="mt-3 min-w-0 empty:hidden" aria-live="polite">
             {test.state === 'done' ? <TestOutcome result={test.result} detail={test.detail} /> : null}
-            {test.state === 'error' ? <span className="text-danger">{test.message}</span> : null}
+            {test.state === 'error' ? <Notice tone="danger">{test.message}</Notice> : null}
           </div>
           {connectionDirty ? <p className={hintClass}>{t('adminSettings.email.test.unsavedNote')}</p> : null}
           {saved.lastTest.at && saved.lastTest.result ? (
-            <p className="mt-2 text-xs text-text-muted">
+            <p className="mt-2 text-[0.8125rem] leading-5 text-text-muted">
               {t('adminSettings.email.test.last', {
                 time: formatTime(t, saved.lastTest.at),
                 result: t(TEST_RESULT_KEYS[saved.lastTest.result]),
@@ -773,7 +749,7 @@ export default function EmailSettingsCard({ providers }: { providers: readonly M
         {saved.locked.verification ? <LockedNote name={LOCK_ENV.verification} /> : null}
         {blocked !== 'none' && draft.mode !== 'required' && !saved.locked.verification ? (
           <p id={`${ids}-required-why`} className="mt-3 flex gap-2 text-sm text-text-secondary">
-            <span className="material-symbols-outlined text-lg text-text-muted" aria-hidden>
+            <span className="material-symbols-outlined text-[20px] text-text-muted" aria-hidden>
               lock
             </span>
             <span className="text-pretty">{t(`adminSettings.email.verification.requiredBlocked.${blocked}`)}</span>
@@ -792,20 +768,20 @@ export default function EmailSettingsCard({ providers }: { providers: readonly M
         ) : null}
 
         <fieldset className="mt-5 min-w-0" disabled={draft.mode === 'off'}>
-          <legend className="text-sm font-medium text-text-primary">{t('adminSettings.email.verification.scope.legend')}</legend>
-          <div className="mt-3 grid gap-3 md:grid-cols-2">
-            <Toggle
+          <legend className={labelClass}>{t('adminSettings.email.verification.scope.legend')}</legend>
+          <div className="mt-1 grid gap-x-8 md:grid-cols-2">
+            <Checkbox
               checked={draft.scope.open_register}
               disabled={draft.mode === 'off'}
               label={t('adminSettings.email.verification.scope.open.label')}
-              description={t('adminSettings.email.verification.scope.open.description')}
+              hint={t('adminSettings.email.verification.scope.open.description')}
               onChange={(checked) => update({ scope: { ...draft.scope, open_register: checked } })}
             />
-            <Toggle
+            <Checkbox
               checked={draft.scope.invite_register}
               disabled={draft.mode === 'off'}
               label={t('adminSettings.email.verification.scope.invite.label')}
-              description={t('adminSettings.email.verification.scope.invite.description')}
+              hint={t('adminSettings.email.verification.scope.invite.description')}
               onChange={(checked) => update({ scope: { ...draft.scope, invite_register: checked } })}
             />
           </div>
@@ -839,10 +815,10 @@ export default function EmailSettingsCard({ providers }: { providers: readonly M
 
       {/* Disposable addresses */}
       <Section title={t('adminSettings.email.disposable.title')}>
-        <Toggle
+        <Checkbox
           checked={draft.disposableBlock}
           label={t('adminSettings.email.disposable.block.label')}
-          description={t('adminSettings.email.disposable.block.description')}
+          hint={t('adminSettings.email.disposable.block.description')}
           onChange={(checked) => update({ disposableBlock: checked })}
         />
         <div className="mt-4 grid gap-4 md:grid-cols-2">
@@ -864,23 +840,22 @@ export default function EmailSettingsCard({ providers }: { providers: readonly M
         <p className={hintClass}>{t('adminSettings.email.disposable.hint')}</p>
       </Section>
 
-      {/* Save */}
-      <div className="mt-5 flex flex-col gap-3 border-t border-border-subtle pt-5 sm:flex-row sm:items-center sm:justify-between">
-        <p className="min-h-5 text-sm" aria-live="polite">
+      {/* Save: in the flow, and in reach while the page is long. Sticky
+          positions count from inside the scroll region's 4rem bottom padding. */}
+      <div className="sticky -bottom-16 z-10 -mx-1 mt-9 flex flex-wrap items-center justify-end gap-x-3 gap-y-2 border-t border-border-subtle bg-background px-1 py-3">
+        <p className="min-w-0 flex-1 basis-60 text-sm empty:hidden" aria-live="polite">
           {save.state === 'saved' ? <span className="text-success">{t('adminSettings.email.saved')}</span> : null}
           {save.state === 'error' ? <span className="text-danger">{save.message}</span> : null}
           {save.state === 'idle' && dirty ? <span className="text-text-secondary">{t('adminSettings.email.unsaved')}</span> : null}
         </p>
-        <div className="flex gap-2">
-          <button type="button" onClick={resetDraft} disabled={!dirty || saving} className={`${secondaryButton} px-4 py-2`}>
-            {t('adminSettings.common.reset')}
-          </button>
-          <button type="button" onClick={() => void saveSettings()} disabled={!dirty || saving} className={primaryButton}>
-            {saving ? t('adminSettings.common.saving') : t('adminSettings.email.save')}
-          </button>
-        </div>
+        <Button variant="ghost" onClick={resetDraft} disabled={!dirty || saving}>
+          {t('adminSettings.common.reset')}
+        </Button>
+        <Button variant="primary" onClick={() => void saveSettings()} disabled={!dirty || saving}>
+          {saving ? t('adminSettings.common.saving') : t('adminSettings.email.save')}
+        </Button>
       </div>
-    </section>
+    </div>
   );
 }
 
@@ -906,28 +881,16 @@ function ProviderOption({
   onChoose: (value: string) => void;
 }) {
   return (
-    <label
-      className={`flex gap-3 rounded-xl border p-4 transition-colors focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary ${
-        locked || disabled ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'
-      } ${
-        checked ? 'border-primary-container bg-primary-container/10' : 'border-border-subtle bg-surface-container/40 hover:bg-surface-raised/50'
-      }`}
-    >
-      <input
-        type="radio"
-        name={name}
-        value={value}
-        checked={checked}
-        disabled={disabled}
-        aria-describedby={describedBy}
-        onChange={() => onChoose(value)}
-        className="mt-1"
-      />
-      <span className="min-w-0">
-        <span className="block text-sm font-medium text-text-primary">{title}</span>
-        <span className="mt-1 block text-pretty text-sm text-text-secondary">{line}</span>
-      </span>
-    </label>
+    <Radio
+      name={name}
+      value={value}
+      checked={checked}
+      disabled={locked || disabled}
+      describedBy={describedBy}
+      onSelect={() => onChoose(value)}
+      label={title}
+      hint={line}
+    />
   );
 }
 
@@ -960,10 +923,10 @@ function DomainList({
         placeholder="example.org"
         aria-invalid={invalid || undefined}
         aria-describedby={invalid ? `${id}-invalid` : undefined}
-        className={`${inputClass} resize-y font-mono`}
+        className={`${textareaClass} font-mono`}
       />
       {invalid ? (
-        <p id={`${id}-invalid`} className="mt-1.5 text-xs text-danger">
+        <p id={`${id}-invalid`} className="mt-1.5 text-[0.8125rem] leading-5 text-danger">
           {t('adminSettings.email.disposable.invalid')}
         </p>
       ) : null}
@@ -1002,8 +965,8 @@ function PasswordField({
     </p>
   ) : null;
   const reenterLine = mustReenter ? (
-    <p id={id + '-reenter'} className={`mt-1.5 flex gap-1.5 text-pretty text-xs ${missing ? 'text-text-primary' : 'text-text-muted'}`}>
-      <span className={`material-symbols-outlined text-sm ${missing ? 'text-ember' : 'text-text-muted'}`} aria-hidden>
+    <p id={id + '-reenter'} className={`mt-1.5 flex gap-1.5 text-pretty text-[0.8125rem] leading-5 ${missing ? 'text-text-primary' : 'text-text-muted'}`}>
+      <span className={`material-symbols-outlined text-[16px] leading-5 ${missing ? 'text-ember' : 'text-text-muted'}`} aria-hidden>
         key
       </span>
       <span>{t('adminSettings.email.connection.passwordReenter')}</span>
@@ -1014,7 +977,7 @@ function PasswordField({
     return (
       <>
         <span className={fieldLabel}>{label}</span>
-        <p className="rounded-lg border border-border-subtle bg-surface-raised px-3 py-2 text-sm text-text-secondary">
+        <p className="text-sm leading-9 text-text-secondary">
           {t('adminSettings.email.connection.passwordFromEnv')}
         </p>
         <LockedNote name={LOCK_ENV.password} />
@@ -1027,7 +990,7 @@ function PasswordField({
     return (
       <>
         <span className={fieldLabel}>{label}</span>
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface-raised px-3 py-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 min-h-9">
           <span className="text-sm text-text-secondary">
             {saved.passwordHint
               ? t('adminSettings.email.connection.passwordSaved', { hint: saved.passwordHint })
@@ -1062,13 +1025,13 @@ function PasswordField({
     return (
       <>
         <span className={fieldLabel}>{label}</span>
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger/40 bg-danger/10 px-3 py-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 min-h-9">
           <span className="text-sm text-text-primary">{t('adminSettings.email.connection.passwordClearPending')}</span>
           <button type="button" onClick={() => onChange({ kind: 'keep' })} className={secondaryButton}>
             {t('adminSettings.email.connection.passwordUndo')}
           </button>
         </div>
-        {clearBlocked ? <p className="mt-1.5 text-xs text-danger">{t('adminSettings.email.connection.passwordClearBlocked')}</p> : null}
+        {clearBlocked ? <p className="mt-1.5 text-[0.8125rem] leading-5 text-danger">{t('adminSettings.email.connection.passwordClearBlocked')}</p> : null}
       </>
     );
   }
@@ -1114,16 +1077,10 @@ function PasswordField({
 function TestOutcome({ result, detail }: { result: MailTestResult; detail: string | null }) {
   const t = useT();
   const detailKey = testDetailKey(detail);
-  const ok = result === 'ok';
   return (
-    <span className={`flex items-start gap-1.5 ${ok ? 'text-success' : 'text-danger'}`}>
-      <span className="material-symbols-outlined text-lg" aria-hidden>
-        {ok ? 'check_circle' : 'error'}
-      </span>
-      <span className="min-w-0">
-        <span className="block">{t(TEST_RESULT_KEYS[result])}</span>
-        {detailKey ? <span className="mt-0.5 block text-pretty text-xs text-text-secondary">{t(detailKey)}</span> : null}
-      </span>
-    </span>
+    <Notice tone={result === 'ok' ? 'success' : 'danger'}>
+      <span className="block">{t(TEST_RESULT_KEYS[result])}</span>
+      {detailKey ? <span className="mt-0.5 block text-pretty text-[0.8125rem] text-text-secondary">{t(detailKey)}</span> : null}
+    </Notice>
   );
 }

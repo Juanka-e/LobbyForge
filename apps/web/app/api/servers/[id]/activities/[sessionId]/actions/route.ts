@@ -363,7 +363,7 @@ async function handlePost(
     // A game played over voice: who is in its voice room (LiveKit) decides
     // whether a player may act, and whether a host who left it hands
     // hosting over (lazily, here — lib/activity-host.ts).
-    const voice = pluginRequiresVoice(plugin) ? await getVoiceRoomSnapshot(serverId, row.channelId) : null;
+    const voice = pluginRequiresVoice(plugin) ? await getVoiceRoomSnapshot(serverId, row.channelId, session.uid) : null;
     let hostUserId: string | null = row.createdBy ?? null;
     if (voice && !isTerminalSessionStatus(row.status)) {
       const host = await resolveActivityHost({
@@ -824,7 +824,16 @@ async function handlePost(
       );
     }
     return NextResponse.json(
-      { activity: { id: row.id, state: viewerState, status: row.status, timersDueAt: timersDueAtJson(outcome.timers) } },
+      {
+        activity: {
+          id: row.id,
+          state: viewerState,
+          status: outcome.row.status,
+          // Orders this answer among the live events (app/room/useActivitySession.ts).
+          revision: outcome.row.revision,
+          timersDueAt: timersDueAtJson(outcome.timers),
+        },
+      },
       { headers: { 'Cache-Control': 'no-store' } }
     );
   } catch {

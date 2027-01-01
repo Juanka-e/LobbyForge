@@ -3,14 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { I18nProvider } from '@/lib/i18n/client';
 import { providerPropsFor } from '@/lib/i18n/catalogue';
-import JoinPage from '../page';
+import JoinClient from '../JoinClient';
 
 const CODE = 'ABCD2345EFGH';
 const SERVER = '11111111-1111-4111-8111-111111111111';
 
 type Call = { url: string; method: string; body: unknown };
 let calls: Call[] = [];
-let mine: { request: { status: 'pending' | 'rejected'; retryAfter: string | null } | null } = { request: null };
+let mine: { member?: boolean; request: { status: 'pending' | 'rejected'; retryAfter: string | null } | null } = { request: null };
 let redeem: () => Response = () => Response.json({}, { status: 500 });
 let cancel: () => Response = () => Response.json({ cancelled: true });
 
@@ -60,7 +60,7 @@ afterEach(() => {
 function renderPage(locale = 'en') {
   return render(
     <I18nProvider {...providerPropsFor(locale)}>
-      <JoinPage params={Promise.resolve({ code: CODE })} />
+      <JoinClient code={CODE} communityName="My Community" />
     </I18nProvider>
   );
 }
@@ -111,6 +111,16 @@ describe('/join/[code] under an approval policy', () => {
     expect(screen.queryByRole('button', { name: 'Ask to join' })).toBeNull();
   });
 
+  it('a member gets the way in, not an invite to accept again', async () => {
+    stubFetch(false);
+    mine = { member: true, request: null };
+    renderPage();
+    const open = await screen.findByRole('link', { name: 'Open the community' });
+    expect(open.getAttribute('href')).toBe(`/lobby?server=${SERVER}`);
+    expect(screen.getByText('You are already a member of this server.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Accept invite' })).toBeNull();
+  });
+
   it('a plain server keeps the plain accept button and sends no body', async () => {
     stubFetch(false);
     redeem = () => Response.json({ membership: { serverId: SERVER, userId: 'user-1', roleId: 'r' } }, { status: 201 });
@@ -119,7 +129,7 @@ describe('/join/[code] under an approval policy', () => {
     await vi.waitFor(() => expect((accept as HTMLButtonElement).disabled).toBe(false));
     expect(screen.queryByLabelText('Message to the moderators (optional)')).toBeNull();
     fireEvent.click(accept);
-    expect(await screen.findByText('You are now a member of Game Night.')).toBeTruthy();
+    expect(await screen.findByText('Joined Game Night.')).toBeTruthy();
     expect(calls.find((c) => c.url.endsWith('/redeem'))!.body).toBeUndefined();
   });
 

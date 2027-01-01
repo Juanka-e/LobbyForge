@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '@/lib/i18n/client';
-import { initialOf } from '@/lib/initial';
+import { Avatar } from '@/components/Avatar';
 import { useProfileCard } from './ProfileCardProvider';
 import {
   PRESENCE_DESCRIPTION_KEYS,
@@ -65,7 +65,6 @@ export function LobbyPresenceMenu({
   const name = hasUser
     ? displayName.trim() || t('lobby.presence.you')
     : t('common.guest');
-  const initial = initialOf(name, { locale: t.locale });
   const subLabel = voiceLabel ?? t(PRESENCE_LABEL_KEYS[status]);
   // In the live lobby your avatar opens your own profile card (with Edit
   // profile and the status choice); the name beside it keeps opening this
@@ -74,18 +73,11 @@ export function LobbyPresenceMenu({
   const selfId = hasUser ? (profile?.currentUserId ?? null) : null;
   const avatarUrl = selfId ? (profile?.seedFor(selfId)?.avatarUrl ?? null) : null;
   const avatar = (
-    <span className="w-8 h-8 rounded-full bg-secondary-container relative flex-shrink-0 block">
-      <span className="absolute inset-0 overflow-hidden rounded-full flex items-center justify-center text-label-sm font-bold text-text-primary">
-        {avatarUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element -- same-origin avatar route
-          <img src={avatarUrl} alt="" className="size-full object-cover" />
-        ) : (
-          initial
-        )}
-      </span>
+    <span className="relative block size-8 flex-shrink-0">
+      <Avatar userId={selfId} name={name} avatarUrl={avatarUrl} locale={t.locale} size={32} />
       <span
         aria-label={t(PRESENCE_LABEL_KEYS[status])}
-        className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-surface-raised ${PRESENCE_DOT_CLASS[status]}`}
+        className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-surface-dim ${PRESENCE_DOT_CLASS[status]}`}
       />
     </span>
   );

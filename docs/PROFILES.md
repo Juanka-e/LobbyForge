@@ -306,7 +306,9 @@ reload. They now arrive live.
 - **`members:{serverId}`** is a new gateway topic (any member may subscribe;
   a kick, ban or role change re-checks it). Its events say WHO changed, never
   what, and the gateway forwards nothing but these three shapes
-  (`apps/ws-gateway/src/member-events.ts`):
+  (`apps/ws-gateway/src/member-events.ts`) — plus the lobby's bare
+  `channels-changed` and `apps-changed` ([REALTIME.md "Lobby
+  structure"](./REALTIME.md#lobby-structure)):
   - `members-changed { userIds }` — joined, or their profile, nickname,
     roles or timeout changed;
   - `members-removed { userIds }` — left, kicked or banned;
@@ -340,6 +342,17 @@ reload. They now arrive live.
   subscriber joining a topic that is already live, and the surface re-reads
   what it shows then. A rename made a moment after another member opened the
   lobby used to stay stale on their screen until a reload.
+
+### The members panel
+
+The panel on the right of the lobby groups members by role (roles shown
+separately), then online, bots and offline. Headings are 12px small caps,
+names 14px (both used to fall back to the page's 16px: `font-label-*` names
+a font family, not a size). A member who is around shows their custom
+status under the name, a guest says so on the same line, and someone in a
+voice room gets a small speaker glyph. The name carries the display role's
+colour; offline rows fade only the avatar and the status dot, so the text
+keeps its contrast in every theme.
 
 ## Privacy
 

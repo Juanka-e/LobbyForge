@@ -30,7 +30,7 @@ const WEBHOOK_ADDRESS_LIMIT: RateLimitConfig = { windowMs: 60_000, maxRequests: 
 /** Failed attempts (unknown id, wrong token, disabled) per client address. */
 const WEBHOOK_FAILED_LIMIT: RateLimitConfig = { windowMs: 60_000, maxRequests: 30 };
 const PATH = /^\/api\/webhooks\/([0-9a-fA-F-]{36})\/([^/]+)\/?$/;
-const UUID = z.string().uuid();
+const UUID = z.guid();
 
 /** Discord-style subset: unknown fields are ignored, not refused. */
 const PostSchema = z.object({

@@ -16,7 +16,7 @@ const noStore = { headers: { 'Cache-Control': 'no-store' } };
 const NOT_FOUND = (what: string) => NextResponse.json({ error: `${what} not found`, code: 'not_found' }, { status: 404 });
 
 async function loadServerBot(serverId: string, botId: string): Promise<BotRow | null> {
-  if (!z.string().uuid().safeParse(botId).success) return null;
+  if (!z.guid().safeParse(botId).success) return null;
   const bot = await getBotById(getDb(), botId);
   return bot && bot.serverId === serverId ? bot : null;
 }
@@ -29,7 +29,7 @@ async function prepare(req: Request, ctx: RouteContext) {
   if (!bot) return { ok: false as const, response: NOT_FOUND('Bot') };
   const manager = { uid: auth.manager.uid, isOwner: auth.manager.isOwner, permissions: auth.manager.permissions };
   const view = await loadChannelAccessView(bot, manager);
-  const channel = z.string().uuid().safeParse(channelId).success ? view.eligible.get(channelId.toLowerCase()) : undefined;
+  const channel = z.guid().safeParse(channelId).success ? view.eligible.get(channelId.toLowerCase()) : undefined;
   // A channel the manager cannot see is "not found" to them, like everywhere else.
   if (!channel || !channel.visible) return { ok: false as const, response: NOT_FOUND('Channel') };
   if (view.mode === 'all') {

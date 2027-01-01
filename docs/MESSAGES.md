@@ -1,13 +1,14 @@
 # Messages API — M12 / Phase 2
 
-The `messages` API is the third Phase 2 surface (after M10's servers API and M11's channels API). A message is a single text post in a channel — it is the unit of chat, replies, and (eventually) reactions and embeds.
+The `messages` API is the third Phase 2 surface (after M10's servers API and M11's channels API). A message is a single post in a channel — text, images or both — and the unit of chat, replies and reactions.
 
 This document covers:
 - The DB query helpers ([`packages/db/src/queries/messages.ts`](../packages/db/src/queries/messages.ts))
-- The five HTTP endpoints (list / create / get / patch / delete)
+- The five message endpoints (list / create / get / patch / delete)
+- [Replies](#replytoid-semantics), [reactions](#reactions), [attachments](#attachments), [search](#search) and [unread](#unread) — migration `0051`
 - The auth model (member-or-owner for reads, **author-or-owner** for mutations)
 - The relationship to M10 (servers) and M11 (channels)
-- The out-of-scope list (reactions, attachments, search, plugins, real-time)
+- The out-of-scope list
 
 ## Auth model
 
@@ -30,7 +31,7 @@ The owner override exists because moderation needs it: a server owner must be ab
 | Method | Path | Body | Description | Rate limit |
 |---|---|---|---|---|
 | `GET`    | `/api/servers/{id}/channels/{channelId}/messages`        | — | List messages in a channel, newest-first. Supports `?before=ISO` cursor and `?limit=N` (1-100, default 50). Soft-deleted messages are excluded. | 60 / min |
-| `POST`   | `/api/servers/{id}/channels/{channelId}/messages`        | `{ content, replyToId? }` | Create a message. `content` is 1-4000 chars (`MessageContentSchema`). | 30 / min |
+| `POST`   | `/api/servers/{id}/channels/{channelId}/messages`        | `{ content?, replyToId?, mentions?, attachmentIds? }` | Create a message. `content` is 1-4000 chars, or empty with at least one image. | 30 / min |
 | `GET`    | `/api/servers/{id}/channels/{channelId}/messages/{messageId}`   | — | Fetch a single message (soft-deleted returns 404). | 60 / min |
 | `PATCH`  | `/api/servers/{id}/channels/{channelId}/messages/{messageId}`   | `{ content?, pinned? }` | Partial update. Always stamps `editedAt`. | 30 / min |
 | `DELETE` | `/api/servers/{id}/channels/{channelId}/messages/{messageId}`   | — | **Soft delete** (sets `deletedAt`). | 10 / min |
@@ -46,8 +47,10 @@ characters are at most 12 000 bytes of UTF-8, so every valid message fits.
 
 ```ts
 interface CreateMessageBody {
-  content: string;          // 1..4000 chars, MessageContentSchema in @lobbyforge/core
+  content?: string;         // 1..4000 chars; may be empty (or only spaces → '') with attachmentIds
   replyToId?: string;       // uuid of an existing message in the SAME channel
+  mentions?: string[];      // docs/PROFILES.md "Mentions"
+  attachmentIds?: string[]; // ≤ 4 of the caller's own unposted uploads in this channel, in order
 }
 ```
 
@@ -58,7 +61,7 @@ The route enforces three things:
 
 1. The caller is a member of the server.
 2. The body passes zod validation (the `replyToId`, if present, is a valid uuid).
-3. The reply target, if present, is in the same channel — the DB helper rejects cross-channel replies with a 500 wrapped error.
+3. The reply target, if present, is in the same channel — anything else is a `400 invalid_reply`.
 
 ### Mention Everyone
 
@@ -94,19 +97,39 @@ interface PatchMessageBody {
 ### Common response shapes
 
 ```ts
-// Message JSON (toJson in route.ts)
+// Message JSON (messagesForViewer in lib/chat-message-view.ts)
 interface MessageJson {
   id: string;            // uuid
   channelId: string;     // uuid
-  userId: string | null; // null if the author was anonymized via ON DELETE SET NULL
-  content: string;       // 1..4000 chars
+  userId: string | null; // null: a bot, webhook or app wrote it, its author is gone, or the viewer blocked them
+  botId: string | null;
+  bot: { id; name; type; defaultName? } | null;
+  content: string;       // 1..4000 chars; '' for a message of images only
+  blocked?: boolean;     // GET and PATCH: the viewer blocked the author (see below)
   metadata: Record<string, unknown>;
   replyToId: string | null;
+  replyTo: null | {      // what it answers, as this viewer may see it
+    id: string;
+    userId: string | null;
+    authorName: string | null;  // nickname or name; the bot's, webhook's or app's name when there is no user
+    content: string;            // the first 200 characters; '' when deleted or blocked
+    deleted?: true;
+    blocked?: true;             // the viewer blocked its author: no name, no id, no words
+    hasAttachments?: true;
+  };
+  reactions: Array<{ emoji: string; count: number; me: boolean }>; // first used first
+  attachments: Array<{ id; filename; mimeType; sizeBytes; width; height; url }>; // url is same-origin
   createdAt: string;     // ISO-8601
   editedAt: string | null;   // ISO-8601 or null
   deletedAt: string | null;  // ISO-8601 or null — tombstoned, never returned by GET
 }
 ```
+
+**One projection.** Every way a message leaves the server — the list, one
+message, the answer to a post or an edit, search, and the lobby's server
+render — goes through `lib/chat-message-view.ts`, so the block rules cannot
+differ between them. A page costs one query per feature (replies, reactions,
+images, polls), never one per message.
 
 ### Status codes
 
@@ -114,12 +137,12 @@ interface MessageJson {
 |---:|---|
 | 200 | `GET` / `PATCH` success (PATCH also returns 200 for an empty patch) |
 | 201 | `POST` success |
-| 400 | Body fails zod validation (empty content, > 4000 chars, invalid `replyToId` uuid, an unknown field, client `metadata` → `metadata_not_allowed`) — or query string fails (`?before=not-a-date`, `?limit=abc`) — or `replyToId` names a message that does not exist or is in another channel (`invalid_reply`; it used to be a 500) |
+| 400 | Body fails zod validation (empty content, > 4000 chars, invalid `replyToId` uuid, an unknown field, client `metadata` → `metadata_not_allowed`) — or query string fails (`?before=not-a-date`, `?limit=abc`) — or `replyToId` names a message that does not exist or is in another channel (`invalid_reply`) — or an `attachmentIds` entry cannot be posted (`invalid_attachment`) |
 | 401 | Cookie missing or signature invalid |
 | 413 | `POST` / `PATCH` body over 16 KiB |
 | 403 | Caller is not a member (reads) or not the author/owner (mutations); `@everyone` / `@here` in the content without Mention Everyone |
 | 404 | Server not found, channel not found, channel doesn't belong to the URL's server, message not found, or message doesn't belong to the URL's channel |
-| 500 | Drizzle threw (wrapped with a sanitized message) — including the "reply target is in a different channel" case |
+| 500 | Drizzle threw (wrapped with a sanitized message) |
 | 503 | Cookie has no `uid` (DB not migrated / down) — see "503 contract" below |
 
 ### The 503 contract
@@ -134,17 +157,13 @@ The soft-delete column is what makes "edit history" feasible later — a `PATCH`
 
 ## `replyToId` semantics
 
-A reply target must be a message in the **same channel**. Cross-channel replies are rejected by the DB helper (`createMessage`):
+A reply target must be a message in the **same channel**; anything else is
+`400 invalid_reply`. Every message JSON carries `replyTo`, a preview of the
+target as the viewer may see it, so a client needs no second lookup.
 
-```ts
-if (target[0]?.channelId !== input.channelId) {
-  throw new Error('Reply target is in a different channel');
-}
-```
-
-This is the current rule, not a constraint in the schema. The schema's self-FK is just `messages.id` with `ON DELETE SET NULL`; a future iteration may relax this to allow cross-channel replies (Discord added the feature in 2022), but the route layer is the gate for now.
-
-`replyToId` is a **soft target**: if the reply target is soft-deleted, the helper still accepts the insert (the row is still in the table, just hidden from the list). The UI is responsible for rendering "(reply to deleted message)" or hiding the reply chip.
+`replyToId` is a **soft target**: a target that is deleted later stays named
+(`replyTo.deleted`, without its author and words). A target whose row is gone
+altogether leaves `replyTo: null`.
 
 ## `metadata` blob
 
@@ -172,7 +191,9 @@ same transaction as the poll. `GET …/messages` adds a `poll` field
 
 A viewer never reads the words of someone they blocked. `GET …/messages`
 and the server-rendered lobby replace such a message with a placeholder
-(`blocked: true`, no author, no content, `poll: null`). The live chat
+(`blocked: true`, no author, no content, no reply, no reactions, no images,
+`poll: null`; of its `metadata` only `$pinnedAt` is left). `GET …/messages/{id}`
+answers the same placeholder. The live chat
 (`LobbyLiveRoster`) applies the same rule to messages that arrive over the
 realtime feed and to the local echo, using the viewer's block list
 (`BlockListProvider`): the same placeholder, and **no desktop
@@ -188,6 +209,138 @@ channel and `SEND_MESSAGES` (the message route's send check), and not being
 timed out (`403 actor_timed_out`) — and the name shown is resolved on the
 server: the community nickname, else the account's display name (it used to
 be the session cookie's name, without the nickname and stale after a rename).
+
+## Reactions
+
+| Method | Path (under `…/messages/{messageId}`) | Answer | Rate limit |
+|---|---|---|---|
+| `PUT` | `/reactions/{emoji}` | `{ reactions }` — the message's, as the caller sees them | 90 / min with `DELETE` |
+| `DELETE` | `/reactions/{emoji}` | `{ reactions }` | |
+| `GET` | `/reactions/{emoji}` | `{ users: [{ id, displayName }] }` — first come first, at most 50, without people the caller blocked | 120 / min |
+
+`{emoji}` is exactly one Unicode emoji (recommended for interchange, so
+flags, skin tones and joined families count; text and custom images do not),
+URI-encoded. One typed without its emoji selector is stored with it, so ❤
+and ❤️ are one reaction. A message takes at most **20 different** emoji;
+joining one that is there is always possible. Both calls are idempotent.
+
+All three need to read the channel. Adding also needs **Add Reactions**
+(`add_reactions`), a verified email where that is required, and not being
+timed out. Taking one's own reaction back needs none of it.
+
+Migration `0051` gave `add_reactions` to every existing role that may send
+messages: the permission has been in the `@everyone` defaults all along but
+had no switch, so a role without it was never a decision. Roles that may not
+send messages are locked down on purpose and stay as they are. The switch is
+in the roles screen.
+
+| Status | `code` |
+|---:|---|
+| 400 | `invalid_emoji` |
+| 403 | `add_reactions_forbidden`, `timed_out` (with `until`), `author_blocked` (the caller blocked the message's author), or `{ error: "email_unverified" }` |
+| 404 | `message_not_found` |
+| 409 | `too_many_reactions` |
+
+A change is broadcast as `reaction_update` (docs/REALTIME.md "Chat events").
+
+## Attachments
+
+Images only: PNG, JPEG, GIF and WebP — never SVG. Upload first, then post.
+
+1. `POST …/channels/{channelId}/attachments` — the body is the image itself,
+   `Content-Type: image/…`, its name URI-encoded in `X-Filename`. Answers
+   `201 { attachment }`. 30 / min.
+2. `POST …/messages` with `attachmentIds`: one to four of them, in the order
+   they are shown.
+
+What an upload is, is read from its content and that is what it is stored and
+served as; the declared type only has to be one of the four. The name loses
+any path, control and text-reordering characters, and gets a true extension.
+Limits: 8 MB, sides up to 16 384 px, 50 megapixels.
+
+An upload can be posted only by the member who made it, only in that channel,
+only once, and within 24 hours; all of that is one `400 invalid_attachment`.
+Claiming the uploads and storing the message are one transaction. Uploads
+nobody posted are removed after 24 hours (`lib/chat-attachments.ts`; ordinary
+traffic triggers it, at most every 10 minutes per process).
+
+The bytes live in Postgres (`attachment_blobs`, a table of their own, so no
+list query touches them). Each member may keep 100 MiB of them
+(`LOBBYFORGE_CHAT_IMAGE_QUOTA_MB`), apart from the 24 MiB for avatars and
+banners (`lib/upload-quota.ts`); the daily upload budget counts both
+(`lib/upload-budget.ts`). Deleting a message deletes its images and frees the
+quota.
+
+| Status | `code` |
+|---:|---|
+| 400 | `invalid_image`, `image_dimensions` |
+| 403 | `guest_upload_forbidden`, `timed_out`, `{ error: "email_unverified" }`, or no permission to send |
+| 413 | `payload_too_large` (over 8 MB), `image_quota_exceeded` |
+| 415 | `unsupported_image_type` |
+| 429 | `upload_budget_exceeded`, or the rate limit |
+
+`GET …/channels/{channelId}/attachments/{attachmentId}` serves the bytes after
+the checks of the message they are in: reading the channel, the message not
+deleted, its author not blocked by the viewer. Before posting only the
+uploader sees it. Everything else is one `404 attachment_not_found`. The
+response is inert (`nosniff`, `Content-Disposition: inline`, a sandboxing CSP)
+and cached by the viewer's browser alone for 5 minutes, then revalidated
+(`ETag`) — so an image someone has already loaded can stay on their screen
+that long after access ends. 1200 / min.
+
+What a photo says about its owner is removed before it is stored
+(`lib/image-metadata.ts`): GPS position, camera, comments, edit history, and
+the previews or clips a phone appends. The picture is not re-encoded and keeps
+its orientation; `width` and `height` are those of the picture as shown. Bots and webhooks see an image-only message with empty
+`content`.
+
+**A reverse proxy has to let 8 MB through** on this path
+(`client_max_body_size` in nginx).
+
+## Search
+
+`GET /api/servers/{id}/messages/search?q=&pinned=&channelId=&before=&limit=` →
+`{ messages, hasMore }`, newest first. 60 / min.
+
+- `q`: 2 to 100 characters. Every word must appear in the message, in any
+  case; the Turkish ı, İ and i count as one letter. `%` and `_` are ordinary
+  characters.
+- `pinned=1`: only pinned messages. `q` may then be left out.
+- `channelId`: only that channel. `before`: an ISO date, the last result's
+  `createdAt`. `limit`: 1 to 50, default 25. As in the list, a page also
+  carries the messages that share its last one's millisecond.
+
+Each result is a listed message plus `channelId`, `channelName` and
+`authorName` (the bot's, webhook's or app's name when there is no user).
+
+Only text channels the caller can see are searched, and Read Message History
+is needed. Deleted messages and blocked authors are never found; direct
+messages are in another table and are never looked at. A channel the caller
+cannot read and one that does not exist are the same `404 channel_not_found`.
+
+Refusals: 400 `invalid_query`, `invalid_cursor`, `invalid_limit`; 403
+`read_history_forbidden`, `not_a_member`; 404 `channel_not_found`,
+`server_not_found`; 503 `search_timeout` (a search is stopped after 5 s).
+
+The trigram index that makes it fast needs the `pg_trgm` extension, which ships
+with Postgres. Migration `0051` creates both when it may; on a database that
+refuses, it says so and search still works by reading the channels' messages.
+
+## Unread
+
+- `GET /api/servers/{id}/unread` → `{ channels: [{ channelId, unread, mentions }] }`:
+  every text channel the caller may read, zeros included. 240 / min.
+- `POST …/channels/{channelId}/read` → `{ ok: true }`: read up to now. 240 / min.
+
+`unread` counts messages by others since the caller last read the channel,
+without deleted ones and blocked authors, and stops at 500. `mentions` is how
+many of those name the caller or, from a member, say `@everyone` / `@here`.
+A channel never opened counts from when the member joined — or from when `0051`
+ran, so an upgrade does not turn years of chat into unread.
+
+Posting and deleting send `unread-changed` on the community's members topic
+(docs/REALTIME.md): clients re-read their counts. Reading a channel does not
+signal the member's other devices.
 
 ## Direct messages
 
@@ -209,9 +362,9 @@ takes `{ content, replyToId? }` (strict) with the 16 KiB body cap above.
 anything else is `400`, and a channel id that is not a UUID is `404` (both
 used to reach Postgres and come back as a 500).
 
-## DB schema (no delta from M3)
+## DB schema
 
-The `messages` table was in the M3 schema; M12 just exercises it. The relevant indexes (already in the M3 migration):
+The `messages`, `reactions` and `attachments` tables are from M3. Migration `0051` added `attachments.channel_id` and `position`, `attachment_blobs`, `channel_read_states`, `memberships.unread_since`, and indexes for pinned messages and search. Older indexes:
 
 ```sql
 CREATE INDEX idx_messages_channel_created ON messages(channel_id, created_at DESC);
@@ -257,6 +410,10 @@ softDeleteMessage(db, messageId, now?)
 
 ## Testing
 
+Replies, reactions, attachments, search and unread are covered by
+`packages/db/src/__tests__/chat-completion.integration.test.ts` (real
+Postgres, with `TEST_DATABASE_URL`) and by the `__tests__` next to each route.
+
 `apps/web/app/api/servers/[id]/channels/[channelId]/messages/__tests__/messages.test.ts` covers all five endpoints with `vi.mock` for `@lobbyforge/db` and `@/lib/security-headers`:
 
 | Scenario | Expected status |
@@ -289,15 +446,10 @@ The cookie sent in each request is a real signed `lf_guest` (built via `buildGue
 
 ## Out of scope (deferred to later milestones)
 
-- **Reactions.** The `reactions` table is in the M3 schema; a `POST /api/servers/{id}/channels/{channelId}/messages/{messageId}/reactions` endpoint is M14. Today the `metadata` blob is the only way a UI can attach a reaction count, and no route writes to it.
-- **Attachments / file uploads.** The `attachments` table is in the M3 schema; the upload pipeline (S3-compatible storage, presigned URLs, MIME validation) is M15. The `metadata.attachments` key is reserved for that integration.
-- **Message search.** Full-text search across all messages in a server (or all servers a caller is a member of) is a Postgres `tsvector` index + a `GET /api/servers/{id}/messages?q=…` endpoint. M16+.
 - **Plugin-attached messages.** The `metadata.plugin` key is reserved for plugin payloads (Hushle game state, Quiz score update, etc.). The plugin SDK gains `MessageMetadataPatch` and `MessageMetadataRender` in M16.
-- **Real-time delivery.** Today's read path is "client polls `GET /api/messages?before=…`". The real-time layer (WebSocket / SSE / LiveKit data channels) is M17. The `metadata` blob is forward-compatible with the realtime layer's optimistic-update model.
 - **Audit logging for moderation actions.** "Owner X deleted user Y's message at T" is in the design notes; the `audit_log` table writes land with the M14 moderation pass.
 - **Edit history.** A `PATCH` is destructive. The "see older versions of an edited message" feature requires a `message_edits` table; M14+.
 - **Author anonymization on user delete.** The schema has `ON DELETE SET NULL` on `user_id`; the route layer renders `userId: null` as "Deleted User" once the M14 user-delete flow ships.
 - **Cross-channel replies.** Today rejected by the helper. The schema allows it; the route layer is the gate. M15 if Discord's pattern is worth copying.
 - **Bulk fetch.** "Give me the last 50 messages from 5 channels" is not in scope; the UI does N round-trips. M15 if the latency hurts.
-- **@-mentions / notifications.** Parsing `@username` out of the content, resolving it to a user, and dispatching a notification is M16. The content is stored as-is today.
 - **Rate-limit namespacing.** Today the per-channel limit is shared across all channels. A future iteration namespaces by `(channelId, action)` to prevent one chatty channel from starving the others.

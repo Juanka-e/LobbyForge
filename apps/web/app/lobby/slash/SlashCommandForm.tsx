@@ -323,9 +323,9 @@ export function SlashCommandForm({
       aria-labelledby={titleId}
       data-slash-form
       noValidate
-      className="z-10 bg-background px-4 pb-6 pt-2 sm:px-6"
+      className="flex-none bg-background px-4 pb-4"
     >
-      <div className="rounded-lg border border-primary/60 bg-surface-container-low shadow-sm">
+      <div className="rounded-xl border border-primary bg-surface-raised">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border-subtle px-3 py-2">
           <h2 id={titleId} className="font-mono text-sm font-semibold text-primary">
             /{command.name}
@@ -378,7 +378,7 @@ export function SlashCommandForm({
                   </div>
                   {isSwitch ? null : control(option, id, describedBy)}
                   {hint ? (
-                    <p id={hintId} className="mt-1 text-[11px] text-text-muted">
+                    <p id={hintId} className="mt-1 text-xs text-text-muted">
                       {option.description && rangeHint(t, option) ? `${option.description} · ${rangeHint(t, option)}` : hint}
                     </p>
                   ) : null}

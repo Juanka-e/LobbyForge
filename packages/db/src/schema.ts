@@ -238,6 +238,12 @@ export const memberships = pgTable('memberships', {
    */
   voiceMuted: boolean('voice_muted').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  /**
+   * 0051: messages before this are never "unread" in a channel the member
+   * has not opened yet — when they joined, or when 0051 ran for a
+   * membership older than unread channels.
+   */
+  unreadSince: timestamp('unread_since', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => ({
   uniqueServerUser: unique('memberships_server_id_user_id_unique').on(table.serverId, table.userId),
   serverUserIdx: index('idx_memberships_server_user').on(table.serverId, table.userId),
@@ -298,6 +304,19 @@ export const messages = pgTable('messages', {
   channelCreatedIdx: index('idx_messages_channel_created').on(table.channelId, table.createdAt),
   replyIdx: index('idx_messages_reply').on(table.replyToId).where(sql`reply_to_id IS NOT NULL`),
   botIdx: index('idx_messages_bot').on(table.botId).where(sql`bot_id IS NOT NULL`),
+  pinnedIdx: index('idx_messages_pinned').on(table.channelId, table.createdAt).where(sql`metadata ? '$pinnedAt'`),
+  // `idx_messages_content_search` (trigrams, 0051) lives in the migration SQL
+  // only: it is skipped where pg_trgm cannot be installed.
+}));
+
+// CHANNEL READ STATES (0051, docs/MESSAGES.md "Unread") — up to when a member
+// has read a channel. No row: `memberships.unread_since`.
+export const channelReadStates = pgTable('channel_read_states', {
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  channelId: uuid('channel_id').notNull().references(() => channels.id, { onDelete: 'cascade' }),
+  lastReadAt: timestamp('last_read_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => ({
+  pk: primaryKey({ columns: [table.userId, table.channelId] }),
 }));
 
 // MESSAGE POLLS (0047, docs/CHAT_POLLS.md) — a poll posted in a text or
@@ -898,21 +917,36 @@ export const reactions = pgTable('reactions', {
   messageIdx: index('idx_reactions_message').on(table.messageId),
 }));
 
-// ATTACHMENTS TABLE
+// ATTACHMENTS TABLE — images in chat (docs/MESSAGES.md "Attachments"). A row
+// without a message is an upload its author has not posted yet; it can only
+// be posted in `channelId`, and is removed after 24 hours.
 export const attachments = pgTable('attachments', {
   id: uuid('id').primaryKey().defaultRandom(),
   messageId: uuid('message_id').references(() => messages.id, { onDelete: 'cascade' }),
+  channelId: uuid('channel_id').references(() => channels.id, { onDelete: 'cascade' }),
+  /** Its place in the message. */
+  position: smallint('position').default(0).notNull(),
   uploadedBy: uuid('uploaded_by').references(() => users.id, { onDelete: 'set null' }),
   filename: varchar('filename', { length: 512 }).notNull(),
   mimeType: varchar('mime_type', { length: 128 }).notNull(),
   sizeBytes: bigint('size_bytes', { mode: 'number' }).notNull(),
+  /** `db:<id>`: the bytes are in `attachment_blobs`. */
   storagePath: text('storage_path').notNull(),
   width: integer('width'),
   height: integer('height'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => ({
   messageIdx: index('idx_attachments_message').on(table.messageId),
+  uploaderIdx: index('idx_attachments_uploader').on(table.uploadedBy),
+  unpostedIdx: index('idx_attachments_unposted').on(table.createdAt).where(sql`message_id IS NULL`),
 }));
+
+// ATTACHMENT BYTES (0051) — apart from `attachments`, so no list query can
+// pull an image along. Only `getAttachmentBytes` reads it.
+export const attachmentBlobs = pgTable('attachment_blobs', {
+  attachmentId: uuid('attachment_id').primaryKey().references(() => attachments.id, { onDelete: 'cascade' }),
+  bytes: bytea('bytes').notNull(),
+});
 
 // CARD PACKS TABLE — plugin-managed content packs (e.g. Hushle word decks).
 // A card_packs row is a single named pack; the actual cards live in

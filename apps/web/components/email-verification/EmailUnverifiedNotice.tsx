@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Button } from '@/components/ui/Button';
 import { useT } from '@/lib/i18n/client';
 import { isRestricted, RESTRICTED_ACTION_KEYS, type RestrictedAction } from './email-status';
 import { handleEmailUnverified, requestVerificationFocus, useEmailStatus } from './email-status-store';
@@ -25,6 +26,21 @@ export { handleEmailUnverified };
 export function useEmailRestriction({ enabled = true }: { enabled?: boolean } = {}) {
   const { status, loaded } = useEmailStatus({ enabled });
   return { restricted: isRestricted(status), status, loaded };
+}
+
+/**
+ * A restriction that also remembers a 403 `email_unverified` — and forgets
+ * it once the address is verified, so the control opens again by itself.
+ */
+export function useEmailLock(): { locked: boolean; refuse: () => void } {
+  const { restricted, status } = useEmailRestriction();
+  const [refused, setRefused] = useState(false);
+  const verified = status?.verified ?? false;
+  useEffect(() => {
+    if (verified) setRefused(false);
+  }, [verified]);
+  const refuse = useCallback(() => setRefused(true), []);
+  return { locked: restricted || refused, refuse };
 }
 
 /**
@@ -65,18 +81,14 @@ export default function EmailUnverifiedNotice({
       } ${className}`}
     >
       <span className="flex min-w-0 flex-1 items-start gap-2">
-        <span className="material-symbols-outlined text-[18px] text-ember" aria-hidden>
+        <span className="material-symbols-outlined text-[20px] text-ember" aria-hidden>
           lock
         </span>
         <span className="min-w-0 text-pretty">{t(RESTRICTED_ACTION_KEYS[action])}</span>
       </span>
-      <button
-        type="button"
-        onClick={verify.request}
-        className="shrink-0 rounded-md px-2 py-1 text-sm font-semibold text-primary transition-colors hover:bg-primary/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-      >
+      <Button size="sm" className="shrink-0" onClick={verify.request}>
         {t('emailVerification.action.verify')}
-      </button>
+      </Button>
       {verify.dialog}
     </div>
   );

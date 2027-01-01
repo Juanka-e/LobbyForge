@@ -26,13 +26,14 @@ import {
 } from '@/lib/api-auth';
 import { withApiSecurity } from '@/lib/security-headers';
 import { refuseTimedOutActor } from '@/lib/actor-timeout';
+import { publishAppsChanged } from '@/lib/member-bus';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 const AppSettingsSchema = z.object({
-  allowedChannelIds: z.array(z.string().uuid()).optional(),
-  allowedRoleIds: z.array(z.string().uuid()).optional(),
+  allowedChannelIds: z.array(z.guid()).optional(),
+  allowedRoleIds: z.array(z.guid()).optional(),
   defaultMaxPlayers: z.number().int().min(1).max(500).optional(),
   overflowPolicy: z.enum(['spectator', 'queue', 'split', 'reject']).optional(),
   /**
@@ -40,7 +41,7 @@ const AppSettingsSchema = z.object({
    * a text or announcement channel of this community. Absent or null: the
    * app posts nowhere.
    */
-  chatChannelId: z.string().uuid().nullable().optional(),
+  chatChannelId: z.guid().nullable().optional(),
 }).strict();
 
 const UpsertAppSchema = z.object({
@@ -183,6 +184,8 @@ async function handlePost(
     targetId: plugin.manifest.id,
     metadata: { enabled: install.enabled },
   }).catch((err) => console.error('[audit] app.upsert failed:', (err as Error).message));
+  // The lobbies' Activities lists follow without a reload (docs/REALTIME.md).
+  publishAppsChanged(serverId);
   // A disabled app runs nothing: its open sessions end (audited per session).
   if (!install.enabled) {
     await endAppSessions(getDb(), {
@@ -244,6 +247,7 @@ async function handleDelete(
     targetId: plugin.manifest.id,
     metadata: { deleted },
   }).catch((err) => console.error('[audit] app.uninstall failed:', (err as Error).message));
+  publishAppsChanged(serverId);
   // An uninstalled app runs nothing: its open sessions end (audited per
   // session). Done whether or not a row was deleted — a session can outlive
   // an install that is already gone.

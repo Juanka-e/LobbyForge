@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
-const IdSchema = z.string().uuid();
+const IdSchema = z.guid();
 
 function actorUserId(req: Request): string | null {
   const secret = process.env.LOBBYFORGE_SESSION_SECRET;

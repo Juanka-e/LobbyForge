@@ -150,7 +150,7 @@ export async function requireWebhookManager(
     const timedOut = await refuseTimedOutActor(serverId, uid, server.ownerUserId);
     if (timedOut) return { ok: false, response: timedOut };
   }
-  const channel = z.string().uuid().safeParse(channelId).success ? await getChannelById(getDb(), channelId) : null;
+  const channel = z.guid().safeParse(channelId).success ? await getChannelById(getDb(), channelId) : null;
   if (!channel || channel.serverId !== serverId) {
     return { ok: false, response: NextResponse.json({ error: 'Channel not found', code: 'not_found' }, { status: 404 }) };
   }

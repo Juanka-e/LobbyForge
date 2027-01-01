@@ -25,8 +25,12 @@ export interface DerivedAccent {
 
 /** WCAG AA for normal text. */
 const TARGET_CONTRAST = 4.5;
-/** The lightest surface the accent must read against on the light theme. */
-const LIGHT_SURFACE: Rgb = [255, 255, 255];
+const WHITE: Rgb = [255, 255, 255];
+/**
+ * The darkest surface the accent is used as ink on in the light theme
+ * (`--lf-surface-container`): readable here is readable on white too.
+ */
+const LIGHT_SURFACE: Rgb = [230, 234, 242];
 
 type Rgb = [number, number, number];
 
@@ -68,19 +72,47 @@ export function contrastRatio(a: Rgb, b: Rgb): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-function scale(rgb: Rgb, factor: number): Rgb {
-  return [rgb[0] * factor, rgb[1] * factor, rgb[2] * factor];
+function toHsl([r, g, b]: Rgb): [number, number, number] {
+  const [rn, gn, bn] = [r / 255, g / 255, b / 255];
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  const d = max - min;
+  if (d === 0) return [0, 0, l];
+  const s = d / (1 - Math.abs(2 * l - 1));
+  const h = max === rn ? ((gn - bn) / d + 6) % 6 : max === gn ? (bn - rn) / d + 2 : (rn - gn) / d + 4;
+  return [h, s, l];
+}
+
+function fromHsl([h, s, l]: [number, number, number]): Rgb {
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs((h % 2) - 1));
+  const m = l - c / 2;
+  const [r, g, b] = (
+    [
+      [c, x, 0],
+      [x, c, 0],
+      [0, c, x],
+      [0, x, c],
+      [x, 0, c],
+      [c, 0, x],
+    ] as Rgb[]
+  )[Math.floor(h) % 6]!;
+  return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
 }
 
 /**
- * Darken toward black in small steps until the colour reads against
- * `against`, keeping the hue. Gives up at black, which always passes.
+ * Lower the lightness in small steps until the colour reads against
+ * `against`, keeping hue and saturation: scaling the channels instead
+ * turned the ice blue into a grey that looked disabled on white. Saturation
+ * is capped a little so a pastel does not come out neon.
  */
 function darkenUntilReadable(rgb: Rgb, against: Rgb): Rgb {
-  let current = rgb;
-  for (let step = 0; step < 24; step += 1) {
+  if (contrastRatio(rgb, against) >= TARGET_CONTRAST) return rgb;
+  const [h, s, start] = toHsl(rgb);
+  for (let l = start; l > 0; l -= 0.01) {
+    const current = fromHsl([h, Math.min(s, 0.78), l]);
     if (contrastRatio(current, against) >= TARGET_CONTRAST) return current;
-    current = scale(current, 0.9);
   }
   return [0, 0, 0];
 }
@@ -92,7 +124,7 @@ function darkenUntilReadable(rgb: Rgb, against: Rgb): Rgb {
  */
 function foregroundFor(rgb: Rgb): string {
   const dark: Rgb = [7, 16, 30];
-  return contrastRatio(rgb, dark) >= contrastRatio(rgb, LIGHT_SURFACE) ? '#07101e' : '#ffffff';
+  return contrastRatio(rgb, dark) >= contrastRatio(rgb, WHITE) ? '#07101e' : '#ffffff';
 }
 
 /**

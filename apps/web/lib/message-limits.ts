@@ -7,3 +7,6 @@
  * handler parses it. The default limit of `withApiSecurity` is 1 MiB.
  */
 export const MESSAGE_BODY_MAX_BYTES = 16 * 1024;
+
+/** Most characters in one message, channel or direct (`MessageContentSchema` in @lobbyforge/core). */
+export const MESSAGE_MAX_CHARS = 4000;

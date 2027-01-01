@@ -29,5 +29,5 @@ async function handleGet(req: Request): Promise<NextResponse> {
 
 export const GET = withApiSecurity(handleGet, {
   allowedMethods: ['GET'],
-  rateLimit: { identifier: 'username-availability', config: { windowMs: 60_000, maxRequests: 60 } },
+  rateLimit: { identifier: 'username-availability', config: { windowMs: 60_000, maxRequests: 60 }, per: 'address' },
 });

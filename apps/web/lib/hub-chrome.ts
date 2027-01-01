@@ -25,7 +25,7 @@ const OWN_CHROME_EXACT = new Set([
   '/setup',
   '/developers',
 ]);
-const OWN_CHROME_PREFIXES = ['/lobby', '/admin', '/settings', '/servers/', '/developers/'];
+const OWN_CHROME_PREFIXES = ['/lobby', '/admin', '/settings', '/servers/', '/developers/', '/join/'];
 
 /**
  * Official-hub pages drawn in the hub chrome. `/discover` and `/instances`

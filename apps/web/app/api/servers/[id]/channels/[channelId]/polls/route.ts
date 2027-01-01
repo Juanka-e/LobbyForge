@@ -166,5 +166,5 @@ async function handlePost(
 // The same budget as POST .../messages — a poll is a message.
 export const POST = withApiSecurity(handlePost, {
   allowedMethods: ['POST'],
-  rateLimit: { identifier: 'messages-create', config: { windowMs: 60_000, maxRequests: 30 } },
+  rateLimit: { identifier: 'messages-create', config: { windowMs: 60_000, maxRequests: 30 }, per: 'person' },
 });

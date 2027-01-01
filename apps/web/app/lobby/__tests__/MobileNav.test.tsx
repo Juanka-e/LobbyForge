@@ -181,14 +181,15 @@ describe('lobby sidebar markup', () => {
     const source = readFileSync(join(process.cwd(), 'app', 'lobby', 'page.tsx'), 'utf8');
     const sidebar = source.slice(source.indexOf('async function Sidebar('), source.indexOf('function buildKnownNames('));
     expect(sidebar).not.toMatch(/className="[^"]*hidden md:flex/);
-    expect(sidebar).toMatch(/className="flex w-\[240px\]/);
+    expect(sidebar).toMatch(/className="[^"]*flex h-full w-\[260px\]/);
   });
 
   it('leaves room for the phone menu button in every centre-column header', () => {
     for (const file of ['LobbyMainArea.tsx', 'LobbyDmView.tsx', 'LobbyActivityView.tsx']) {
-      const header = readFileSync(join(process.cwd(), 'app', 'lobby', file), 'utf8').match(/<header className="h-16 ([^"]*)"/);
-      expect(header?.[1], file).toMatch(/(^|\s)pl-16(\s|$)/);
-      expect(header?.[1], file).toMatch(/md:pl-6/);
+      const header = readFileSync(join(process.cwd(), 'app', 'lobby', file), 'utf8').match(/<header className="([^"]*)"/);
+      expect(header?.[1], file).toMatch(/(^|\s)h-14(\s|$)/);
+      expect(header?.[1], file).toMatch(/(^|\s)pl-14(\s|$)/);
+      expect(header?.[1], file).toMatch(/md:pl-4/);
     }
   });
 });

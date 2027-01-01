@@ -7,7 +7,7 @@ import { buttonOutline, buttonPrimary } from '@/app/(marketing)/_components/styl
 import { useT } from '@/lib/i18n/client';
 import EmailUnverifiedNotice, {
   handleEmailUnverified,
-  useEmailRestriction,
+  useEmailLock,
 } from '@/components/email-verification/EmailUnverifiedNotice';
 
 export default function CreateInstanceForm() {
@@ -17,31 +17,35 @@ export default function CreateInstanceForm() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   // EMAIL.md §4.2: creating a community needs a verified email in `required` mode.
-  const emailLock = useEmailRestriction();
-  const [emailRefused, setEmailRefused] = useState(false);
-  const locked = emailLock.restricted || emailRefused;
+  const emailLock = useEmailLock();
+  const locked = emailLock.locked;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving || locked) return;
     setSaving(true);
     setError(null);
-    const response = await fetch('/api/servers', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name }),
-    });
-    const body = (await response.json().catch(() => ({}))) as {
-      error?: string;
-      server?: { id: string };
-    };
+    let response: Response;
+    try {
+      response = await fetch('/api/servers', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: name.trim() }),
+      });
+    } catch {
+      setError(t('shell.profile.error.network'));
+      setSaving(false);
+      return;
+    }
+    const body = (await response.json().catch(() => ({}))) as { server?: { id: string } };
     if (handleEmailUnverified(response.status, body)) {
-      setEmailRefused(true);
+      emailLock.refuse();
       setSaving(false);
       return;
     }
     if (!response.ok || !body.server) {
-      setError(body.error ?? t('hub.instances.new.failed'));
+      setError(t('hub.instances.new.failed'));
       setSaving(false);
       return;
     }

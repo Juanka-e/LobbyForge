@@ -78,7 +78,7 @@ async function handlePost(req: Request, ctx: RouteContext): Promise<NextResponse
     return NextResponse.json({ ...body, code: 'rate_limited' }, { status: 429, headers: limited.headers });
   }
 
-  if (!z.string().uuid().safeParse(commandId).success) return error(404, 'command_not_found', 'Command not found');
+  if (!z.guid().safeParse(commandId).success) return error(404, 'command_not_found', 'Command not found');
 
   // 1. Membership + channel visibility + SEND_MESSAGES, then timeouts.
   const access = await authorizeChannelMessageAccess({ userId: uid, serverId, channelId, operation: 'send' });

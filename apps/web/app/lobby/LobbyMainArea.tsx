@@ -9,14 +9,18 @@ import { LobbyLiveRoster } from './LobbyLiveRoster';
 import { LobbyComposer } from './LobbyComposer';
 import { useT } from '@/lib/i18n/client';
 import { isInVoiceRoom } from '@/lib/voice-connection';
-import { initialOf } from '@/lib/initial';
 import type { LobbyAdminLinks } from '@/lib/admin-sections';
 import { BotAvatar, BotBadge } from './BotIdentity';
 import { WebhookAvatar, WebhookBadge } from './WebhookIdentity';
 import { AppAvatar, AppBadge } from './AppIdentity';
 import { InteractionAnnouncer, InteractionHeader } from './slash/InteractionRows';
 import { useUserInteractionFeed } from './slash/useUserInteractionFeed';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
+import { Avatar } from '@/components/Avatar';
+import { channelIcon, type ChannelKind } from './channel-kind';
+import { setChannelMuted, useMutedChannels } from './channel-mute';
+import { toggleMembersPanel, useMembersPanel } from './members-panel-state';
+import { SearchPanel, type SearchHit } from './SearchPanel';
 import type { ChatPollView } from '@/lib/chat-polls';
 
 /**
@@ -51,6 +55,7 @@ interface Channel {
   id: string;
   name: string;
   category: 'text' | 'voice';
+  kind?: ChannelKind;
   /** Text or announcement: polls can be posted here. */
   pollable?: boolean;
   /** The topic an admin set; null = none. */
@@ -69,6 +74,7 @@ interface LobbyData {
   messages: ChatMessage[];
   isLive: boolean;
   canManageMessages: boolean;
+  canAddReactions?: boolean;
   /** Settings links resolved for this viewer (null: draw no control). */
   adminLinks: Pick<LobbyAdminLinks, 'appSettings'>;
   canStartActivities?: boolean;
@@ -109,9 +115,9 @@ function LobbyMainAreaLive({ data }: { data: LobbyData }) {
   // Ephemeral bot answers reach this member on their own topic, whatever
   // the centre column is showing.
   useUserInteractionFeed(data.isLive ? data.currentUserId : null);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [showPinned, setShowPinned] = useState(false);
-  const [notificationsMuted, setNotificationsMuted] = useState(false);
+  const [panel, setPanel] = useState<'search' | 'pinned' | null>(null);
+  // A search result to land on; its channel may still have to open.
+  const [jump, setJump] = useState<{ channelId: string; messageId: string; createdAt: string; nonce: number } | null>(null);
   // In the room — connected, or LiveKit reconnecting: a network blip must
   // not close the full-screen voice view (the footer says "Reconnecting...").
   const inVoice = isInVoiceRoom(voice.connectionState) && !!voice.activeChannelId;
@@ -142,23 +148,29 @@ function LobbyMainAreaLive({ data }: { data: LobbyData }) {
     [data.textChannels, data.voiceChannels]
   );
 
-  useEffect(() => {
-    if (!activeChannelId) return;
-    try {
-      setNotificationsMuted(window.localStorage.getItem(`lf-channel-muted:${activeChannelId}`) === 'true');
-    } catch {
-      setNotificationsMuted(false);
-    }
-  }, [activeChannelId]);
+  const mutedKey = useMemo(() => (activeChannelId ? [activeChannelId] : []), [activeChannelId]);
+  const notificationsMuted = useMutedChannels(mutedKey).size > 0;
+  const avatars = useMemo(() => new Map((members ?? []).map((m) => [m.id, m.avatarUrl ?? null])), [members]);
 
-  function toggleChannelNotifications() {
-    setNotificationsMuted((current) => {
-      const next = !current;
-      if (activeChannelId) {
-        try { window.localStorage.setItem(`lf-channel-muted:${activeChannelId}`, String(next)); } catch { /* local preference */ }
-      }
-      return next;
-    });
+  // "Pinned" is about one channel; opening another closes it.
+  useEffect(() => {
+    setPanel((current) => (current === 'pinned' ? null : current));
+    // So does a jump the reader left before it landed.
+    setJump((current) => (current && current.channelId !== activeChannelId ? null : current));
+  }, [activeChannelId]);
+  // Once: the chat is built anew whenever its channel is opened, and would jump again.
+  const jumpHandled = useCallback(() => setJump(null), []);
+  const jumpCount = useRef(0);
+
+  function jumpTo(hit: SearchHit) {
+    jumpCount.current += 1;
+    setJump({ channelId: hit.channelId, messageId: hit.id, createdAt: hit.createdAt, nonce: jumpCount.current });
+    if (hit.channelId !== activeChannelId) {
+      const target = data.textChannels.find((c) => c.id === hit.channelId);
+      voice.setActiveTextChannel(hit.channelId, target?.name ?? hit.channelName);
+    }
+    // On a phone the panel covers the chat it points at.
+    if (typeof window.matchMedia === 'function' && !window.matchMedia('(min-width: 640px)').matches) setPanel(null);
   }
 
   // The centre column is the single work surface: a conversation or the
@@ -193,24 +205,24 @@ function LobbyMainAreaLive({ data }: { data: LobbyData }) {
 
   if (inVoice && voice.mainViewMode === 'voice' && voice.activeChannelId) {
     return (
-      <main className="flex-1 flex flex-col bg-background min-w-0 relative animate-fade-in-up">
+      <main className="relative flex min-w-0 flex-1 flex-col bg-background">
         <LobbyVoiceView channelId={voice.activeChannelId} channelName={voiceChannelName} />
       </main>
     );
   }
 
   return (
-    <main className="flex-1 flex flex-col bg-background min-w-0 relative text-[14px] animate-fade-in-up">
+    <main className="relative flex min-w-0 flex-1 flex-col bg-background text-[14px]">
       <ChannelHeader
         channelName={channelName}
+        kind={activeTextChannel?.kind}
         topic={activeTextChannel?.topic ?? null}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        showPinned={showPinned}
-        onTogglePinned={() => setShowPinned((value) => !value)}
+        panel={panel}
+        onPanel={(next) => setPanel((current) => (current === next ? null : next))}
         notificationsMuted={notificationsMuted}
-        onToggleNotifications={toggleChannelNotifications}
-        serverId={data.serverId}
+        onToggleNotifications={() => {
+          if (activeChannelId) setChannelMuted(activeChannelId, !notificationsMuted);
+        }}
         voiceChannelId={voice.activeChannelId ?? data.activeVoiceChannel?.id ?? null}
         onOpenActivities={(channelId) =>
           voice.openActivities({
@@ -221,7 +233,25 @@ function LobbyMainAreaLive({ data }: { data: LobbyData }) {
           })
         }
       />
-      <MessagesArea data={data} activeChannelId={activeChannelId} channelName={channelName} searchQuery={searchQuery} showPinned={showPinned} />
+      {panel && data.serverId ? (
+        <SearchPanel
+          key={panel}
+          serverId={data.serverId}
+          mode={panel}
+          channelId={activeChannelId}
+          channelName={channelName}
+          avatarFor={(userId) => avatars.get(userId) ?? null}
+          onJump={jumpTo}
+          onClose={() => setPanel(null)}
+        />
+      ) : null}
+      <MessagesArea
+        data={data}
+        activeChannelId={activeChannelId}
+        channelName={channelName}
+        jumpTo={jump && jump.channelId === activeChannelId ? jump : null}
+        onJumpHandled={jumpHandled}
+      />
       <LobbyComposer
         channelName={channelName}
         serverId={data.serverId}
@@ -239,13 +269,10 @@ function LobbyMainAreaLive({ data }: { data: LobbyData }) {
 /** Demo mode — no voice provider, no hooks violations. */
 function LobbyMainAreaDemo({ data }: { data: LobbyData }) {
   const channelName = data.activeTextChannel?.name ?? 'general';
-  const [searchQuery, setSearchQuery] = useState('');
-  const [showPinned, setShowPinned] = useState(false);
-  const [notificationsMuted, setNotificationsMuted] = useState(false);
   return (
-    <main className="flex-1 flex flex-col bg-background min-w-0 relative text-[14px] animate-fade-in-up">
-      <ChannelHeader channelName={channelName} topic={data.activeTextChannel?.topic ?? null} searchQuery={searchQuery} onSearchChange={setSearchQuery} showPinned={showPinned} onTogglePinned={() => setShowPinned((value) => !value)} notificationsMuted={notificationsMuted} onToggleNotifications={() => setNotificationsMuted((value) => !value)} serverId={data.serverId} voiceChannelId={data.activeVoiceChannel?.id ?? null} />
-      <MessagesArea data={data} activeChannelId={data.activeTextChannel?.id ?? null} channelName={channelName} searchQuery={searchQuery} showPinned={showPinned} />
+    <main className="relative flex min-w-0 flex-1 flex-col bg-background text-[14px]">
+      <ChannelHeader channelName={channelName} topic={data.activeTextChannel?.topic ?? null} />
+      <MessagesArea data={data} activeChannelId={data.activeTextChannel?.id ?? null} channelName={channelName} jumpTo={null} />
       <LobbyComposer
         channelName={channelName}
         serverId={data.serverId}
@@ -257,83 +284,138 @@ function LobbyMainAreaDemo({ data }: { data: LobbyData }) {
   );
 }
 
+/** The open channel, and the tools that act on it. The demo lobby has no tools. */
 function ChannelHeader({
   channelName,
-  searchQuery,
-  onSearchChange,
-  showPinned,
-  onTogglePinned,
-  notificationsMuted,
-  onToggleNotifications,
-  serverId,
-  voiceChannelId,
-  onOpenActivities,
+  kind,
   topic = null,
+  panel = null,
+  onPanel,
+  notificationsMuted = false,
+  onToggleNotifications,
+  voiceChannelId = null,
+  onOpenActivities,
 }: {
   channelName: string;
+  kind?: ChannelKind;
   /** The channel's own topic; nothing is shown without one. */
   topic?: string | null;
-  searchQuery: string;
-  onSearchChange: (value: string) => void;
-  showPinned: boolean;
-  onTogglePinned: () => void;
-  notificationsMuted: boolean;
-  onToggleNotifications: () => void;
-  serverId: string | null;
-  voiceChannelId: string | null;
+  panel?: 'search' | 'pinned' | null;
+  onPanel?: (panel: 'search' | 'pinned') => void;
+  notificationsMuted?: boolean;
+  onToggleNotifications?: () => void;
+  voiceChannelId?: string | null;
   onOpenActivities?: (channelId: string) => void;
 }) {
   const t = useT();
+  const members = useMembersPanel();
   return (
-    <header className="h-16 pl-16 pr-6 md:pl-6 flex items-center justify-between gap-2 border-b border-border-subtle bg-surface-dim/80 backdrop-blur-md z-10 sticky top-0 shadow-sm">
-      <div className="flex min-w-0 items-center gap-3">
-        <span className="material-symbols-outlined flex-none text-[24px] text-text-secondary" aria-hidden>tag</span>
-        <h2 className="min-w-0 truncate font-body-lg font-bold text-text-primary" title={channelName}>{channelName}</h2>
+    <header className="sticky top-0 z-10 flex h-14 flex-none items-center justify-between gap-2 border-b border-border-subtle bg-background pl-14 pr-2 md:pl-4">
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="material-symbols-outlined flex-none text-[22px] text-text-muted" aria-hidden>{channelIcon(kind)}</span>
+        <h2 className="min-w-0 flex-none max-w-full truncate text-[15px] font-semibold text-text-primary" title={channelName}>{channelName}</h2>
         {topic ? (
           <>
-            <div className="mx-2 hidden h-4 w-[1px] flex-none bg-border-subtle md:block" />
-            <p className="hidden min-w-0 truncate font-label-sm text-text-secondary md:block" title={topic} data-testid="channel-topic">
+            <div className="mx-1.5 hidden h-5 w-px flex-none bg-border-strong md:block" />
+            <p className="hidden min-w-0 truncate text-[13px] text-text-secondary md:block" title={topic} data-testid="channel-topic">
               {topic}
             </p>
           </>
         ) : null}
       </div>
-      <div className="flex flex-none items-center gap-4">
-        {/* Opens the activities hub in the centre column — it used to
-            navigate to the developer-facing /room page. */}
-        {serverId && voiceChannelId ? (
-          <button
-            type="button"
-            onClick={() => onOpenActivities?.(voiceChannelId)}
+      <div className="flex flex-none items-center gap-0.5">
+        {voiceChannelId && onOpenActivities ? (
+          <HeaderButton
+            icon="stadia_controller"
             title={t('lobbyMain.channel.activitiesTitle')}
-            className="flex items-center gap-1.5 rounded-md bg-primary/10 px-2.5 py-1.5 text-xs font-medium text-primary hover:bg-primary/20 transition-colors"
-          >
-            <span className="material-symbols-outlined text-[16px]">stadia_controller</span>
-            <span className="hidden sm:inline">{t('lobbyMain.activities.title')}</span>
-          </button>
-        ) : null}
-        <button type="button" onClick={onToggleNotifications} title={notificationsMuted ? t('lobbyMain.channel.notificationsEnable') : t('lobbyMain.channel.notificationsMute')} aria-label={notificationsMuted ? t('lobbyMain.channel.notificationsEnable') : t('lobbyMain.channel.notificationsMute')} className={notificationsMuted ? 'text-danger hover:text-danger/80' : 'hover:text-text-primary transition-colors text-text-secondary'}>
-          <span className="material-symbols-outlined" aria-hidden>{notificationsMuted ? 'notifications_off' : 'notifications'}</span>
-        </button>
-        <button type="button" onClick={onTogglePinned} aria-pressed={showPinned} title={showPinned ? t('lobbyMain.channel.showAll') : t('lobbyMain.channel.showPinned')} aria-label={t('lobbyMain.channel.showPinned')} className={showPinned ? 'text-primary' : 'hover:text-text-primary transition-colors text-text-secondary'}>
-          <span className="material-symbols-outlined" aria-hidden>push_pin</span>
-        </button>
-        <div className="relative hidden lg:block w-48">
-          <span className="material-symbols-outlined absolute left-2 top-1/2 -translate-y-1/2 text-[18px] text-text-secondary">search</span>
-          <input
-            className="w-full bg-surface-container border border-border-subtle rounded-md py-1 pl-8 pr-2 text-label-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all"
-            placeholder={t('lobbyMain.channel.search')}
-            type="text"
-            value={searchQuery}
-            onChange={(event) => onSearchChange(event.target.value)}
+            label={t('lobbyMain.activities.title')}
+            onClick={() => onOpenActivities(voiceChannelId)}
           />
-        </div>
+        ) : null}
+        {onToggleNotifications ? (
+          <HeaderButton
+            icon={notificationsMuted ? 'notifications_off' : 'notifications'}
+            label={notificationsMuted ? t('lobbyMain.channel.notificationsEnable') : t('lobbyMain.channel.notificationsMute')}
+            className="hidden sm:grid"
+            onClick={onToggleNotifications}
+          />
+        ) : null}
+        {onPanel ? (
+          <>
+            <HeaderButton icon="push_pin" label={t('lobbyMain.channel.showPinned')} pressed={panel === 'pinned'} onClick={() => onPanel('pinned')} />
+            <HeaderButton icon="search" label={t('lobby.search.title')} pressed={panel === 'search'} onClick={() => onPanel('search')} />
+            <HeaderButton
+              icon="group"
+              label={t('lobby.members.toggle')}
+              pressed={members.docked}
+              className="hidden lg:grid"
+              onClick={toggleMembersPanel}
+            />
+            {/* Over the chat on narrow screens, where "docked" means nothing. */}
+            <HeaderButton
+              icon="group"
+              label={t('lobby.members.show')}
+              className="grid lg:hidden"
+              onClick={toggleMembersPanel}
+            />
+          </>
+        ) : null}
       </div>
     </header>
   );
 }
 
-function MessagesArea({ data, activeChannelId, channelName, searchQuery, showPinned }: { data: LobbyData; activeChannelId: string | null; channelName: string; searchQuery: string; showPinned: boolean }) {
+function HeaderButton({
+  icon,
+  label,
+  title = label,
+  pressed,
+  className = 'grid',
+  onClick,
+}: {
+  icon: string;
+  label: string;
+  title?: string;
+  /** A toggle's state; left out for a plain button. */
+  pressed?: boolean;
+  className?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={pressed}
+      aria-label={label}
+      title={title}
+      className={`size-9 flex-none place-items-center rounded-lg transition-colors hover:bg-surface-container hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${
+        pressed ? 'text-text-primary' : 'text-text-secondary'
+      } ${className}`}
+    >
+      <span
+        className="material-symbols-outlined text-[20px]"
+        style={pressed ? { fontVariationSettings: "'FILL' 1" } : undefined}
+        aria-hidden
+      >
+        {icon}
+      </span>
+    </button>
+  );
+}
+
+function MessagesArea({
+  data,
+  activeChannelId,
+  channelName,
+  jumpTo,
+  onJumpHandled,
+}: {
+  data: LobbyData;
+  activeChannelId: string | null;
+  channelName: string;
+  jumpTo: { messageId: string; createdAt: string; nonce: number } | null;
+  onJumpHandled?: () => void;
+}) {
   const liveMembers = useLiveMembers()?.members;
   const members = liveMembers ?? data.members;
   const knownNames = useMemo(() => {
@@ -347,12 +429,8 @@ function MessagesArea({ data, activeChannelId, channelName, searchQuery, showPin
     return names;
   }, [data.currentUserId, data.currentDisplayName, data.messages, members]);
 
-  // When switching channels, we show the SSR messages for the initial
-  // channel, and for other channels we show a loading state until the
-  // LobbyLiveRoster's WS subscription picks up new messages. In a future
-  // iteration, we'd fetch messages for the newly selected channel here.
   if (data.isLive && data.serverId && activeChannelId) {
-    // Only pass SSR messages if the active channel matches the SSR one.
+    // The page rendered one channel's messages; any other loads its own.
     const isInitialChannel = activeChannelId === data.activeTextChannel?.id;
     return (
       <LobbyLiveRoster
@@ -366,15 +444,16 @@ function MessagesArea({ data, activeChannelId, channelName, searchQuery, showPin
           initialMessages: isInitialChannel ? data.messages : [],
           knownNames,
           canManageMessages: data.canManageMessages,
+          canAddReactions: data.canAddReactions,
         }}
-        searchQuery={searchQuery}
-        showPinned={showPinned}
+        jumpTo={jumpTo}
+        onJumpHandled={onJumpHandled}
       />
     );
   }
   return (
-    <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6 flex flex-col-reverse">
-      {data.messages.filter((message) => (!showPinned || message.pinned) && (!searchQuery.trim() || `${message.author} ${message.body}`.toLocaleLowerCase().includes(searchQuery.trim().toLocaleLowerCase()))).map((m) => (
+    <div className="flex-1 overflow-y-auto flex flex-col-reverse gap-4 px-4 py-4">
+      {data.messages.map((m) => (
         <Message key={m.id} message={m} />
       ))}
       <ChannelWelcome channelName={data.activeTextChannel?.name ?? 'general'} />
@@ -391,15 +470,15 @@ function Message({ message }: { message: ChatMessage }) {
           <span className="material-symbols-outlined text-danger text-[20px]">block</span>
         </div>
         <div className="flex flex-col w-full">
-          <span className="font-label-sm font-medium text-text-muted">{t('lobbyMain.chat.blockedUser')}</span>
-          <p className="font-body-md text-text-muted mt-1 italic">{message.body}</p>
+          <span className="text-[14px] font-medium text-text-muted">{t('lobbyMain.chat.blockedUser')}</span>
+          <p className="mt-0.5 text-[14px] text-text-muted">{message.body}</p>
         </div>
       </div>
     );
   }
   const authorColorClass = message.authorColor === 'primary' ? 'text-primary' : 'text-text-primary';
   return (
-    <div data-chat-message data-bot-message={message.bot ? 'true' : undefined} data-webhook-message={message.webhook ? 'true' : undefined} data-app-message={message.app ? 'true' : undefined} className="flex gap-4 group hover:bg-surface-container/30 p-2 -mx-2 rounded-lg transition-colors">
+    <div data-chat-message data-bot-message={message.bot ? 'true' : undefined} data-webhook-message={message.webhook ? 'true' : undefined} data-app-message={message.app ? 'true' : undefined} className="flex gap-4">
       {message.bot ? (
         <BotAvatar size="md" className="mt-1" />
       ) : message.webhook ? (
@@ -407,8 +486,8 @@ function Message({ message }: { message: ChatMessage }) {
       ) : message.app ? (
         <AppAvatar className="mt-1" />
       ) : (
-        <div data-chat-avatar className="chat-avatar w-10 h-10 rounded-full bg-secondary-container flex-shrink-0 mt-1 flex items-center justify-center font-bold text-text-primary">
-          {initialOf(message.author, { locale: t.locale })}
+        <div data-chat-avatar className="chat-avatar mt-0.5 flex-none">
+          <Avatar userId={message.authorId} name={message.author} locale={t.locale} size={40} />
         </div>
       )}
       <div className="flex flex-col w-full min-w-0">
@@ -419,7 +498,7 @@ function Message({ message }: { message: ChatMessage }) {
           />
         ) : null}
         <div className="flex items-baseline gap-2">
-          <span className={`font-label-sm font-medium ${authorColorClass} hover:underline cursor-pointer`}>{message.author}</span>
+          <span className={`text-[15px] font-semibold ${authorColorClass}`}>{message.author}</span>
           {message.bot ? (
             <BotBadge className="self-center" />
           ) : message.webhook ? (
@@ -427,9 +506,9 @@ function Message({ message }: { message: ChatMessage }) {
           ) : message.app ? (
             <AppBadge name={message.author} className="self-center" />
           ) : null}
-          <span className="font-label-xs text-[11px] text-text-secondary">{message.timestamp}</span>
+          <span className="text-[12px] text-text-secondary">{message.timestamp}</span>
         </div>
-        <p className="font-body-md text-text-secondary mt-1 whitespace-pre-wrap">{message.body}</p>
+        <p className="whitespace-pre-wrap text-[15px] leading-[22px] text-text-primary">{message.body}</p>
       </div>
     </div>
   );
@@ -438,14 +517,14 @@ function Message({ message }: { message: ChatMessage }) {
 function ChannelWelcome({ channelName }: { channelName: string }) {
   const t = useT();
   return (
-    <div className="py-12 flex flex-col items-start border-b border-border-subtle/30 mb-4">
+    <div className="flex flex-col items-start pb-4 pt-12">
       <div className="w-16 h-16 rounded-full bg-surface-container flex items-center justify-center mb-4">
         <span className="material-symbols-outlined text-[32px] text-text-primary">tag</span>
       </div>
-      <h1 className="font-section-h2-mobile text-text-primary mb-2">
+      <h1 className="mb-1 text-2xl font-bold text-text-primary">
         {t('lobbyMain.channel.welcomeTitle', { name: channelName })}
       </h1>
-      <p className="font-body-md text-text-secondary">
+      <p className="text-[15px] text-text-secondary">
         {t('lobbyMain.channel.welcomeBody', { name: channelName })}
       </p>
     </div>

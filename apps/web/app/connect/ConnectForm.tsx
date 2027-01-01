@@ -12,6 +12,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { Button, IconButton } from '@/components/ui/Button';
+import { TextInput } from '@/components/ui/Controls';
+import { FOCUS_RING, hintClass, linkClass, sectionTitleClass } from '@/components/ui/styles';
 import { useT } from '@/lib/i18n/client';
 import { rich } from '@/lib/i18n/rich';
 
@@ -32,7 +35,8 @@ function normalizeHost(input: string): string | null {
   }
 }
 
-export default function ConnectForm() {
+/** `hasDirectory`: the official hub, which has a list of communities to send a newcomer to. */
+export default function ConnectForm({ hasDirectory = false }: { hasDirectory?: boolean }) {
   const t = useT();
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -70,118 +74,99 @@ export default function ConnectForm() {
     window.open(`https://${host}/login`, '_blank', 'noopener');
   }
 
-  // Both sentences carry markup in the middle (a link, a code span); split
-  // each whole phrase around its placeholder so word order can differ.
+  function forget(host: string) {
+    setRecent((prev) => {
+      const next = prev.filter((h) => h !== host);
+      try {
+        window.localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }
 
   return (
-    <section className="max-w-container-max mx-auto px-margin-mobile md:px-margin-desktop w-full flex flex-col items-center pt-8">
-      <div className="w-full max-w-xl flex flex-col gap-8">
-        <div className="text-center flex flex-col gap-4">
-          <h1 className="font-display font-bold text-[36px] sm:text-[44px] leading-tight tracking-tight text-text-primary text-balance">
-            {t('auth.connect.title')}
-          </h1>
-          <p className="font-body-lg text-body-lg text-text-secondary text-pretty">
-            {t('auth.connect.subtitle')}
-          </p>
-        </div>
+    <section className="mx-auto w-full max-w-xl px-5 pb-16 pt-10 sm:pt-14">
+      <header className="mb-8 text-center">
+        <h1 className="text-balance font-display text-[2rem] font-semibold leading-tight tracking-[-0.01em] text-text-primary sm:text-[2.5rem]">
+          {t('auth.connect.title')}
+        </h1>
+        <p className="mt-3 text-pretty text-[0.9375rem] leading-6 text-text-secondary">{t('auth.connect.subtitle')}</p>
+      </header>
 
-        <form
-          className="flex flex-col sm:flex-row gap-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            connect(value);
+      <form
+        className="flex flex-col gap-3 sm:flex-row"
+        onSubmit={(event) => {
+          event.preventDefault();
+          connect(value);
+        }}
+      >
+        <label htmlFor="instance-url" className="sr-only">
+          {t('auth.connect.addressLabel')}
+        </label>
+        <TextInput
+          large
+          id="instance-url"
+          name="instance-url"
+          inputMode="url"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="community.example.com"
+          value={value}
+          onChange={(event) => {
+            setValue(event.target.value);
+            if (error) setError(null);
           }}
-        >
-          <label htmlFor="instance-url" className="sr-only">
-            {t('auth.connect.addressLabel')}
-          </label>
-          <input
-            id="instance-url"
-            name="instance-url"
-            type="text"
-            inputMode="url"
-            autoComplete="off"
-            spellCheck={false}
-            placeholder="community.example.com"
-            value={value}
-            onChange={(e) => {
-              setValue(e.target.value);
-              if (error) setError(null);
-            }}
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? 'instance-url-error' : undefined}
-            className="auth-input flex-grow font-mono"
-          />
-          <button
-            type="submit"
-            className="bg-primary-container text-on-primary-container px-8 py-2.5 rounded-lg font-label-sm text-label-sm hover:brightness-110 transition-all shrink-0"
-          >
-            {t('auth.connect.continue')}
-          </button>
-        </form>
-        {error ? (
-          <p id="instance-url-error" role="alert" className="text-sm text-ember -mt-4">
-            {error}
-          </p>
-        ) : null}
-
-        <p className="text-sm text-text-muted leading-relaxed text-center">
-          {t('auth.connect.signInElsewhere')}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? 'instance-url-error' : undefined}
+          className="flex-1 font-mono"
+        />
+        <Button type="submit" variant="primary" size="lg">
+          {t('auth.connect.continue')}
+        </Button>
+      </form>
+      {error ? (
+        <p id="instance-url-error" role="alert" className="mt-2 text-[0.8125rem] leading-5 text-danger">
+          {error}
         </p>
+      ) : null}
 
-        {recent.length > 0 ? (
-          <div className="flex flex-col gap-3">
-            <h2 className="font-label-xs text-label-xs text-text-muted tracking-[0.15em] uppercase">
-              {t('auth.connect.recent')}
-            </h2>
-            <ul className="flex flex-col gap-2">
-              {recent.map((host) => (
-                <li key={host} className="flex items-center gap-2 bg-surface-raised border border-border-subtle rounded-lg px-4 py-3">
-                  <button
-                    type="button"
-                    onClick={() => connect(host)}
-                    className="flex-grow text-left text-text-primary font-mono text-sm hover:text-primary transition-colors truncate"
-                  >
-                    {host}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={t('auth.connect.removeRecent', { host })}
-                    onClick={() => {
-                      setRecent((prev) => {
-                        const next = prev.filter((h) => h !== host);
-                        try {
-                          window.localStorage.setItem(RECENT_KEY, JSON.stringify(next));
-                        } catch {
-                          // ignore
-                        }
-                        return next;
-                      });
-                    }}
-                    className="material-symbols-outlined text-text-muted hover:text-text-primary transition-colors text-lg"
-                  >
-                    close
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : (
-          <p className="text-sm text-text-muted text-center">
-            {rich(t('auth.connect.empty'), {
-              link: (
-                <a href="/discover" className="text-primary underline decoration-primary/40 underline-offset-4 hover:decoration-primary">
-                  {t('auth.connect.emptyLink')}
-                </a>
-              ),
-            })}
-          </p>
-        )}
+      <p className={`mt-4 text-pretty text-center ${hintClass}`}>{t('auth.connect.signInElsewhere')}</p>
 
-        <p className="text-sm text-text-muted text-center">
-          {rich(t('auth.connect.desktopHint'), { scheme: <span className="font-mono">lobbyforge://</span> })}
+      {recent.length > 0 ? (
+        <div className="mt-8">
+          <h2 className={sectionTitleClass}>{t('auth.connect.recent')}</h2>
+          <ul className="mt-2 divide-y divide-border-subtle border-y border-border-subtle">
+            {recent.map((host) => (
+              <li key={host} className="flex items-center gap-2 py-1.5">
+                <button
+                  type="button"
+                  onClick={() => connect(host)}
+                  className={`min-w-0 flex-1 truncate rounded-md px-2 py-2 text-left font-mono text-sm text-text-primary transition-colors duration-150 hover:bg-surface-container ${FOCUS_RING}`}
+                >
+                  {host}
+                </button>
+                <IconButton icon="close" label={t('auth.connect.removeRecent', { host })} onClick={() => forget(host)} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : hasDirectory ? (
+        <p className={`mt-6 text-center ${hintClass}`}>
+          {rich(t('auth.connect.empty'), {
+            link: (
+              <a href="/discover" className={linkClass}>
+                {t('auth.connect.emptyLink')}
+              </a>
+            ),
+          })}
         </p>
-      </div>
+      ) : null}
+
+      <p className={`mt-6 text-center ${hintClass}`}>
+        {rich(t('auth.connect.desktopHint'), { scheme: <span className="font-mono">lobbyforge://</span> })}
+      </p>
     </section>
   );
 }

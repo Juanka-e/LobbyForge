@@ -144,7 +144,6 @@ function renderPage(bots: BotJson[] = [bot()], locale = 'en') {
         serverName="Game Night"
         initialBots={bots}
         channels={[{ id: 'ch-general', name: 'general' }]}
-        loadError={null}
         canMutate
       />
     </I18nProvider>

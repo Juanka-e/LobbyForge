@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { LOBBYFORGE_REPO } from '@/lib/github-repo';
+import { isOfficialDeployment } from '@/lib/deployment-mode';
 import { getTranslator } from '@/lib/i18n/server';
 import type { HubNavLink } from './HubNavLinks';
 import { focusRing } from './styles';
@@ -11,7 +12,10 @@ export default async function HubFooter() {
       id: 'hub-footer-product',
       title: t('hub.footer.product'),
       links: [
-        { kind: 'internal', href: '/discover', label: t('hub.nav.communities') },
+        // Only the official hub has a community directory (see HubNav).
+        ...(isOfficialDeployment()
+          ? [{ kind: 'internal' as const, href: '/discover' as const, label: t('hub.nav.communities') }]
+          : []),
         { kind: 'internal', href: '/marketplace', label: t('hub.nav.marketplace') },
         { kind: 'internal', href: '/download', label: t('hub.nav.download') },
       ],

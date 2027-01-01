@@ -14,7 +14,7 @@ export const runtime = 'nodejs';
  * M21.5-bandwidth — admin bandwidth counter + alert.
  *
  * GET  /api/admin/bandwidth
- *   → { totals: { serverId, serverName, totalBytes, todayBytes, alertTriggered, hourly }[] }
+ *   → { totals: { serverId, serverName, totalBytes, monthBytes, todayBytes, alertTriggered, hourly }[] }
  *
  * POST /api/admin/bandwidth { action: 'acknowledge-alert' }
  *   → clears the alert flag for the specified server.
@@ -48,6 +48,7 @@ async function handleGet(req: Request): Promise<NextResponse> {
     servers.map(async (s) => {
       const snap = await getServerBandwidthTotals(s.id, { hours: 24 }).catch(() => ({
         totalBytes: 0,
+        monthBytes: 0,
         todayBytes: 0,
         hourly: [],
         alertTriggered: false,
@@ -56,6 +57,7 @@ async function handleGet(req: Request): Promise<NextResponse> {
         serverId: s.id,
         serverName: s.name,
         totalBytes: snap.totalBytes,
+        monthBytes: snap.monthBytes,
         todayBytes: snap.todayBytes,
         alertTriggered: snap.alertTriggered,
         hourly: snap.hourly,
@@ -67,7 +69,7 @@ async function handleGet(req: Request): Promise<NextResponse> {
 
 const PostSchema = z.object({
   action: z.literal('acknowledge-alert'),
-  serverId: z.string().uuid(),
+  serverId: z.guid(),
 });
 
 async function handlePost(req: Request): Promise<NextResponse> {

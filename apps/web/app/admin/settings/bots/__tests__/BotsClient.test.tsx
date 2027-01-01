@@ -66,7 +66,6 @@ function renderPage(initialBots: BotJson[] = [], locale = 'en') {
         serverName="Game Night"
         initialBots={initialBots}
         channels={[{ id: '22222222-2222-4222-8222-222222222222', name: 'general' }]}
-        loadError={null}
         canMutate
       />
     </I18nProvider>
@@ -85,13 +84,33 @@ describe('BotsClient', () => {
   });
 
   it('explains an email_unverified refusal instead of a raw error', async () => {
-    respond = () => Response.json({ error: 'email_unverified' }, { status: 403 });
+    // The page's copy of the status was stale; the next read says so.
+    respond = () => {
+      emailStatus = { ...emailStatus, verified: false, mode: 'required', restricted: true };
+      return Response.json({ error: 'email_unverified' }, { status: 403 });
+    };
     renderPage();
     fireEvent.change(screen.getByPlaceholderText('Announcer'), { target: { value: 'Herald' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create bot' }));
     expect(await screen.findByText('Verify your email to create bots and bot tokens.')).toBeInTheDocument();
     expect(screen.queryByText('You need the Manage Community permission to change bots.')).toBeNull();
     expect(screen.getByRole('button', { name: 'Create bot' })).toBeDisabled();
+
+    // Entering the code opens the button again, and sends no bot of its own.
+    respond = (call) => {
+      if (call.url === '/api/auth/email/verify') {
+        emailStatus = { ...emailStatus, verified: true, restricted: false };
+        return Response.json({ ok: true });
+      }
+      return Response.json({}, { status: 500 });
+    };
+    fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
+    const dialog = await screen.findByRole('dialog');
+    const code = within(dialog).getByRole('textbox');
+    fireEvent.change(code, { target: { value: '123456' } });
+    fireEvent.submit(code.closest('form')!);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create bot', hidden: true })).toBeEnabled());
+    expect(calls.filter((call) => call.url.endsWith('/bots'))).toHaveLength(1);
   });
 
 
@@ -186,23 +205,12 @@ describe('BotsClient', () => {
     await screen.findByText('You cannot give a bot permissions you do not have yourself: Read member info.');
   });
 
-  it('shows the seven "coming soon" permissions disabled, so they cannot be picked', () => {
+  it('offers only what the Bot API honours', () => {
     renderPage();
-    const reserved = ['join_voice', 'publish_audio', 'read_presence', 'moderate_messages', 'manage_game_session', 'manage_music_queue', 'read_audit_log'];
     const form = screen.getByRole('group', { name: 'Permissions' });
-    for (const permission of reserved) {
-      const label = form.querySelector<HTMLElement>(`[data-permission="${permission}"]`)!;
-      expect(label).toHaveAttribute('data-reserved', 'true');
-      expect(label).toHaveTextContent('(coming soon)');
-      const box = within(label).getByRole('checkbox');
-      expect(box).toBeDisabled();
-      expect(box).toHaveAccessibleDescription("Bots can't use this yet.");
+    for (const permission of ['join_voice', 'publish_audio', 'read_presence', 'moderate_messages', 'manage_game_session', 'manage_music_queue', 'read_audit_log']) {
+      expect(form.querySelector(`[data-permission="${permission}"]`)).toBeNull();
     }
-    expect(form.querySelectorAll('[data-reserved="true"]')).toHaveLength(7);
-    // Clicking a disabled box changes nothing.
-    fireEvent.click(within(form.querySelector<HTMLElement>('[data-permission="read_audit_log"]')!).getByRole('checkbox'));
-    expect(within(form.querySelector<HTMLElement>('[data-permission="read_audit_log"]')!).getByRole('checkbox')).not.toBeChecked();
-    // What the Bot API honours stays selectable.
     expect(within(form).getByRole('checkbox', { name: /Use slash commands/ })).toBeEnabled();
   });
 
@@ -214,8 +222,7 @@ describe('BotsClient', () => {
     expect(audit).toBeChecked();
     expect(audit).toBeEnabled();
     fireEvent.click(audit);
-    await waitFor(() => expect(within(row).getByRole('checkbox', { name: /View the audit log/ })).not.toBeChecked());
-    expect(within(row).getByRole('checkbox', { name: /View the audit log/ })).toBeDisabled();
+    await waitFor(() => expect(within(row).queryByRole('checkbox', { name: /View the audit log/ })).toBeNull());
   });
 
   it('says why a greeting with @everyone is refused, before sending it', async () => {

@@ -65,7 +65,7 @@ async function handlePost(req: Request): Promise<NextResponse> {
 
   const settings = await getEffectiveInstanceAccessSettings(getDb());
   if (settings.registrationMode === 'closed') {
-    return NextResponse.json({ error: 'New registrations are closed.' }, { status: 403 });
+    return NextResponse.json({ error: 'New registrations are closed.', code: 'registration_closed' }, { status: 403 });
   }
 
   // An invite code picks the `invite_register` surface — which can only ADD
@@ -81,10 +81,10 @@ async function handlePost(req: Request): Promise<NextResponse> {
   const rawInviteCode = parsed.data.inviteCode || '';
   const inviteCode = rawInviteCode ? normalizeInviteCode(rawInviteCode) : null;
   if (rawInviteCode && !inviteCode) {
-    return NextResponse.json({ error: 'A valid invite code is required.' }, { status: 400 });
+    return NextResponse.json({ error: 'A valid invite code is required.', code: 'invite_invalid' }, { status: 400 });
   }
   if (settings.registrationMode === 'invite_only' && !inviteCode) {
-    return NextResponse.json({ error: 'A valid invite code is required.' }, { status: 400 });
+    return NextResponse.json({ error: 'A valid invite code is required.', code: 'invite_invalid' }, { status: 400 });
   }
 
   const setup = await getInstanceBootstrapStatus(getDb());
@@ -94,7 +94,7 @@ async function handlePost(req: Request): Promise<NextResponse> {
 
   const invite = inviteCode ? await getInviteMetadata(getDb(), inviteCode) : null;
   if (inviteCode && (!invite || invite.isExpired || invite.isExhausted)) {
-    return NextResponse.json({ error: 'Invite is unavailable.' }, { status: 403 });
+    return NextResponse.json({ error: 'Invite is unavailable.', code: 'invite_invalid' }, { status: 403 });
   }
   const targetServerId = invite?.serverId ?? setup.firstServerId;
   if (!targetServerId) {
@@ -110,13 +110,13 @@ async function handlePost(req: Request): Promise<NextResponse> {
     hasInvite: inviteCode !== null,
   });
   if (refusal === 'local_accounts_disabled') {
-    return NextResponse.json({ error: 'New local accounts are disabled for this community.' }, { status: 403 });
+    return NextResponse.json({ error: 'New local accounts are disabled for this community.', code: 'local_accounts_disabled' }, { status: 403 });
   }
   if (refusal === 'approval_required') {
-    return NextResponse.json({ error: 'Administrator approval is required before registration.' }, { status: 403 });
+    return NextResponse.json({ error: 'Administrator approval is required before registration.', code: 'approval_required' }, { status: 403 });
   }
   if (refusal === 'invite_required') {
-    return NextResponse.json({ error: 'A valid invite code is required.' }, { status: 403 });
+    return NextResponse.json({ error: 'A valid invite code is required.', code: 'invite_invalid' }, { status: 403 });
   }
 
   const passwordHash = await hashPassword(parsed.data.password);
@@ -134,10 +134,10 @@ async function handlePost(req: Request): Promise<NextResponse> {
       return NextResponse.json({ error: 'An account with this email already exists.' }, { status: 409 });
     }
     if (result.error === 'banned') {
-      return NextResponse.json({ error: 'Registration is not permitted for this community.' }, { status: 403 });
+      return NextResponse.json({ error: 'Registration is not permitted for this community.', code: 'not_permitted' }, { status: 403 });
     }
     if (result.error === 'not_found' || result.error === 'expired' || result.error === 'exhausted') {
-      return NextResponse.json({ error: 'Invite is unavailable.' }, { status: 403 });
+      return NextResponse.json({ error: 'Invite is unavailable.', code: 'invite_invalid' }, { status: 403 });
     }
     return NextResponse.json({ error: 'Account could not be created.' }, { status: 409 });
   }

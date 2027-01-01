@@ -171,7 +171,7 @@ test.describe('join requests: ask, wait, get approved', () => {
     await newcomer.getByRole('link', { name: 'Check again' }).click();
     await expect(newcomer.getByText('Voice Channels').first()).toBeVisible({ timeout: 15_000 });
     await expect(newcomer.getByRole('heading', { name: 'Waiting for approval' })).toHaveCount(0);
-    await expect(newcomer.locator('input[placeholder^="Message #"]').first()).toBeVisible();
+    await expect(newcomer.locator('[data-composer-input]').first()).toBeVisible();
     await expect(newcomer.locator('[data-user-popover-anchor]').filter({ hasText: name }).first()).toBeVisible();
     await shootBothThemes(newcomer, shot('5-lobby-member'));
 

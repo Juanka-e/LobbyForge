@@ -40,8 +40,8 @@ const TokenRequestSchema = z.object({
   // Lower-cased so the room name, the voice-block key and the DB lookups
   // all agree on one spelling of the id (Postgres compares uuids
   // case-insensitively; Redis keys and room names do not).
-  serverId: z.string().uuid().transform((id) => id.toLowerCase()),
-  channelId: z.string().uuid().transform((id) => id.toLowerCase()),
+  serverId: z.guid().transform((id) => id.toLowerCase()),
+  channelId: z.guid().transform((id) => id.toLowerCase()),
   // beta-review: accepted for backward compatibility but IGNORED — the
   // participant name is resolved server-side (nickname → profile name) so
   // a member cannot appear under someone else's name in voice.
@@ -290,5 +290,5 @@ async function voiceBlockResponse(serverId: string, channelId: string, userId: s
 export const POST = withApiSecurity(handler, {
   allowedMethods: ['POST'],
   // Token issuance is moderately expensive (HMAC + JWT serialization).
-  rateLimit: { identifier: 'livekit-token', config: { windowMs: 60_000, maxRequests: 30 } },
+  rateLimit: { identifier: 'livekit-token', config: { windowMs: 60_000, maxRequests: 30 }, per: 'person' },
 });

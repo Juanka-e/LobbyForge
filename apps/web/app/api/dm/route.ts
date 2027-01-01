@@ -48,7 +48,7 @@ const CreateDmSchema = z.object({
   // Lower-cased (security review 2026-10, A8): an upper-case copy of the
   // caller's own id slipped past the self check below, and the block lists
   // and the pair's ordering compare the database's lower-case spelling.
-  recipientUserId: z.string().uuid().transform((id) => id.toLowerCase()),
+  recipientUserId: z.guid().transform((id) => id.toLowerCase()),
 }).strict();
 
 /**

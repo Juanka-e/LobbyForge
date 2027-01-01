@@ -1,9 +1,15 @@
 # zod 4 migration notes
 
-Status: **deferred** (2026-10-07). zod stays on 3.25.76, and
-`.github/dependabot.yml` ignores zod major versions until this migration
-is done. These notes come from a trial upgrade to zod 4.6.5 on the deps
-cleanup branch.
+Status: **done** (2027-01-01), on zod 4.6.7. zod 3 has no fix for the
+memory-exhaustion advisory (patched in 4.6.6), so the migration could not
+wait any longer. What we did differently from the plan below:
+
+- `z.string().uuid()` became `z.guid()`, not `z.uuid()`. It accepts exactly
+  what zod 3 accepted, so no id that worked before is refused now.
+- The five schemas listed under "Code changes needed" were changed as
+  described, in one step instead of one package at a time.
+
+The rest of this page is the assessment from 2026-10-07, kept for reference.
 
 ## Size
 

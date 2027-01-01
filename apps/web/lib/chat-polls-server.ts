@@ -66,7 +66,10 @@ export async function loadPollViewsForMessages(
   return out;
 }
 
-/** A message row as the messages API returns it. */
+/**
+ * A message row as the messages API returns it, with nothing attached yet:
+ * `lib/chat-message-view.ts` fills in replies, reactions and images.
+ */
 export function messageJson(message: MessageRow): Record<string, unknown> {
   return {
     id: message.id,
@@ -80,5 +83,8 @@ export function messageJson(message: MessageRow): Record<string, unknown> {
     createdAt: message.createdAt.toISOString(),
     editedAt: message.editedAt?.toISOString() ?? null,
     deletedAt: message.deletedAt?.toISOString() ?? null,
+    replyTo: null,
+    reactions: [],
+    attachments: [],
   };
 }

@@ -11,7 +11,7 @@
  *    and a failure with no known reason keeps the page's own sentence.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { I18nProvider } from '@/lib/i18n/client';
 import { providerPropsFor } from '@/lib/i18n/catalogue';
 import MembersClient, { type MemberView } from '../MembersClient';
@@ -57,7 +57,6 @@ function renderPage(locale = 'en') {
         ownerUserId={OWNER}
         members={[member(OWNER, 'Olivia'), member(ADA, 'Ada', { roleIds: ['r-everyone'] })]}
         roles={ROLES}
-        loadError={null}
         capabilities={{ setRoles: true, kick: true, ban: true, reviewJoinRequests: false, verifyEmail: false }}
       />
     </I18nProvider>
@@ -70,8 +69,6 @@ beforeEach(() => {
   respond = () => json({ ok: true }, 200);
   fetchMock.mockClear();
   vi.stubGlobal('fetch', fetchMock);
-  vi.stubGlobal('confirm', vi.fn(() => true));
-  vi.stubGlobal('prompt', vi.fn(() => ''));
 });
 
 afterEach(() => {
@@ -82,7 +79,7 @@ describe('the Role column after a role change', () => {
   it('shows the highest role, not @everyone first in the set', async () => {
     renderPage();
     fireEvent.click(screen.getByRole('button', { name: 'Manage Ada' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Moderator' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Moderator' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save roles' }));
     expect(await screen.findByText('Member roles updated.')).toBeInTheDocument();
 
@@ -110,6 +107,8 @@ describe('refusals in the viewer’s language', () => {
     renderPage(locale);
     fireEvent.click(screen.getByRole('button', { name: locale === 'tr' ? 'Ada kullanıcısını yönet' : 'Manage Ada' }));
     fireEvent.click(screen.getByRole('button', { name: locale === 'tr' ? 'Sunucudan at' : 'Kick' }));
+    const question = screen.getByRole('alertdialog');
+    fireEvent.click(within(question).getByRole('button', { name: locale === 'tr' ? 'Sunucudan at' : 'Kick' }));
   }
 
   it('says a kick refused before the moderation gate from its code, in Turkish', async () => {
@@ -137,6 +136,7 @@ describe('refusals in the viewer’s language', () => {
     const { unmount } = renderPage();
     fireEvent.click(screen.getByRole('button', { name: 'Manage Ada' }));
     fireEvent.click(screen.getByRole('button', { name: 'Ban' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Ban' }));
     expect(await screen.findByText("They're already banned.")).toBeInTheDocument();
     unmount();
 
@@ -144,6 +144,7 @@ describe('refusals in the viewer’s language', () => {
     renderPage();
     fireEvent.click(screen.getByRole('button', { name: 'Manage Ada' }));
     fireEvent.click(screen.getByRole('button', { name: 'Ban' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Ban' }));
     expect(await screen.findByText('Could not ban member')).toBeInTheDocument();
     expect(screen.queryByText('Failed to create ban')).toBeNull();
   });

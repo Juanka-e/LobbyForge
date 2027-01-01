@@ -1,36 +1,22 @@
 import type { Metadata } from 'next';
-import { getEffectiveInstanceMaintenance, listSystemUpdateRuns, type SystemUpdateRunRow } from '@lobbyforge/db';
+import Link from 'next/link';
+import type { Route } from 'next';
+import { getEffectiveInstanceMaintenance, listSystemUpdateRuns } from '@lobbyforge/db';
 import { adminPageMetadata, requireAdminSection } from '@/lib/admin-access';
 import { getDb } from '@/lib/db';
 import type { Translator } from '@/lib/i18n/core';
 import { getTranslator } from '@/lib/i18n/server';
 import { buildUpdatePlan, loadReleaseManifest } from '@/lib/update-planner';
 import SettingsShell from '@/app/SettingsShell';
+import { CommandLine } from '@/components/ui/CommandLine';
+import { Badge, Notice, PageHeader, Section } from '@/components/ui/Page';
+import { FOCUS_RING } from '@/components/ui/styles';
+import MaintenanceCard from './MaintenanceCard';
 import UpdateControls from './UpdateControls';
+import { runAction, runStatus } from './run-labels';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
-
-/*
- * Words for the enum values this page shows. Version strings, channel
- * names, commands and server-sent failures stay as sent; a value with no
- * label here (a status added later) also shows as-is.
- */
-const RUN_STATUS_LABEL_KEYS: Record<string, string> = {
-  planned: 'admin.updates.status.planned',
-  locked: 'admin.updates.status.locked',
-  running: 'admin.updates.status.running',
-  succeeded: 'admin.updates.status.succeeded',
-  failed: 'admin.updates.status.failed',
-  rolled_back: 'admin.updates.status.rolled_back',
-  blocked: 'admin.updates.status.blocked',
-};
-
-const RUN_ACTION_LABEL_KEYS: Record<string, string> = {
-  'dry-run': 'admin.updates.action.dryRun',
-  apply: 'admin.updates.action.apply',
-  rollback: 'admin.updates.action.rollback',
-};
 
 const SIGNATURE_LABEL_KEYS: Record<string, string> = {
   valid: 'admin.updates.signature.valid',
@@ -64,157 +50,129 @@ export default async function UpdatesPage() {
   const access = await requireAdminSection('updates');
   const t = await getTranslator();
 
-  const plan = buildUpdatePlan(await loadReleaseManifest());
-  const maintenance = await getEffectiveInstanceMaintenance(getDb()).catch((err: unknown) => ({
-    instanceId: 'self-host',
-    maintenanceMode: false,
-    maintenanceMessage: t('admin.updates.maintenanceUnavailable', { error: (err as Error).message }),
-    maintenanceStartedAt: null,
-    maintenanceUpdatedAt: null,
-  }));
-  let history: SystemUpdateRunRow[] = [];
-  let historyError: string | null = null;
-  try {
-    history = await listSystemUpdateRuns(getDb(), { limit: 8 });
-  } catch (err) {
-    historyError = (err as Error).message;
-  }
+  // Without a release manifest of its own the planner falls back to the
+  // example file in the repo, whose versions mean nothing: say how updates
+  // are done instead of showing them.
+  const configured = Boolean(process.env.LOBBYFORGE_RELEASE_MANIFEST ?? process.env.LOBBYFORGE_RELEASE_MANIFEST_URL);
+  const plan = configured ? await loadReleaseManifest().then((manifest) => buildUpdatePlan(manifest)).catch(() => null) : null;
+  const [maintenance, history] = await Promise.all([
+    getEffectiveInstanceMaintenance(getDb()).catch(() => null),
+    listSystemUpdateRuns(getDb(), { limit: 8 }).catch(() => null),
+  ]);
+  const version = process.env.LOBBYFORGE_VERSION ?? plan?.currentVersion ?? null;
+  const dateFormat = new Intl.DateTimeFormat(t.locale, { dateStyle: 'medium', timeStyle: 'short' });
 
   return (
     <SettingsShell scope="community" sections={access.sections}>
-      <section>
-        <h1 className="text-2xl font-semibold text-text-primary">{t('admin.updates.title')}</h1>
-        <p className="mt-1 text-sm text-text-secondary">
-          {t('admin.updates.versionLine', {
-            current: plan.currentVersion,
-            latest: plan.latestVersion,
-            channel: plan.channel,
+      <PageHeader
+        title={t('admin.updates.title')}
+        description={version ? t('admin.updates.currentVersion', { version }) : t('admin.updates.subtitle')}
+      />
+
+      {plan ? (
+        <Section
+          title={
+            <span className="flex flex-wrap items-center gap-2">
+              {plan.updateAvailable ? t('admin.updates.availableTitle', { version: plan.latestVersion }) : t('admin.updates.upToDate')}
+              {plan.updateAvailable && plan.majorUpgrade ? <Badge tone="warning">{t('admin.updates.badge.major')}</Badge> : null}
+            </span>
+          }
+          description={t('admin.updates.channelLine', {
+            channel: String(plan.channel),
+            signature: labelFor(t, SIGNATURE_LABEL_KEYS, plan.signature.status),
           })}
-        </p>
-
-        <div
-          className="grid gap-3 my-4"
-          style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}
         >
-          <Badge
-            label={t('admin.updates.badge.update')}
-            value={plan.updateAvailable ? t('admin.updates.value.available') : t('admin.updates.value.none')}
-            tone={plan.updateAvailable ? 'warn' : 'ok'}
-          />
-          <Badge
-            label={t('admin.updates.badge.major')}
-            value={plan.majorUpgrade ? t('admin.updates.value.yes') : t('admin.updates.value.no')}
-            tone={plan.majorUpgrade ? 'bad' : 'ok'}
-          />
-          <Badge
-            label={t('admin.updates.badge.supported')}
-            value={plan.currentSupported ? t('admin.updates.value.yes') : t('admin.updates.value.no')}
-            tone={plan.currentSupported ? 'ok' : 'bad'}
-          />
-          <Badge
-            label={t('admin.updates.badge.signature')}
-            value={labelFor(t, SIGNATURE_LABEL_KEYS, plan.signature.status)}
-            tone={plan.signature.verified ? 'ok' : plan.signature.status === 'not_configured' ? 'warn' : 'bad'}
-          />
-          <Badge
-            label={t('admin.updates.badge.maintenance')}
-            value={maintenance.maintenanceMode ? t('admin.updates.value.on') : t('admin.updates.value.off')}
-            tone={maintenance.maintenanceMode ? 'ok' : 'warn'}
-          />
-          <Badge label={t('admin.updates.badge.apply')} value={t('admin.updates.value.gated')} tone="warn" />
-        </div>
-
-        <UpdateControls
-          majorUpgrade={plan.majorUpgrade}
-          maintenanceMode={maintenance.maintenanceMode}
-          signatureVerified={plan.signature.verified}
-        />
-
-        {maintenance.maintenanceMessage ? (
-          <section className="mt-4 rounded-lg border border-border-subtle p-4">
-            <h2 className="text-lg font-semibold text-text-primary">{t('admin.updates.maintenanceTitle')}</h2>
-            <p className={`mt-1 text-sm ${maintenance.maintenanceMode ? 'text-text-primary' : 'text-text-secondary'}`}>
-              {maintenance.maintenanceMessage}
-            </p>
-          </section>
-        ) : null}
-
-        {plan.releaseNotes ? (
-          <section className="mt-4 rounded-lg border border-border-subtle p-4">
-            <h2 className="text-lg font-semibold text-text-primary">{t('admin.updates.releaseNotes')}</h2>
-            <p className="mt-1 whitespace-pre-wrap text-sm text-text-primary">{plan.releaseNotes}</p>
-          </section>
-        ) : null}
-
-        <section className="mt-4 rounded-lg border border-border-subtle p-4">
-          <h2 className="text-lg font-semibold text-text-primary">{t('admin.updates.planTitle')}</h2>
-          <ol className="pl-6 mt-2">
-            {plan.steps.map((step) => (
-              <li key={step.id} className="mb-3">
-                <strong className="text-sm text-text-primary">
-                  {STEP_TITLE_KEYS[step.id] ? t(STEP_TITLE_KEYS[step.id]!) : step.title}
-                </strong>
-                <pre className="mt-1 p-2 bg-background border border-border-subtle rounded-md overflow-x-auto text-xs text-text-secondary">
-                  {step.command}
-                </pre>
-              </li>
-            ))}
-          </ol>
-          <p className="mt-3 text-sm text-amber-400">{t('admin.updates.gatesNote')}</p>
-        </section>
-
-        <section className="mt-4 rounded-lg border border-border-subtle p-4">
-          <h2 className="text-lg font-semibold text-text-primary">{t('admin.updates.recentRuns')}</h2>
-          {historyError ? (
-            <p className="mt-1 text-sm text-amber-400">
-              {t('admin.updates.historyUnavailable', { error: historyError })}
-            </p>
-          ) : history.length === 0 ? (
-            <p className="mt-1 text-sm text-text-muted">{t('admin.updates.noRuns')}</p>
-          ) : (
-            <div className="mt-2 grid gap-2">
-              {history.map((run) => (
-                <div
-                  key={run.id}
-                  className="grid gap-2 border border-border-subtle rounded-md p-2 text-sm"
-                  style={{ gridTemplateColumns: 'minmax(110px, 1fr) minmax(120px, 1fr) minmax(160px, 2fr) auto' }}
-                >
-                  <strong className={statusColor(run.status)}>
-                    {labelFor(t, RUN_STATUS_LABEL_KEYS, run.status)}
-                  </strong>
-                  <span className="text-text-primary">{labelFor(t, RUN_ACTION_LABEL_KEYS, run.action)}</span>
-                  <span className="text-text-muted">
-                    {t('admin.updates.runSummary', {
-                      from: run.fromVersion,
-                      to: run.toVersion,
-                      date: run.startedAt.toISOString(),
-                    })}
-                  </span>
-                  <a href={`/admin/updates/${run.id}`} className="text-primary hover:underline">
-                    {t('admin.updates.details')}
-                  </a>
-                </div>
-              ))}
-            </div>
+          {plan.currentSupported ? null : (
+            <Notice tone="warning" className="mb-4">
+              {t('admin.updates.unsupported')}
+            </Notice>
           )}
-        </section>
-      </section>
+          {plan.releaseNotes ? (
+            <p className="mb-5 max-w-2xl whitespace-pre-wrap text-sm leading-6 text-text-primary">{plan.releaseNotes}</p>
+          ) : null}
+          <UpdateControls
+            majorUpgrade={plan.majorUpgrade}
+            maintenanceMode={maintenance?.maintenanceMode ?? false}
+            signatureVerified={plan.signature.verified}
+            executionEnabled={process.env.LOBBYFORGE_UPDATE_EXECUTION_ENABLED === 'true'}
+          />
+          <details className="mt-5">
+            <summary className={`w-fit cursor-pointer rounded-sm text-sm font-medium text-text-secondary hover:text-text-primary ${FOCUS_RING}`}>
+              {t('admin.updates.planTitle')}
+            </summary>
+            <ol className="mt-3 grid list-decimal gap-3 pl-5">
+              {plan.steps.map((step) => (
+                <li key={step.id} className="text-sm text-text-primary">
+                  {STEP_TITLE_KEYS[step.id] ? t(STEP_TITLE_KEYS[step.id]!) : step.title}
+                  <code className="mt-0.5 block break-all font-mono text-[0.8125rem] leading-5 text-text-muted">{step.command}</code>
+                </li>
+              ))}
+            </ol>
+          </details>
+        </Section>
+      ) : (
+        <Section title={t('admin.updates.byHandTitle')} description={t('admin.updates.byHandBody')}>
+          {configured ? (
+            <Notice tone="danger" className="mb-4">
+              {t('admin.updates.manifestFailed')}
+            </Notice>
+          ) : null}
+          <div className="grid max-w-2xl gap-4">
+            <div>
+              <p className="mb-1.5 text-sm text-text-secondary">{t('admin.updates.byHandCheck')}</p>
+              <CommandLine command="node scripts/lfctl.mjs update check" />
+            </div>
+            <div>
+              <p className="mb-1.5 text-sm text-text-secondary">{t('admin.updates.byHandApply')}</p>
+              <CommandLine command="node scripts/lfctl.mjs update apply --yes" />
+            </div>
+          </div>
+        </Section>
+      )}
+
+      {maintenance ? (
+        <MaintenanceCard initialEnabled={maintenance.maintenanceMode} initialMessage={maintenance.maintenanceMessage} />
+      ) : (
+        <Section title={t('admin.updates.maintenanceTitle')}>
+          <Notice tone="danger">{t('admin.updates.maintenanceUnavailable')}</Notice>
+        </Section>
+      )}
+
+      {history === null || history.length > 0 || plan ? (
+        <Section title={t('admin.updates.recentRuns')}>
+          {history === null ? (
+            <Notice tone="danger">{t('admin.updates.historyUnavailable')}</Notice>
+          ) : history.length === 0 ? (
+            <p className="text-sm text-text-muted">{t('admin.updates.noRuns')}</p>
+          ) : (
+            <ul className="divide-y divide-border-subtle">
+              {history.map((run) => {
+                const status = runStatus(t, run.status);
+                return (
+                  <li key={run.id}>
+                    <Link
+                      href={`/admin/updates/${run.id}` as Route}
+                      className={`-mx-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md px-3 py-2.5 transition-colors duration-150 hover:bg-surface-container ${FOCUS_RING}`}
+                    >
+                      <Badge tone={status.tone}>{status.label}</Badge>
+                      <span className="min-w-0 flex-1 text-sm text-text-primary">
+                        {runAction(t, run.action)}
+                        <span className="text-text-muted">
+                          {' · '}
+                          {t('admin.updates.run.versionRange', { from: run.fromVersion, to: run.toVersion })}
+                        </span>
+                      </span>
+                      <time dateTime={run.startedAt.toISOString()} className="text-[0.8125rem] text-text-muted">
+                        {dateFormat.format(run.startedAt)}
+                      </time>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Section>
+      ) : null}
     </SettingsShell>
   );
-}
-
-function Badge({ label, value, tone }: { label: string; value: string; tone: 'ok' | 'warn' | 'bad' }) {
-  const color = tone === 'ok' ? '#5ad48a' : tone === 'warn' ? '#e3b341' : '#e36049';
-  return (
-    <div style={{ border: '1px solid #1f242c', borderRadius: 8, padding: 12 }}>
-      <span style={{ color: '#9aa3ad', fontSize: 12 }}>{label}</span>
-      <strong style={{ display: 'block', color, fontSize: 18 }}>{value}</strong>
-    </div>
-  );
-}
-
-function statusColor(status: string): string {
-  if (status === 'succeeded' || status === 'rolled_back') return '#5ad48a';
-  if (status === 'failed') return '#e36049';
-  return '#e3b341';
 }

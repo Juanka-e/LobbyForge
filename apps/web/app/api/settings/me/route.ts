@@ -83,7 +83,7 @@ const KeybindActionSchema = z.enum([
 ]);
 
 const KeybindRecordSchema = z
-  .record(
+  .partialRecord(
     KeybindActionSchema,
     z.object({
       code: z.string().min(1).max(64).regex(/^[A-Za-z0-9_.:-]+$/),

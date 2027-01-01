@@ -7,6 +7,7 @@ import { providerPropsFor } from '@/lib/i18n/catalogue';
 import { invalidateChannelCommands } from '@/lib/bots/client-api';
 import { interactionStore } from '@/lib/bots/interaction-store';
 import { LobbyComposer } from '../LobbyComposer';
+import { __resetDraftsForTests } from '@/lib/chat/drafts';
 
 /**
  * The composer's slash commands (BOT_API_V2 §3.3, §7): `/` opens an
@@ -52,6 +53,7 @@ let commandsBody: unknown = COMMANDS;
 let invokeResponse: () => Response;
 
 beforeEach(() => {
+  __resetDraftsForTests();
   calls = [];
   commandsBody = COMMANDS;
   invalidateChannelCommands();

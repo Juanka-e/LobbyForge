@@ -1,12 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import type { DoctorReport } from '@lobbyforge/core';
+import { Button } from '@/components/ui/Button';
 import { useT } from '@/lib/i18n/client';
 
 /**
- * Client island for the two Doctor sidebar actions:
+ * Client island for the two Doctor actions:
  *   - "Run Full Check" refreshes the server component so it re-runs
  *     collectDoctorReport() and renders fresh stats.
  *   - "Copy Health Summary" copies a plain-text summary to the clipboard.
@@ -17,15 +18,11 @@ import { useT } from '@/lib/i18n/client';
 export default function HealthActions({ report }: { report: DoctorReport }) {
   const t = useT();
   const router = useRouter();
-  const [checking, setChecking] = useState(false);
+  const [checking, startChecking] = useTransition();
   const [copied, setCopied] = useState(false);
 
-  const runCheck = () => {
-    setChecking(true);
-    router.refresh();
-    // Re-enable the button shortly after refresh kicks off.
-    setTimeout(() => setChecking(false), 1500);
-  };
+  // Done when the server component has rendered again with the new report.
+  const runCheck = () => startChecking(() => router.refresh());
 
   const copySummary = async () => {
     // Deliberately English: this is a diagnostic dump for bug reports and
@@ -50,24 +47,13 @@ export default function HealthActions({ report }: { report: DoctorReport }) {
   };
 
   return (
-    <div className="space-y-2">
-      <button
-        type="button"
-        onClick={runCheck}
-        disabled={checking}
-        className="w-full py-2.5 rounded-lg bg-primary text-on-primary font-label-sm hover:brightness-110 transition-all flex items-center justify-center gap-2 disabled:opacity-60"
-      >
-        <span className="material-symbols-outlined text-[18px]">{checking ? 'progress_activity' : 'play_arrow'}</span>
+    <>
+      <Button icon={copied ? 'check' : 'content_copy'} onClick={() => void copySummary()}>
+        {copied ? t('common.copied') : t('admin.health.copySummary')}
+      </Button>
+      <Button variant="primary" icon="refresh" onClick={runCheck} disabled={checking}>
         {checking ? t('admin.health.checking') : t('admin.health.runCheck')}
-      </button>
-      <button
-        type="button"
-        onClick={copySummary}
-        className="w-full py-2.5 rounded-lg bg-surface-raised border border-border-strong text-text-secondary font-label-sm hover:bg-surface-variant transition-colors flex items-center justify-center gap-2"
-      >
-        <span className="material-symbols-outlined text-[18px]">{copied ? 'check' : 'content_copy'}</span>
-        {copied ? t('admin.health.copied') : t('admin.health.copySummary')}
-      </button>
-    </div>
+      </Button>
+    </>
   );
 }

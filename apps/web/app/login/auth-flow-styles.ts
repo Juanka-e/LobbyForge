@@ -1,3 +1,4 @@
+import { buttonClass, inputLgClass, labelClass, linkClass } from '@/components/ui/styles';
 import { authInput, authLabel, authLink, authSubmit } from './_official/styles';
 
 /**
@@ -32,16 +33,18 @@ const OFFICIAL: AuthFlowStyles = {
   success: 'rounded-xl border border-success/40 bg-success/10 px-3.5 py-2.5 text-pretty text-sm text-text-primary',
 };
 
+const notice = 'rounded-lg border px-3.5 py-2.5 text-pretty text-sm text-text-primary';
+
 const SELF_HOST: AuthFlowStyles = {
-  title: 'text-balance text-xl font-semibold text-text-primary',
-  lead: 'text-pretty text-sm text-text-secondary',
-  label: 'text-sm font-medium text-text-secondary',
-  input: 'auth-input',
-  submit: `inline-flex w-full items-center justify-center rounded-lg bg-primary-container px-4 py-2.5 font-semibold text-on-primary-container transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 ${focusRing}`,
-  secondary: `inline-flex w-full items-center justify-center rounded-lg border border-border-strong bg-surface px-4 py-2.5 font-semibold text-text-primary transition-colors hover:bg-surface-container ${focusRing}`,
-  link: `rounded-sm font-medium text-primary underline-offset-4 hover:underline ${focusRing}`,
-  alert: 'rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-pretty text-sm text-text-primary',
-  success: 'rounded-lg border border-success/40 bg-success/10 px-3 py-2 text-pretty text-sm text-text-primary',
+  title: 'text-balance text-lg font-semibold text-text-primary',
+  lead: 'text-pretty text-sm leading-6 text-text-secondary',
+  label: labelClass,
+  input: inputLgClass,
+  submit: buttonClass('primary', 'lg', 'w-full'),
+  secondary: buttonClass('secondary', 'lg', 'w-full'),
+  link: linkClass,
+  alert: `${notice} border-danger/40 bg-danger/10`,
+  success: `${notice} border-success/40 bg-success/10`,
 };
 
 export function authFlowStyles(official: boolean): AuthFlowStyles {

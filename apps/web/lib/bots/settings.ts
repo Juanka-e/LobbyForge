@@ -55,7 +55,7 @@ export const DEFAULT_WELCOME_SETTINGS: WelcomeSettings = { channelId: null, temp
 
 export const WelcomeSettingsInputSchema = z
   .object({
-    channelId: z.string().uuid().nullable(),
+    channelId: z.guid().nullable(),
     template: templateSchema,
   })
   .strict()
@@ -66,7 +66,7 @@ export type WelcomeSettingsInput = z.infer<typeof WelcomeSettingsInputSchema>;
 export function parseWelcomeSettings(raw: unknown): WelcomeSettings {
   const record = asRecord(raw);
   const channelId =
-    typeof record.channelId === 'string' && z.string().uuid().safeParse(record.channelId).success
+    typeof record.channelId === 'string' && z.guid().safeParse(record.channelId).success
       ? record.channelId
       : null;
   const template =

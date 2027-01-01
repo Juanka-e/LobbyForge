@@ -1,227 +1,69 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useRef, useState, useCallback, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getRealtimeClient } from '@/lib/realtime-client';
 import { useT } from '@/lib/i18n/client';
-import { initialOf } from '@/lib/initial';
-import { handleEmailUnverified, requestVerificationFocus } from '@/components/email-verification/email-status-store';
-import type { Translator } from '@/lib/i18n/core';
-import {
-  readMessageApp,
-  readMessageInteraction,
-  readMessageWebhook,
-  type MessageAppInfo,
-  type MessageInteractionInfo,
-  type MessageWebhookInfo,
-} from '@/lib/bots/interaction-meta';
-import { pluginName } from '@/lib/plugin-catalog-text';
-import { interactionStore, useInteractionState } from '@/lib/bots/interaction-store';
-import { botDisplayName, localizeBotMessage } from '@/lib/bots/bot-i18n';
-import { BotAvatar, BotBadge } from './BotIdentity';
-import { WebhookAvatar, WebhookBadge } from './WebhookIdentity';
-import { AppAvatar, AppBadge } from './AppIdentity';
-import { EphemeralAnswerRow, InteractionHeader, PendingInteractionRow } from './slash/InteractionRows';
-import { ChatPollCard } from './ChatPollCard';
-import { useBlockList } from './BlockListProvider';
-import { ProfileTrigger, useProfileCard } from './ProfileCardProvider';
-import { composerRefusalMessage } from '@/lib/chat-refusals';
-import { mentionsEveryoneOrHere } from '@/lib/everyone-mention';
-import { readMessageMentions, splitMentions, type StoredMention } from '@/lib/mentions';
 import { useHydrated } from '@/lib/use-hydrated';
+import { handleEmailUnverified, requestVerificationFocus } from '@/components/email-verification/email-status-store';
+import { interactionStore, useInteractionState } from '@/lib/bots/interaction-store';
+import { mentionsEveryoneOrHere } from '@/lib/everyone-mention';
+import { readMessageMentions } from '@/lib/mentions';
 import {
   DEFAULT_NOTIFICATION_PREFS,
   loadNotificationPrefs,
+  onNotificationPrefsChanged,
   playNotificationSound,
   shouldNotify,
   type NotificationPrefs,
 } from '@/lib/notification-prefs';
 import { isInVoiceRoom } from '@/lib/voice-connection';
-import { useOptionalLobbyVoice } from './LobbyVoiceProvider';
 import {
   applyChatPollUpdate,
   asChatPollUpdate,
-  asChatPollView,
   catchUpChatPoll,
   type ChatPollUpdate,
   type ChatPollView,
 } from '@/lib/chat-polls';
-import {
-  formatDaySeparator,
-  formatFullTimestamp,
-  formatMessageTimestamp,
-  isSameDay,
-} from '@/lib/chat-time';
+import { isSameDay } from '@/lib/chat-time';
+import { focusComposer, onEditLastRequest, setReplyTarget } from '@/lib/chat/composer-link';
+import { claimDrafts } from '@/lib/chat/drafts';
+import { authorKeyOf, isSameUtcDay, startsGroup, type GroupableMessage } from '@/lib/chat/grouping';
+import { asReactionUpdate, asReactions, asReplyPreview } from '@/lib/chat/payload';
+import { sameCounts, toggledReactions, withPublicCounts } from '@/lib/chat/reactions';
+import type { ChatMessage, ReplyPreview } from '@/lib/chat/types';
+import { useBlockList } from './BlockListProvider';
+import { useOptionalLobbyVoice } from './LobbyVoiceProvider';
+import { ChannelMessage, announcementText, mentionsViewer, type ActionRefusal, type ChannelMessageActions } from './chat/ChannelMessage';
+import { ChatScroller } from './chat/ChatScroller';
+import { blockedChatMessage, mutableParts, toChatMessage as describeMessage, type ApiMessage } from './chat/describe-message';
+import { ChatAnnouncer, DaySeparator, NewMessagesDivider, TopPill, TranscriptStart, TypingLine } from './chat/TranscriptParts';
+import { useMarkRead } from './chat/useMarkRead';
+import { useTranscript } from './chat/useTranscript';
+import { EphemeralAnswerRow, PendingInteractionRow } from './slash/InteractionRows';
 
 /**
- * Client island for the live lobby's chat area. Renders the message
- * list (with the same visual classes as the SSR'd demo list) and
- * subscribes to the chat WebSocket topic so new messages arrive in
- * real time. Also polls the channel + server presence endpoints every
- * 8s so the sidebar voice roster and the right-hand members panel stay
- * fresh; the polled state is exposed back to the parent through the
- * rendered output (chat area only — voice/member panels read from the
- * same initial data and refresh on next navigation for now).
+ * The live transcript of a text channel: what has been said (the server's
+ * first paint, then the REST history), what arrives on the chat topic, and
+ * what this member does to it. How it looks is `app/lobby/chat/*`; this
+ * file keeps the data right.
  *
- * The island is mounted only when the lobby has live data (real
- * `serverId` + real `activeTextChannel`). Demo mode bypasses it and
- * keeps the SSR-only static render.
+ * Mounted per channel (the parent keys it by channel id), only when the
+ * lobby has live data; the demo lobby renders its own static list.
  */
 
-interface ChatMessage {
-  id: string;
-  authorId: string | null;
-  author: string;
-  authorColor?: 'primary' | 'default';
-  timestamp: string;
-  /** Raw ISO instant — day separators and the exact-time tooltip need it. */
-  createdAt: string;
-  body: string;
-  attachment?: { name: string; size: string };
-  blocked?: boolean;
-  pinned?: boolean;
-  /** Set when a bot wrote the message — rendered with the BOT badge. */
-  bot?: MessageBot | null;
-  /** A bot's answer to a slash command: "↳ <user> used /<command>". */
-  interaction?: MessageInteractionInfo | null;
-  /** Posted by an incoming channel webhook — rendered with the WEBHOOK badge. */
-  webhook?: MessageWebhookInfo | null;
-  /** Posted by a game plugin during an activity (`chat.post`) — rendered with the APP badge. */
-  app?: MessageAppInfo | null;
-  /** A poll message (docs/CHAT_POLLS.md): the poll as this viewer sees it. */
-  poll?: ChatPollView | null;
-  /** Members the message names (docs/PROFILES.md "Mentions"). */
-  mentions?: StoredMention[];
-}
-
-interface MessageBot {
-  id: string | null;
-  name: string;
-  type: string;
-  /** The server says the name is a built-in default: show it in the viewer's language. */
-  defaultName?: boolean;
-}
-
-interface WsChatMessageEnvelope {
-  type: 'message';
-  message: {
-    id: string;
-    channelId: string;
-    /** null when a bot or a webhook wrote the message. */
-    userId: string | null;
-    botId?: string | null;
-    bot?: MessageBot | null;
-    content: string;
-    metadata?: Record<string, unknown> | null;
-    createdAt: string;
-    /** A poll message carries its poll (no votes yet). */
-    poll?: unknown;
-  };
-  at: string;
-}
-
-/**
- * Everything the chat topic carries. Edits and deletes carry ids only: an
- * edited message is refetched through the REST route (which re-checks
- * access), a deleted one is dropped. A poll update carries public counts.
- */
+/** What the chat topic carries besides new messages. Edits and deletes are ids only. */
 type WsChatEnvelope =
-  | WsChatMessageEnvelope
+  | { type: 'message'; message: ApiMessage; at?: string }
   | { type: 'message_update'; message?: { id?: unknown }; at?: string }
   | { type: 'message_delete'; id?: unknown; message?: { id?: unknown }; at?: string }
-  | { type: 'poll_update'; poll?: unknown; at?: string };
+  | { type: 'poll_update'; poll?: unknown; at?: string }
+  | { type: 'reaction_update'; message?: unknown; reactions?: unknown; actorId?: unknown; at?: string };
 
-/** The fields of a REST message payload the roster reads. */
-interface ApiMessage {
-  id: string;
-  userId: string | null;
-  botId?: string | null;
-  content: string;
+/** Go to this message. A new `nonce` is a new request, also for the same message. */
+export interface JumpTarget {
+  messageId: string;
   createdAt: string;
-  metadata?: Record<string, unknown>;
-  blocked?: boolean;
-  bot?: unknown;
-  poll?: unknown;
-}
-
-/**
- * Who wrote a message the API or the realtime feed delivered: a bot (with
- * its interaction header, if it answered a command), a webhook, an app (a
- * game plugin), a member, or nobody any more.
- */
-function describeAuthor(
-  message: { userId: string | null; botId?: string | null; bot?: unknown; metadata?: unknown },
-  names: Map<string, string>,
-  t: Translator,
-  unknownMember: string
-): Pick<ChatMessage, 'author' | 'bot' | 'interaction' | 'webhook' | 'app'> {
-  const bot = message.userId ? null : asMessageBot(message.bot);
-  if (bot) {
-    return {
-      author: botDisplayName(bot, t, t('lobbyMain.chat.unknownBot')),
-      bot,
-      interaction: readMessageInteraction({ userId: message.userId, botId: message.botId ?? bot.id, metadata: message.metadata }),
-      webhook: null,
-      app: null,
-    };
-  }
-  const webhook = readMessageWebhook(message);
-  if (webhook) {
-    return { author: webhook.displayName || t('interactions.webhook.unnamed'), bot: null, interaction: null, webhook, app: null };
-  }
-  const app = readMessageApp(message);
-  if (app) {
-    // The plugin's own translation of its name when this browser knows it.
-    return { author: pluginName(app.pluginId, t.locale, app.name), bot: null, interaction: null, webhook: null, app };
-  }
-  return {
-    author: message.userId ? (names.get(message.userId) ?? unknownMember) : t('lobbyMain.chat.deletedUser'),
-    bot: null,
-    interaction: null,
-    webhook: null,
-    app: null,
-  };
-}
-
-/**
- * A blocked author's message as the viewer sees it — the same placeholder
- * the server render (`buildMessages` in page.tsx) and the REST list give:
- * no author, no words, no poll (security-review AUTHZ-009).
- */
-function blockedChatMessage(id: string, createdAt: string, t: Translator): ChatMessage {
-  return {
-    id,
-    authorId: null,
-    author: t('lobbyMain.chat.blockedUser'),
-    authorColor: 'default',
-    timestamp: formatMessageTimestamp(createdAt, t),
-    createdAt,
-    body: t('lobbyMain.chat.blockedBody'),
-    blocked: true,
-    bot: null,
-    interaction: null,
-    webhook: null,
-    app: null,
-    poll: null,
-  };
-}
-
-/** A bot author from an API or realtime payload; anything malformed is not a bot. */
-function asMessageBot(value: unknown): MessageBot | null {
-  if (!value || typeof value !== 'object') return null;
-  const raw = value as Record<string, unknown>;
-  return {
-    id: typeof raw.id === 'string' ? raw.id : null,
-    name: typeof raw.name === 'string' ? raw.name : '',
-    type: typeof raw.type === 'string' ? raw.type : 'custom',
-    ...(raw.defaultName === true ? { defaultName: true } : {}),
-  };
-}
-
-interface PresenceApiSnapshot {
-  userId: string;
-  channelId: string;
-  status?: string;
-  lastSeen?: number;
+  nonce: number;
 }
 
 export interface LobbyLiveRosterData {
@@ -229,34 +71,43 @@ export interface LobbyLiveRosterData {
   channelId: string;
   channelName: string;
   currentUserId: string | null;
-  voiceChannelId: string | null;
+  voiceChannelId?: string | null;
   initialMessages: ChatMessage[];
   /** name lookup seeded by the server component from DB rows */
   knownNames: Record<string, string>;
   canManageMessages: boolean;
-}
-
-const PRESENCE_POLL_MS = 8_000;
-
-interface TimelineItem {
-  key: string;
-  createdAt: string;
-  node: ReactNode;
+  /** ADD_REACTIONS here. Assumed when not given; the route decides either way. */
+  canAddReactions?: boolean;
 }
 
 /** Messages per page: the first read, a reconnect's re-read and each "Load older messages". */
 const PAGE_SIZE = 50;
+/** The route's largest page, for walking back to one message. */
+const JUMP_PAGE_SIZE = 100;
+/** How far back a jump looks: with a date to stop at (a search result), and without (a reply). */
+const JUMP_MAX_PAGES = 20;
+const REPLY_JUMP_MAX_PAGES = 5;
+const TYPING_POLL_MS = 3_000;
+const NOTICE_MS = 5_000;
 
-/** Merge two newest-first lists into one, newest first (stable for equal times). */
-function mergeNewestFirst(a: TimelineItem[], b: TimelineItem[]): TimelineItem[] {
+interface TimelineRow {
+  key: string;
+  createdAt: string;
+  /** A message, or a row only this member sees (a pending command, an ephemeral answer). */
+  message: ChatMessage | null;
+  node: ReactNode;
+}
+
+/** Merge two oldest-first lists into one (stable: `a` first for equal times). */
+function mergeByTime(a: TimelineRow[], b: TimelineRow[]): TimelineRow[] {
   if (b.length === 0) return a;
-  const out: TimelineItem[] = [];
+  const out: TimelineRow[] = [];
   let i = 0;
   let j = 0;
   while (i < a.length || j < b.length) {
     const left = a[i];
     const right = b[j];
-    if (left && (!right || Date.parse(left.createdAt) > Date.parse(right.createdAt))) {
+    if (left && (!right || Date.parse(left.createdAt) <= Date.parse(right.createdAt))) {
       out.push(left);
       i += 1;
     } else if (right) {
@@ -267,28 +118,36 @@ function mergeNewestFirst(a: TimelineItem[], b: TimelineItem[]): TimelineItem[] 
   return out;
 }
 
-/** The rule between two days of conversation. */
-function DaySeparator({ at }: { at: string }) {
+export function LobbyLiveRoster({
+  data,
+  jumpTo = null,
+  onJumpHandled,
+}: {
+  data: LobbyLiveRosterData;
+  jumpTo?: JumpTarget | null;
+  /** The jump is under way; the parent forgets it, or reopening the channel would repeat it. */
+  onJumpHandled?: () => void;
+}) {
   const t = useT();
-  // The day is the reader's (their time zone), not the server's: worked
-  // out in the browser, after hydration.
   const hydrated = useHydrated();
-  return (
-    <div className="flex items-center gap-3 py-1" aria-hidden>
-      <div className="h-px flex-1 bg-border-subtle/60" />
-      <span className="font-label-xs text-[11px] uppercase tracking-wider text-text-muted">
-        {hydrated ? formatDaySeparator(at, t) : '\u00a0'}
-      </span>
-      <div className="h-px flex-1 bg-border-subtle/60" />
-    </div>
-  );
-}
+  const { serverId, channelId, channelName, currentUserId } = data;
+  // Before the composer, rendered after this, reads its draft.
+  useState(() => claimDrafts(currentUserId));
+  const channelUrl = `/api/servers/${encodeURIComponent(serverId)}/channels/${encodeURIComponent(channelId)}`;
+  const messagesUrl = `${channelUrl}/messages`;
 
-export function LobbyLiveRoster({ data, searchQuery = '', showPinned = false }: { data: LobbyLiveRosterData; searchQuery?: string; showPinned?: boolean }) {
-  const t = useT();
+  /** Newest first, as the API answers. */
   const [messages, setMessages] = useState<ChatMessage[]>(data.initialMessages);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const patchMessage = useCallback((id: string, change: (message: ChatMessage) => ChatMessage) => {
+    setMessages((current) => current.map((message) => (message.id === id ? change(message) : message)));
+  }, []);
+
+  const view = useTranscript();
+  const { noteArrival, announce, reveal, setDividerId } = view;
+
   const nameCacheRef = useRef<Map<string, string>>(new Map(Object.entries(data.knownNames)));
-  const scrollRef = useRef<HTMLDivElement | null>(null);
   const notificationPrefsRef = useRef<NotificationPrefs>(DEFAULT_NOTIFICATION_PREFS);
   // "Suppress while in voice" (Settings → Notifications) needs to know.
   const voice = useOptionalLobbyVoice();
@@ -305,15 +164,16 @@ export function LobbyLiveRoster({ data, searchQuery = '', showPinned = false }: 
    */
   const pollUpdatesRef = useRef<Map<string, ChatPollUpdate>>(new Map());
   const catchUp = useCallback(
-    (poll: ChatPollView | null): ChatPollView | null => (poll ? catchUpChatPoll(poll, pollUpdatesRef.current.get(poll.id)) : null),
+    (poll: ChatPollView | null | undefined): ChatPollView | null => (poll ? catchUpChatPoll(poll, pollUpdatesRef.current.get(poll.id)) : null),
     []
   );
+
   /**
    * security-review AUTHZ-009: the viewer's block list (BlockListProvider).
    * The server render and the REST list mask a blocked author's messages;
-   * the realtime feed and the local echo now do the same, and a blocked
-   * author never raises a desktop notification. Read through a ref so the
-   * chat subscription does not restart when the list changes.
+   * the realtime feed and the local echo do the same, and a blocked author
+   * never raises a desktop notification. Read through a ref so the chat
+   * subscription does not restart when the list changes.
    */
   const { blockedIds } = useBlockList();
   const blockedIdsRef = useRef(blockedIds);
@@ -356,50 +216,52 @@ export function LobbyLiveRoster({ data, searchQuery = '', showPinned = false }: 
     void loadNotificationPrefs().then((prefs) => {
       if (!cancelled) notificationPrefsRef.current = prefs;
     });
-    return () => { cancelled = true; };
+    // Settings open over the running lobby: a change there counts at once.
+    const unsubscribe = onNotificationPrefsChanged((prefs) => {
+      notificationPrefsRef.current = prefs;
+    });
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, []);
 
-  // Auto-scroll to the bottom when a NEWER message arrives - not when an
-  // older page is added at the top, which would yank the reader away.
-  const newestId = messages[0]?.id ?? null;
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    el.scrollTop = el.scrollHeight;
-  }, [newestId]);
-
-  /** A REST message as a chat row, in this viewer's language. */
-  const toChatMessage = useCallback(
-    (message: ApiMessage): ChatMessage => {
-      const who = describeAuthor(message, nameCacheRef.current, t, t('lobbyMain.chat.unknownUser'));
-      // A pending row whose public answer is already in the history is done.
-      if (who.interaction) interactionStore.markAnswered(who.interaction.id);
-      return {
-        id: message.id,
-        authorId: message.userId,
-        ...who,
-        author: message.blocked ? t('lobbyMain.chat.blockedUser') : who.author,
-        authorColor: message.userId === data.currentUserId ? 'primary' : 'default',
-        timestamp: formatMessageTimestamp(message.createdAt, t),
-        createdAt: message.createdAt,
-        // A built-in bot's default text in this viewer's language; a
-        // blocked author's placeholder in it too, like the server render.
-        body: message.blocked ? t('lobbyMain.chat.blockedBody') : localizeBotMessage(message, t),
-        blocked: message.blocked,
-        pinned: typeof message.metadata?.$pinnedAt === 'string',
-        poll: message.blocked ? null : catchUp(asChatPollView(message.poll)),
-        mentions: message.blocked ? [] : readMessageMentions(message.metadata),
-      };
+  /** An API, realtime or echoed message as a row, in this viewer's language. */
+  const toRow = useCallback(
+    (message: ApiMessage, unknownMember?: string): ChatMessage => {
+      const row = describeMessage(message, { names: nameCacheRef.current, t, unknownMember });
+      // The answer to a command settles its pending row.
+      if (row.interaction) interactionStore.markAnswered(row.interaction.id);
+      return row.poll ? { ...row, poll: catchUp(row.poll) } : row;
     },
-    [catchUp, data.currentUserId, t]
+    [catchUp, t]
   );
 
   /**
-   * Whether the channel has messages older than the ones loaded - null
-   * until the first page answers. "Load older messages" reads them a page
-   * at a time (the `before` cursor of the messages route).
+   * Messages with a reaction of this viewer's on its way to the server.
+   * Public counts that arrive meanwhile may or may not include it, so they
+   * are left alone and the message is read again once it has settled.
+   */
+  const reactingRef = useRef<Map<string, { pending: number; stale: boolean }>>(new Map());
+  const reactingKeysRef = useRef<Set<string>>(new Set());
+  /**
+   * The last live tally of each message: `at` orders it among the events
+   * (docs/REALTIME.md), `heard` tells whether it came while an answer that
+   * may be older was on its way.
+   */
+  const talliesRef = useRef<Map<string, { at: number; heard: number }>>(new Map());
+  const newerTally = (messageId: string, since: number) => (talliesRef.current.get(messageId)?.heard ?? -1) >= since;
+
+  // ---- History ----
+
+  /**
+   * Whether the channel has messages older than the ones loaded — null
+   * until the first page answers. Older ones are read a page at a time (the
+   * `before` cursor of the messages route).
    */
   const [hasOlder, setHasOlder] = useState<boolean | null>(null);
+  const hasOlderRef = useRef(hasOlder);
+  hasOlderRef.current = hasOlder;
   const [olderState, setOlderState] = useState<'idle' | 'loading' | 'error'>('idle');
 
   // Fetch the selected channel instead of relying only on the initial SSR
@@ -407,15 +269,13 @@ export function LobbyLiveRoster({ data, searchQuery = '', showPinned = false }: 
   useEffect(() => {
     let cancelled = false;
     async function loadMessages() {
+      const asked = performance.now();
       try {
-        const res = await fetch(`/api/servers/${encodeURIComponent(data.serverId)}/channels/${encodeURIComponent(data.channelId)}/messages?limit=${PAGE_SIZE}`, {
-          credentials: 'same-origin',
-          cache: 'no-store',
-        });
+        const res = await fetch(`${messagesUrl}?limit=${PAGE_SIZE}`, { credentials: 'same-origin', cache: 'no-store' });
         if (!res.ok) return;
         const body = (await res.json()) as { messages?: ApiMessage[] };
         if (cancelled || !body.messages) return;
-        const history: ChatMessage[] = body.messages.map(toChatMessage);
+        const history = body.messages.map((message) => toRow(message));
         const fullPage = body.messages.length >= PAGE_SIZE;
         setHasOlder((current) => current ?? fullPage);
         // A message that arrived live while the history was loading (a
@@ -434,11 +294,15 @@ export function LobbyLiveRoster({ data, searchQuery = '', showPinned = false }: 
           const merged = history
             .filter((m) => !deletedIdsRef.current.has(m.id))
             .map((m) => {
-              const shown = byId.get(m.id)?.poll;
-              return shown && m.poll && shown.id === m.poll.id && shown.version > m.poll.version ? { ...m, poll: shown } : m;
+              const shown = byId.get(m.id);
+              const poll =
+                shown?.poll && m.poll && shown.poll.id === m.poll.id && shown.poll.version > m.poll.version ? shown.poll : m.poll;
+              // A reaction on its way to the server is not in the answer yet.
+              const reactions = reactingRef.current.has(m.id) || (shown && newerTally(m.id, asked)) ? shown?.reactions : m.reactions;
+              return { ...m, poll, reactions };
             });
-          // Older pages the viewer loaded stay below the newest page (a
-          // reconnect re-reads only the newest one).
+          // Older pages the viewer loaded stay (a reconnect re-reads only
+          // the newest one).
           const oldestRead = history.length > 0 ? Date.parse(history[history.length - 1]!.createdAt) : null;
           const older =
             oldestRead === null || history.length < PAGE_SIZE
@@ -457,78 +321,215 @@ export function LobbyLiveRoster({ data, searchQuery = '', showPinned = false }: 
     // gateway restart) — is read again once the gateway confirms the topic.
     // The topic's one wire subscription is shared with the handler below;
     // the merge keeps live rows and deletions.
-    const offLive = getRealtimeClient().subscribe(`chat:${data.serverId}:${data.channelId}`, () => {}, {
+    const offLive = getRealtimeClient().subscribe(`chat:${serverId}:${channelId}`, () => {}, {
       onLive: () => void loadMessages(),
     });
     return () => {
       cancelled = true;
       offLive();
     };
-  }, [data.channelId, data.serverId, reloadTick, toChatMessage]);
+  }, [channelId, messagesUrl, reloadTick, serverId, toRow]);
 
-  const loadOlder = useCallback(async () => {
-    const oldest = messages[messages.length - 1];
-    if (!oldest || olderState === 'loading') return;
-    setOlderState('loading');
-    try {
-      const res = await fetch(
-        `/api/servers/${encodeURIComponent(data.serverId)}/channels/${encodeURIComponent(data.channelId)}/messages?limit=${PAGE_SIZE}&before=${encodeURIComponent(oldest.createdAt)}`,
-        { credentials: 'same-origin', cache: 'no-store' }
-      );
-      if (!res.ok) throw new Error(String(res.status));
-      const body = (await res.json()) as { messages?: ApiMessage[] };
-      const page = (body.messages ?? []).map(toChatMessage).filter((m) => !deletedIdsRef.current.has(m.id));
-      setMessages((current) => {
-        const known = new Set(current.map((m) => m.id));
-        return [...current, ...page.filter((m) => !known.has(m.id))];
-      });
-      setHasOlder((body.messages ?? []).length >= PAGE_SIZE);
-      setOlderState('idle');
-    } catch {
-      setOlderState('error');
-    }
-  }, [data.channelId, data.serverId, messages, olderState, toChatMessage]);
+  /** One page further back. Resolves to what is left, once the page is in `messagesRef`. */
+  const loadingOlderRef = useRef<Promise<'more' | 'end' | 'error'> | null>(null);
+  const loadOlder = useCallback(
+    (limit = PAGE_SIZE): Promise<'more' | 'end' | 'error'> => {
+      if (loadingOlderRef.current) return loadingOlderRef.current;
+      const oldest = messagesRef.current[messagesRef.current.length - 1];
+      if (!oldest) return Promise.resolve('end');
+      setOlderState('loading');
+      const run = (async () => {
+        try {
+          const res = await fetch(`${messagesUrl}?limit=${limit}&before=${encodeURIComponent(oldest.createdAt)}`, {
+            credentials: 'same-origin',
+            cache: 'no-store',
+          });
+          if (!res.ok) throw new Error(String(res.status));
+          const body = (await res.json()) as { messages?: ApiMessage[] };
+          const answer = body.messages ?? [];
+          const page = answer.map((message) => toRow(message)).filter((m) => !deletedIdsRef.current.has(m.id));
+          const append = (current: ChatMessage[]) => {
+            const known = new Set(current.map((m) => m.id));
+            return [...current, ...page.filter((m) => !known.has(m.id))];
+          };
+          // The next page starts where this one ended, rendered or not.
+          messagesRef.current = append(messagesRef.current);
+          setMessages(append);
+          const more = answer.length >= limit;
+          setHasOlder(more);
+          setOlderState('idle');
+          return more ? 'more' : 'end';
+        } catch {
+          setOlderState('error');
+          return 'error';
+        } finally {
+          loadingOlderRef.current = null;
+        }
+      })();
+      loadingOlderRef.current = run;
+      return run;
+    },
+    [messagesUrl, toRow]
+  );
+  const onLoadOlder = useCallback(() => void loadOlder(), [loadOlder]);
+
+  // ---- Going to one message (a reply's original, a search result) ----
+
+  const [notice, setNotice] = useState<'searching' | 'notFound' | null>(null);
+  const jumpSeqRef = useRef(0);
+  /** Scrolled to once it is on the page. */
+  const [revealId, setRevealId] = useState<string | null>(null);
+
+  const goTo = useCallback(
+    async (messageId: string, notBefore: string | null) => {
+      const seq = (jumpSeqRef.current += 1);
+      const loaded = () => messagesRef.current.some((message) => message.id === messageId);
+      const maxPages = notBefore ? JUMP_MAX_PAGES : REPLY_JUMP_MAX_PAGES;
+      const limit = notBefore ? Date.parse(notBefore) : Number.NaN;
+      let failed = false;
+      for (let page = 0; page < maxPages && !loaded(); page += 1) {
+        const oldest = messagesRef.current[messagesRef.current.length - 1];
+        // Further back than the message could be: it is not there.
+        if (!oldest || Date.parse(oldest.createdAt) < limit) break;
+        if (page === 0 && hasOlderRef.current === false) break;
+        setNotice('searching');
+        const left = await loadOlder(JUMP_PAGE_SIZE);
+        // Another jump (or another channel) took over.
+        if (seq !== jumpSeqRef.current) return;
+        failed = left === 'error';
+        if (left !== 'more') break;
+      }
+      if (loaded()) {
+        setNotice(null);
+        setRevealId(messageId);
+      } else {
+        // A failed page says so at the top of the list.
+        setNotice(failed ? null : 'notFound');
+      }
+    },
+    [loadOlder]
+  );
+  useEffect(() => () => void (jumpSeqRef.current += 1), []);
+
+  // After the page that holds it has rendered.
+  useEffect(() => {
+    if (revealId && reveal(revealId)) setRevealId(null);
+  }, [revealId, messages, reveal]);
+
+  useEffect(() => {
+    if (notice !== 'notFound') return;
+    const timer = window.setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  // The first page must be in before walking back from it.
+  const historyReady = hasOlder !== null;
+  const jumpNonce = jumpTo?.nonce ?? null;
+  const jumpToRef = useRef(jumpTo);
+  jumpToRef.current = jumpTo;
+  const onJumpHandledRef = useRef(onJumpHandled);
+  onJumpHandledRef.current = onJumpHandled;
+  useEffect(() => {
+    const target = jumpToRef.current;
+    if (jumpNonce === null || !target || !historyReady) return;
+    void goTo(target.messageId, target.createdAt);
+    onJumpHandledRef.current?.();
+  }, [jumpNonce, historyReady, goTo]);
 
   // An edit (or anything else that changed a message) arrived as an id:
   // reload that one message through the REST route — it re-checks access
   // and projects a poll for this viewer. Gone (404) means drop it.
-  const refreshMessage = useCallback(async (messageId: string) => {
-    try {
-      const res = await fetch(
-        `/api/servers/${encodeURIComponent(data.serverId)}/channels/${encodeURIComponent(data.channelId)}/messages/${encodeURIComponent(messageId)}`,
-        { credentials: 'same-origin', cache: 'no-store' }
-      );
-      if (res.status === 404) {
-        setMessages((prev) => prev.filter((x) => x.id !== messageId));
-        return;
+  const refreshMessage = useCallback(
+    async (messageId: string) => {
+      const asked = performance.now();
+      try {
+        const res = await fetch(`${messagesUrl}/${encodeURIComponent(messageId)}`, { credentials: 'same-origin', cache: 'no-store' });
+        if (res.status === 404) {
+          setMessages((prev) => prev.filter((x) => x.id !== messageId));
+          return;
+        }
+        if (!res.ok) return;
+        const message = ((await res.json()) as { message?: ApiMessage }).message;
+        if (!message) return;
+        const next = toRow(message);
+        patchMessage(messageId, (x) => {
+          if (x.blocked) return x;
+          const parts = mutableParts(message, t);
+          if (reactingRef.current.has(messageId) || newerTally(messageId, asked)) delete parts.reactions;
+          return { ...x, ...parts, ...(message.poll !== undefined ? { poll: next.poll } : {}) };
+        });
+      } catch {
+        // The next history load corrects it.
       }
-      if (!res.ok) return;
-      const body = (await res.json()) as { message?: ApiMessage };
-      const message = body.message;
-      if (!message) return;
-      setMessages((prev) =>
-        prev.map((x) =>
-          x.id === messageId
-            ? {
-                ...x,
-                body: x.blocked ? x.body : localizeBotMessage(message, t),
-                pinned: typeof message.metadata?.$pinnedAt === 'string',
-                mentions: x.blocked ? [] : readMessageMentions(message.metadata),
-                ...(message.poll !== undefined && !x.blocked ? { poll: catchUp(asChatPollView(message.poll)) } : {}),
-              }
-            : x
-        )
-      );
-    } catch {
-      // The next history load corrects it.
-    }
-  }, [catchUp, data.serverId, data.channelId, t]);
+    },
+    [messagesUrl, patchMessage, t, toRow]
+  );
+
+  // ---- Reactions ----
+
+  const toggleReaction = useCallback(
+    async (messageId: string, emoji: string): Promise<ActionRefusal | null> => {
+      const key = `${messageId}:${emoji}`;
+      const message = messagesRef.current.find((x) => x.id === messageId);
+      if (!message || reactingKeysRef.current.has(key)) return null;
+      const on = !message.reactions?.some((r) => r.emoji === emoji && r.me);
+      reactingKeysRef.current.add(key);
+      const entry = reactingRef.current.get(messageId) ?? { pending: 0, stale: false };
+      entry.pending += 1;
+      reactingRef.current.set(messageId, entry);
+      const apply = (value: boolean) =>
+        patchMessage(messageId, (x) => ({ ...x, reactions: toggledReactions(x.reactions ?? [], emoji, value) }));
+      apply(on);
+      let refusal: ActionRefusal | null = null;
+      let answer: unknown;
+      try {
+        const res = await fetch(`${messagesUrl}/${encodeURIComponent(messageId)}/reactions/${encodeURIComponent(emoji)}`, {
+          method: on ? 'PUT' : 'DELETE',
+          credentials: 'same-origin',
+        });
+        const body = (await res.json().catch(() => ({}))) as { reactions?: unknown; code?: string; rule?: string; until?: string };
+        if (res.ok) answer = body.reactions;
+        else if (handleEmailUnverified(res.status, body)) requestVerificationFocus();
+        else refusal = { status: res.status, detail: body };
+        if (!res.ok) apply(!on);
+      } catch {
+        apply(!on);
+        refusal = 'network';
+      } finally {
+        reactingKeysRef.current.delete(key);
+        entry.pending -= 1;
+        if (entry.pending === 0) {
+          reactingRef.current.delete(messageId);
+          if (entry.stale) void refreshMessage(messageId);
+          else if (answer !== undefined) patchMessage(messageId, (x) => ({ ...x, reactions: asReactions(answer) }));
+        }
+      }
+      return refusal;
+    },
+    [messagesUrl, patchMessage, refreshMessage]
+  );
+
+  const reactionUsers = useCallback(
+    async (messageId: string, emoji: string): Promise<string[] | null> => {
+      try {
+        const res = await fetch(`${messagesUrl}/${encodeURIComponent(messageId)}/reactions/${encodeURIComponent(emoji)}`, {
+          credentials: 'same-origin',
+          cache: 'no-store',
+        });
+        if (!res.ok) return null;
+        const body = (await res.json()) as { users?: Array<{ displayName?: unknown }> };
+        return (body.users ?? []).flatMap((user) => (typeof user?.displayName === 'string' ? [user.displayName] : []));
+      } catch {
+        return null;
+      }
+    },
+    [messagesUrl]
+  );
 
   // ---- Chat WS subscribe ----
   useEffect(() => {
-    const topic = `chat:${data.serverId}:${data.channelId}` as const;
-    const rc = getRealtimeClient();
-    const unsubscribe = rc.subscribe<WsChatEnvelope>(topic, (env) => {
+    const topic = `chat:${serverId}:${channelId}` as const;
+    return getRealtimeClient().subscribe<WsChatEnvelope>(topic, (env) => {
       if (!env || typeof env !== 'object') return;
       if (env.type === 'message_update') {
         const id = env.message?.id;
@@ -547,58 +548,67 @@ export function LobbyLiveRoster({ data, searchQuery = '', showPinned = false }: 
         if (!update) return;
         const seen = pollUpdatesRef.current.get(update.id);
         if (!seen || seen.version <= update.version) pollUpdatesRef.current.set(update.id, update);
-        setMessages((prev) =>
-          prev.map((x) => (x.id === update.messageId && x.poll ? { ...x, poll: applyChatPollUpdate(x.poll, update) } : x))
-        );
+        patchMessage(update.messageId, (x) => (x.poll ? { ...x, poll: applyChatPollUpdate(x.poll, update) } : x));
+        return;
+      }
+      if (env.type === 'reaction_update') {
+        const update = asReactionUpdate(env);
+        const shown = update && messagesRef.current.find((x) => x.id === update.messageId);
+        if (!update || !shown || shown.blocked) return;
+        // Two changes at once can arrive the wrong way round.
+        if (update.at < (talliesRef.current.get(update.messageId)?.at ?? 0)) return;
+        const reacting = reactingRef.current.get(update.messageId);
+        if (reacting) {
+          // Our own echo says nothing new; anybody else's is read afterwards.
+          if (update.actorId !== currentUserId) reacting.stale = true;
+          return;
+        }
+        if (update.actorId === currentUserId) {
+          // This viewer, in another tab or on another device: the event
+          // does not say which reaction, so read the message again.
+          if (!sameCounts(shown.reactions ?? [], update.reactions)) void refreshMessage(update.messageId);
+          return;
+        }
+        talliesRef.current.set(update.messageId, { at: update.at, heard: performance.now() });
+        patchMessage(update.messageId, (x) => ({ ...x, reactions: withPublicCounts(x.reactions ?? [], update.reactions) }));
         return;
       }
       if (env.type !== 'message' || !env.message) return;
       const m = env.message;
+      const own = Boolean(m.userId) && m.userId === currentUserId;
+      const known = messagesRef.current.some((x) => x.id === m.id);
+      liveIdsRef.current.add(m.id);
       if (m.userId && blockedIdsRef.current.has(m.userId)) {
         // AUTHZ-009: the same placeholder the server render shows — no
         // words, no poll, no author — and no notification.
-        liveIdsRef.current.add(m.id);
-        setMessages((prev) =>
-          prev.some((x) => x.id === m.id) ? prev : [blockedChatMessage(m.id, m.createdAt, t), ...prev]
-        );
+        setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [blockedChatMessage(m.id, m.createdAt, t), ...prev]));
         return;
       }
-      const who = describeAuthor(m, nameCacheRef.current, t, t('lobbyMain.chat.unknownUser'));
-      const author = who.author;
-      // A built-in bot's default text in this viewer's language.
-      const body = localizeBotMessage(m, t);
-      // The public answer to this member's command: its pending row is done.
-      if (who.interaction) interactionStore.markAnswered(who.interaction.id);
-      liveIdsRef.current.add(m.id);
-      setMessages((prev) => {
-        if (prev.some((x) => x.id === m.id)) return prev;
-        const next: ChatMessage = {
-          id: m.id,
-          authorId: m.userId,
-          ...who,
-          authorColor: m.userId === data.currentUserId ? 'primary' : 'default',
-          timestamp: formatMessageTimestamp(m.createdAt, t),
-          createdAt: m.createdAt,
-          body,
-          poll: asChatPollView(m.poll),
-          mentions: readMessageMentions(m.metadata),
-        };
-        // Newest first; UI uses flex-col-reverse so newest appears at bottom.
-        return [next, ...prev];
-      });
+      const row = toRow(m);
+      // Newest first; the list below is rendered the other way round.
+      setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [row, ...prev]));
+      // A reply to something not on the page, from a feed that did not say what.
+      if (m.replyToId && m.replyTo === undefined && !messagesRef.current.some((x) => x.id === m.replyToId)) void refreshMessage(m.id);
+      if (!known) noteArrival(m.id, own);
+      if (own) return;
+      const text = announcementText(row.body);
+      if (document.visibilityState === 'visible') {
+        announce(
+          text ? t('chat.announce.message', { author: row.author, text }) : t('chat.announce.image', { author: row.author })
+        );
+      }
       const prefs = notificationPrefsRef.current;
       // docs/PROFILES.md "Mentions": the message names this member, or
       // pings everyone; a message from before mention ids still counts by
       // its text.
-      const myName = data.currentUserId ? nameCacheRef.current.get(data.currentUserId) : null;
+      const myName = currentUserId ? nameCacheRef.current.get(currentUserId) : null;
       const mentioned =
-        readMessageMentions(m.metadata).some((mention) => mention.userId === data.currentUserId) ||
+        readMessageMentions(m.metadata).some((mention) => mention.userId === currentUserId) ||
         (Boolean(m.userId) && mentionsEveryoneOrHere(m.content)) ||
         Boolean(myName && m.content.toLocaleLowerCase().includes(`@${myName.toLocaleLowerCase()}`));
       let channelMuted = false;
-      try { channelMuted = window.localStorage.getItem(`lf-channel-muted:${data.channelId}`) === 'true'; } catch { /* local preference */ }
+      try { channelMuted = window.localStorage.getItem(`lf-channel-muted:${channelId}`) === 'true'; } catch { /* local preference */ }
       if (
-        m.userId !== data.currentUserId &&
         typeof Notification !== 'undefined' &&
         Notification.permission === 'granted' &&
         shouldNotify(prefs, {
@@ -610,597 +620,345 @@ export function LobbyLiveRoster({ data, searchQuery = '', showPinned = false }: 
       ) {
         // A bot, a webhook or an app is never mistaken for a member — not
         // even in a desktop notification, which cannot show the badge.
-        const titleKey = who.webhook
+        const titleKey = row.webhook
           ? 'lobbyMain.chat.notificationTitleWebhook'
-          : who.bot
+          : row.bot
             ? 'lobbyMain.chat.notificationTitleBot'
-            : who.app
+            : row.app
               ? 'lobbyMain.chat.notificationTitleApp'
               : 'lobbyMain.chat.notificationTitle';
-        new Notification(t(titleKey, { author, channel: data.channelName }), {
-          body: prefs.showPreview ? body : t('lobbyMain.chat.notificationBody'),
+        new Notification(t(titleKey, { author: row.author, channel: channelName }), {
+          body: prefs.showPreview && text ? text : t('lobbyMain.chat.notificationBody'),
           // The page plays the chosen sound itself (default chime, soft
           // pop, or none) instead of the system's.
           silent: true,
-          tag: `lf-message:${data.channelId}`,
+          tag: `lf-message:${channelId}`,
         });
         playNotificationSound(prefs.sound);
       }
     });
-    return () => {
-      unsubscribe();
-    };
-  }, [data.serverId, data.channelId, data.channelName, data.currentUserId, refreshMessage, t]);
+  }, [serverId, channelId, channelName, currentUserId, refreshMessage, patchMessage, toRow, noteArrival, announce, t]);
 
-  // ---- Local message echo — listens for 'lf-message-sent' custom events
-  // dispatched by the Composer after a successful POST. This provides
-  // instant feedback without depending on the WS gateway being running.
+  // ---- Local message echo — the composer's 'lf-message-sent' after a
+  // successful POST: instant feedback without depending on the WS gateway.
   useEffect(() => {
     function onMessageSent(e: Event) {
       const detail = (e as CustomEvent).detail as {
         channelId: string;
-        message: { id: string; content: string; userId: string | null; createdAt: string; metadata?: Record<string, unknown> };
+        message: ApiMessage;
         /** Set when the composer posted a poll. */
         poll?: unknown;
       };
-      if (!detail || detail.channelId !== data.channelId) return;
+      if (!detail || detail.channelId !== channelId) return;
       const m = detail.message;
       liveIdsRef.current.add(m.id);
-      setMessages((prev) => {
-        if (prev.some((x) => x.id === m.id)) return prev;
-        // The echo is the viewer's own post, but it goes through the same
-        // block rule as the realtime feed (AUTHZ-009).
-        if (m.userId && blockedIdsRef.current.has(m.userId)) {
-          return [blockedChatMessage(m.id, m.createdAt, t), ...prev];
-        }
-        const author = m.userId
-          ? (nameCacheRef.current.get(m.userId) ?? t('lobbyMain.chat.you'))
-          : t('lobbyMain.chat.deletedUser');
-        const next: ChatMessage = {
-          id: m.id,
-          authorId: m.userId,
-          author,
-          authorColor: m.userId === data.currentUserId ? 'primary' : 'default',
-          timestamp: formatMessageTimestamp(m.createdAt, t),
-          createdAt: m.createdAt,
-          body: m.content,
-          poll: asChatPollView(detail.poll),
-          mentions: readMessageMentions(m.metadata),
-        };
-        return [next, ...prev];
-      });
+      // The echo is the viewer's own post, but it goes through the same
+      // block rule as the realtime feed (AUTHZ-009).
+      const row =
+        m.userId && blockedIdsRef.current.has(m.userId)
+          ? blockedChatMessage(m.id, m.createdAt, t)
+          : toRow({ ...m, ...(detail.poll !== undefined ? { poll: detail.poll } : {}) }, t('lobbyMain.chat.you'));
+      setMessages((prev) =>
+        prev.some((x) => x.id === m.id)
+          ? // The feed was quicker, and it may not have carried the reply.
+            prev.map((x) => (x.id === m.id && !x.replyTo && row.replyTo ? { ...x, replyTo: row.replyTo } : x))
+          : [row, ...prev]
+      );
+      noteArrival(m.id, true);
     }
     window.addEventListener('lf-message-sent', onMessageSent as EventListener);
     return () => window.removeEventListener('lf-message-sent', onMessageSent as EventListener);
-  }, [data.channelId, data.currentUserId, t]);
-
-  // ---- Presence polling (channel only — server-wide members panel uses
-  // the initial SSR snapshot until the next navigation) ----
-  const refreshChannelPresence = useCallback(async () => {
-    if (!data.voiceChannelId) return;
-    try {
-      const res = await fetch(
-        `/api/servers/${encodeURIComponent(data.serverId)}/channels/${encodeURIComponent(data.voiceChannelId)}/presence`,
-        { cache: 'no-store' }
-      );
-      if (!res.ok) return;
-      const body = (await res.json()) as { presences?: PresenceApiSnapshot[] };
-      if (!body.presences) return;
-      for (const p of body.presences) {
-        if (p.userId && !nameCacheRef.current.has(p.userId)) {
-          nameCacheRef.current.set(p.userId, t('lobbyMain.chat.unknownUser'));
-        }
-      }
-    } catch {
-      // Network/endpoint hiccups are fine — next poll will retry.
-    }
-  }, [data.serverId, data.voiceChannelId, t]);
+  }, [channelId, noteArrival, t, toRow]);
 
   // ---- Typing indicator poll ----
   const [typers, setTypers] = useState<string[]>([]);
   useEffect(() => {
-    if (!data.serverId || !data.channelId) return;
     let cancelled = false;
     const poll = async () => {
+      if (document.visibilityState === 'hidden') return;
       try {
-        const res = await fetch(
-          `/api/servers/${encodeURIComponent(data.serverId)}/channels/${encodeURIComponent(data.channelId)}/typing`,
-          { credentials: 'same-origin', cache: 'no-store' }
-        );
+        const res = await fetch(`${channelUrl}/typing`, { credentials: 'same-origin', cache: 'no-store' });
         if (!res.ok) return;
         const body = (await res.json()) as { typers?: string[] };
-        if (!cancelled && body.typers) setTypers(body.typers);
+        const next = body.typers;
+        if (cancelled || !next) return;
+        setTypers((current) => (current.length === next.length && current.every((name, i) => name === next[i]) ? current : next));
       } catch { /* swallow */ }
     };
     void poll();
-    const id = window.setInterval(poll, 3000);
+    const id = window.setInterval(poll, TYPING_POLL_MS);
     return () => { cancelled = true; window.clearInterval(id); };
-  }, [data.serverId, data.channelId]);
+  }, [channelUrl]);
 
+  // ---- Unread ----
+
+  /** How many were unread when the channel was opened; null until known. */
+  const [openedUnread, setOpenedUnread] = useState<number | null>(null);
   useEffect(() => {
-    const id = window.setInterval(refreshChannelPresence, PRESENCE_POLL_MS);
-    return () => window.clearInterval(id);
-  }, [refreshChannelPresence]);
+    let cancelled = false;
+    void fetch(`/api/servers/${encodeURIComponent(serverId)}/unread`, { credentials: 'same-origin', cache: 'no-store' })
+      .then(async (res) => (res.ok ? ((await res.json()) as { channels?: Array<{ channelId?: unknown; unread?: unknown }> }) : null))
+      .catch(() => null)
+      .then((body) => {
+        if (cancelled) return;
+        const unread = body?.channels?.find((channel) => channel?.channelId === channelId)?.unread;
+        setOpenedUnread(typeof unread === 'number' && unread > 0 ? unread : 0);
+      });
+    return () => { cancelled = true; };
+  }, [serverId, channelId]);
 
-  const normalizedSearch = searchQuery.trim().toLocaleLowerCase();
-  const visibleMessages = messages.filter((message) =>
-    (!showPinned || message.pinned) &&
-    (!normalizedSearch || `${message.author} ${message.body}`.toLocaleLowerCase().includes(normalizedSearch))
-  );
+  // The divider goes above the first of them, once the history is here.
+  const [unreadPill, setUnreadPill] = useState(0);
+  const dividerPlacedRef = useRef(false);
+  useEffect(() => {
+    if (dividerPlacedRef.current || !historyReady || openedUnread === null) return;
+    dividerPlacedRef.current = true;
+    if (openedUnread === 0) return;
+    let left = openedUnread;
+    let first: string | null = null;
+    for (const message of messagesRef.current) {
+      if (message.authorId && message.authorId === currentUserId) continue;
+      first = message.id;
+      left -= 1;
+      if (left === 0) break;
+    }
+    if (!first) return;
+    setDividerId(first);
+    setUnreadPill(openedUnread);
+  }, [historyReady, openedUnread, currentUserId, setDividerId]);
 
-  // The invoker's own rows — pending commands and answers only they can
-  // see — sit in the timeline by time. They are not messages: a search or
-  // the pinned view leaves them out.
-  const resolveName = (id: string | null) =>
-    (id ? nameCacheRef.current.get(id) : undefined) ?? t('lobbyMain.chat.unknownUser');
-  const invokerName = data.currentUserId
-    ? (nameCacheRef.current.get(data.currentUserId) ?? t('lobbyMain.chat.you'))
-    : t('lobbyMain.chat.you');
-  const filtering = showPinned || Boolean(normalizedSearch);
-  const inChannel = (row: { channelId: string; serverId: string | null }) =>
-    row.channelId === data.channelId && (!row.serverId || row.serverId === data.serverId);
-  const local: TimelineItem[] = filtering
-    ? []
-    : [
-        ...localRows.interactions.filter(inChannel).map((interaction) => ({
-          key: `pending:${interaction.id}`,
-          createdAt: interaction.createdAt,
-          node: <PendingInteractionRow interaction={interaction} invokerName={invokerName} />,
-        })),
-        ...localRows.ephemerals.filter(inChannel).map((answer) => ({
-          key: `ephemeral:${answer.key}`,
-          createdAt: answer.createdAt,
-          node: <EphemeralAnswerRow answer={answer} invokerName={invokerName} />,
-        })),
-      ].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  const timeline = mergeNewestFirst(
-    visibleMessages.map((m) => ({
-      key: m.id,
-      createdAt: m.createdAt,
-      node: (
-        <LiveMessage
-          message={m}
-          invokedByName={m.interaction ? (m.interaction.invokedBy.name ?? resolveName(m.interaction.invokedBy.id)) : null}
-          currentUserId={data.currentUserId}
-          serverId={data.serverId}
-          channelId={data.channelId}
-          canManageMessages={data.canManageMessages}
-          onPinnedChange={(pinned) => setMessages((current) => current.map((item) => item.id === m.id ? { ...item, pinned } : item))}
-          onEdited={(body) => setMessages((current) => current.map((item) => item.id === m.id ? { ...item, body } : item))}
-          onDeleted={() => {
-            deletedIdsRef.current.add(m.id);
-            setMessages((current) => current.filter((item) => item.id !== m.id));
-          }}
-          onPollChange={(poll) => setMessages((current) => current.map((item) => item.id === m.id ? { ...item, poll: catchUp(poll) } : item))}
-        />
-      ),
-    })),
-    local
-  );
-
-  return (
-    <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-6 space-y-6 flex flex-col-reverse sm:px-6">
-      {/* The column is reversed: the first child sits at the BOTTOM, under
-          the newest message - where "is typing..." belongs (it used to sit
-          above the oldest one, out of sight in a long channel). */}
-      {typers.length > 0 ? (
-        <div className="px-2 py-1 flex items-center gap-2 text-xs text-text-muted animate-fade-in-up">
-          <div className="flex gap-0.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-text-muted animate-pulse" />
-            <span className="w-1.5 h-1.5 rounded-full bg-text-muted animate-pulse" style={{ animationDelay: '0.15s' }} />
-            <span className="w-1.5 h-1.5 rounded-full bg-text-muted animate-pulse" style={{ animationDelay: '0.3s' }} />
-          </div>
-          <span>
-            {typers.length === 1
-              ? t('lobbyMain.chat.typingOne', { first: typers[0] ?? '' })
-              : typers.length === 2
-                ? t('lobbyMain.chat.typingTwo', { first: typers[0] ?? '', second: typers[1] ?? '' })
-                : t('lobbyMain.chat.typingMany', { first: typers[0] ?? '', count: typers.length - 1 })}
-          </span>
-        </div>
-      ) : null}
-      {timeline.length === 0 ? (
-        <p className="font-body-md text-text-muted italic">
-          {showPinned
-            ? t('lobbyMain.chat.emptyPinned')
-            : normalizedSearch
-              ? t('lobbyMain.chat.emptySearch')
-              : t('lobbyMain.chat.empty')}
-        </p>
-      ) : null}
-      {timeline.map((item, index) => {
-        // `timeline` is newest-first and the column is reversed, so the
-        // item rendered ABOVE this one is the next entry. A separator
-        // belongs here when that one fell on an earlier day (or when this
-        // is the oldest item loaded).
-        const older = timeline[index + 1];
-        const startsDay = !older || !isSameDay(older.createdAt, item.createdAt);
-        return (
-          <Fragment key={item.key}>
-            {item.node}
-            {startsDay ? <DaySeparator at={item.createdAt} /> : null}
-          </Fragment>
-        );
-      })}
-      {hasOlder && !filtering ? (
-        <div className="flex flex-col items-center gap-1 py-2">
-          <button
-            type="button"
-            onClick={() => void loadOlder()}
-            disabled={olderState === 'loading'}
-            className="rounded-md border border-border-subtle px-3 py-1.5 text-xs font-medium text-text-secondary hover:bg-surface-container hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50"
-            data-testid="chat-load-older"
-          >
-            {olderState === 'loading' ? t('lobbyMain.chat.loadingOlder') : t('lobbyMain.chat.loadOlder')}
-          </button>
-          {olderState === 'error' ? (
-            <p role="alert" className="text-xs text-danger">
-              {t('lobbyMain.chat.loadOlderFailed')}
-            </p>
-          ) : null}
-        </div>
-      ) : (
-        <ChannelWelcome channelName={data.channelName} />
-      )}
-    </div>
-  );
-}
-
-function LiveMessage({ message, invokedByName, currentUserId, serverId, channelId, canManageMessages, onPinnedChange, onEdited, onDeleted, onPollChange }: { message: ChatMessage; invokedByName: string | null; currentUserId: string | null; serverId: string; channelId: string; canManageMessages: boolean; onPinnedChange: (pinned: boolean) => void; onEdited: (body: string) => void; onDeleted: () => void; onPollChange: (poll: ChatPollView) => void }) {
-  const t = useT();
-  const profile = useProfileCard();
-  const hydrated = useHydrated();
-  const [editing, setEditing] = useState(false);
-  const [editValue, setEditValue] = useState(message.body);
-  const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [busy, setBusy] = useState(false);
-  /** Why the last edit, delete or pin was refused — shown under the message. */
-  const [actionError, setActionError] = useState<string | null>(null);
-  const isOwn = message.authorId === currentUserId;
-  const isMember = Boolean(message.authorId) && !message.bot && !message.webhook && !message.app;
-  // docs/PROFILES.md "Live updates": a member's name as the lobby knows it
-  // now (a rename shows on their old messages too).
-  const author = (isMember && message.authorId ? profile?.seedFor(message.authorId)?.displayName : null) ?? message.author;
-  // Discord's highlight: the message names this member, or pings everyone.
-  const mentionsMe =
-    Boolean(currentUserId) &&
-    !isOwn &&
-    (Boolean(message.mentions?.some((mention) => mention.userId === currentUserId)) ||
-      (isMember && mentionsEveryoneOrHere(message.body)));
-
-  /** The route's refusal, in this viewer's language. */
-  async function refusal(res: Response): Promise<string> {
-    const detail = (await res.json().catch(() => ({}))) as { code?: string; rule?: string; until?: string };
-    return composerRefusalMessage(t, res.status, detail);
-  }
-
-  async function saveEdit() {
-    const trimmed = editValue.trim();
-    if (!trimmed || !message.id || busy) return;
-    if (trimmed === message.body) {
-      setEditing(false);
+  // Say so only when the first unread message is above the fold.
+  const dividerId = view.dividerId;
+  useEffect(() => {
+    if (unreadPill === 0 || !dividerId) return;
+    const row = document.querySelector(`[data-message-id="${CSS.escape(dividerId)}"]`);
+    if (!row || typeof IntersectionObserver === 'undefined') {
+      setUnreadPill(0);
       return;
     }
-    setBusy(true);
-    setActionError(null);
-    try {
-      const res = await fetch(`/api/servers/${serverId}/channels/${channelId}/messages/${message.id}`, {
-        method: 'PATCH',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: trimmed }),
-      });
-      // EMAIL.md §4.2: an edit is a post. Keep the edit open and point at
-      // the banner's code field instead of dropping it silently.
-      if (handleEmailUnverified(res.status, await res.clone().json().catch(() => null))) {
-        requestVerificationFocus();
-        return;
-      }
-      // A refused edit keeps the editor open with the reason; the text is not lost.
-      if (!res.ok) {
-        setActionError(await refusal(res));
-        return;
-      }
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) setUnreadPill(0);
+    });
+    observer.observe(row);
+    return () => observer.disconnect();
+  }, [unreadPill, dividerId]);
+
+  const newestId = messages[0]?.id ?? null;
+  useMarkRead({ serverId, channelId, newestId, reading: view.reading, enabled: historyReady && openedUnread !== null });
+
+  // ---- What a row can do ----
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  useEffect(
+    () =>
+      onEditLastRequest(channelId, () => {
+        const last = messagesRef.current.find(
+          (message) => message.authorId && message.authorId === currentUserId && !message.blocked && !message.poll && !message.bot
+        );
+        if (!last) return false;
+        setEditingId(last.id);
+        return true;
+      }),
+    [channelId, currentUserId]
+  );
+
+  const actions = useMemo<ChannelMessageActions>(
+    () => ({
+      jump: (id) => void goTo(id, null),
+      reply: (message, author) => {
+        setReplyTarget(channelId, { id: message.id, author });
+        focusComposer();
+      },
+      startEdit: setEditingId,
+      stopEdit: () => {
+        setEditingId(null);
+        focusComposer();
+      },
+      toggleReaction,
+      reactionUsers,
       // Shown at once; the realtime `message_update` brings it to everyone else.
-      onEdited(trimmed);
-      setEditing(false);
-    } catch {
-      setActionError(t('lobbyMain.chat.actionNetwork'));
-    } finally {
-      setBusy(false);
+      edited: (id, body) => patchMessage(id, (x) => ({ ...x, body, editedAt: new Date().toISOString() })),
+      pinned: (id, pinned) => patchMessage(id, (x) => ({ ...x, pinned })),
+      deleted: (id) => {
+        deletedIdsRef.current.add(id);
+        setMessages((current) => current.filter((x) => x.id !== id));
+        focusComposer();
+      },
+      pollChanged: (id, poll) => patchMessage(id, (x) => ({ ...x, poll: catchUp(poll) })),
+    }),
+    [catchUp, channelId, goTo, patchMessage, reactionUsers, toggleReaction]
+  );
+
+  // ---- The list ----
+
+  /** What each reply answers, as it stands now: an edit, a delete or a block since shows. */
+  const replies = useMemo(() => {
+    const byId = new Map(messages.map((message) => [message.id, message]));
+    const out = new Map<string, ReplyPreview>();
+    for (const message of messages) {
+      if (message.blocked || (!message.replyToId && !message.replyTo)) continue;
+      const id = message.replyToId ?? message.replyTo!.id;
+      const original = byId.get(id);
+      const stored = message.replyTo ?? asReplyPreview({ id });
+      if (!stored) continue;
+      if (deletedIdsRef.current.has(id)) out.set(message.id, { ...stored, content: '', deleted: true });
+      else if (original?.blocked || (stored.userId && blockedIds.has(stored.userId))) out.set(message.id, { ...stored, content: '', blocked: true });
+      else if (original) {
+        out.set(message.id, {
+          id,
+          userId: original.authorId,
+          authorName: original.author,
+          content: original.body.slice(0, 200),
+          hasAttachments: (original.attachments?.length ?? 0) > 0,
+        });
+      } else if (message.replyTo) out.set(message.id, stored);
     }
+    return out;
+  }, [messages, blockedIds]);
+
+  const resolveName = (id: string | null) => (id ? nameCacheRef.current.get(id) : undefined) ?? t('lobbyMain.chat.unknownUser');
+  const invokerName = (currentUserId ? nameCacheRef.current.get(currentUserId) : undefined) ?? t('lobbyMain.chat.you');
+  const inChannel = (row: { channelId: string; serverId: string | null }) =>
+    row.channelId === channelId && (!row.serverId || row.serverId === serverId);
+
+  const tabStopId = view.tabStopId && messages.some((m) => m.id === view.tabStopId) ? view.tabStopId : newestId;
+  const canReact = data.canAddReactions ?? true;
+  const sameDay = hydrated ? isSameDay : isSameUtcDay;
+
+  const rows: TimelineRow[] = [];
+  let previous: GroupableMessage | null = null;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message = messages[i]!;
+    const reply = replies.get(message.id) ?? null;
+    const grouping: GroupableMessage = {
+      authorKey: authorKeyOf(message),
+      createdAt: message.createdAt,
+      isReply: reply !== null,
+      mentionsMe: mentionsViewer(message, currentUserId),
+      hasInteraction: Boolean(message.interaction),
+    };
+    // A row of the viewer's own (a pending command) in between breaks the block.
+    const interrupted = previous !== null && hasLocalBetween(previous.createdAt, message.createdAt);
+    const groupStart = interrupted || message.id === view.dividerId || startsGroup(previous, grouping, sameDay);
+    previous = grouping;
+    rows.push({
+      key: message.id,
+      createdAt: message.createdAt,
+      message,
+      node: (
+        <ChannelMessage
+          message={message}
+          groupStart={groupStart}
+          reply={reply}
+          invokedByName={message.interaction ? (message.interaction.invokedBy.name ?? resolveName(message.interaction.invokedBy.id)) : null}
+          currentUserId={currentUserId}
+          serverId={serverId}
+          channelId={channelId}
+          canManageMessages={data.canManageMessages}
+          canReact={canReact}
+          editing={editingId === message.id}
+          flash={view.flashId === message.id}
+          tabStop={tabStopId === message.id}
+          actions={actions}
+        />
+      ),
+    });
   }
 
-  async function deleteMessage() {
-    if (!message.id || busy) return;
-    setBusy(true);
-    setActionError(null);
-    try {
-      const res = await fetch(`/api/servers/${serverId}/channels/${channelId}/messages/${message.id}`, {
-        method: 'DELETE',
-        credentials: 'same-origin',
-      });
-      if (!res.ok) {
-        setActionError(await refusal(res));
-        return;
-      }
-      onDeleted();
-    } catch {
-      setActionError(t('lobbyMain.chat.actionNetwork'));
-    } finally {
-      setBusy(false);
-      setConfirmingDelete(false);
-    }
+  function hasLocalBetween(from: string, to: string): boolean {
+    const after = Date.parse(from);
+    const before = Date.parse(to);
+    const between = (row: { channelId: string; serverId: string | null; createdAt: string }) =>
+      inChannel(row) && Date.parse(row.createdAt) >= after && Date.parse(row.createdAt) < before;
+    return localRows.interactions.some(between) || localRows.ephemerals.some(between);
   }
 
-  async function togglePinned() {
-    if (busy) return;
-    const pinned = !message.pinned;
-    setBusy(true);
-    setActionError(null);
-    try {
-      const res = await fetch(`/api/servers/${serverId}/channels/${channelId}/messages/${message.id}`, {
-        method: 'PATCH',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pinned }),
-      });
-      if (!res.ok) {
-        setActionError(await refusal(res));
-        return;
-      }
-      onPinnedChange(pinned);
-    } catch {
-      setActionError(t('lobbyMain.chat.actionNetwork'));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const local: TimelineRow[] = [
+    ...localRows.interactions.filter(inChannel).map((interaction) => ({
+      key: `pending:${interaction.id}`,
+      createdAt: interaction.createdAt,
+      message: null,
+      node: <PendingInteractionRow interaction={interaction} invokerName={invokerName} />,
+    })),
+    ...localRows.ephemerals.filter(inChannel).map((answer) => ({
+      key: `ephemeral:${answer.key}`,
+      createdAt: answer.createdAt,
+      message: null,
+      node: <EphemeralAnswerRow answer={answer} invokerName={invokerName} />,
+    })),
+  ].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  const timeline = mergeByTime(rows, local);
 
-  if (message.blocked) {
-    return (
-      <div className="flex gap-4 group p-2 -mx-2 rounded-lg opacity-50 animate-fade-in-up">
-        <div className="w-10 h-10 rounded-full bg-surface-container flex-shrink-0 mt-1 flex items-center justify-center">
-          <span className="material-symbols-outlined text-danger text-[20px]">block</span>
-        </div>
-        <div className="flex flex-col w-full">
-          <span className="font-label-sm font-medium text-text-muted">{t('lobbyMain.chat.blockedUser')}</span>
-          <p className="font-body-md text-text-muted mt-1 italic">{message.body}</p>
-        </div>
-      </div>
-    );
-  }
-  const authorColorClass = message.authorColor === 'primary' ? 'text-primary' : 'text-text-primary';
-  const actionButton =
-    'grid size-7 place-items-center rounded text-text-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-40';
   return (
-    <div
-      data-chat-message
-      data-bot-message={message.bot ? 'true' : undefined}
-      data-webhook-message={message.webhook ? 'true' : undefined}
-      data-app-message={message.app ? 'true' : undefined}
-      data-mentions-me={mentionsMe ? 'true' : undefined}
-      className={`flex gap-4 group p-2 -mx-2 rounded-lg transition-colors animate-fade-in-up relative ${
-        mentionsMe ? 'bg-ember/10 shadow-[inset_2px_0_0_var(--lf-ember,#E7B86A)] hover:bg-ember/15' : 'hover:bg-surface-container/30'
-      }`}
-    >
-      {message.bot ? (
-        <BotAvatar size="md" className="mt-1" />
-      ) : message.webhook ? (
-        <WebhookAvatar className="mt-1" />
-      ) : message.app ? (
-        <AppAvatar className="mt-1" />
-      ) : (
-        <ChatAuthorAvatar authorId={message.authorId} name={author} />
-      )}
-      <div className="flex flex-col w-full min-w-0">
-        {message.bot && message.interaction ? (
-          <InteractionHeader
-            user={invokedByName ?? t('lobbyMain.chat.unknownUser')}
-            command={message.interaction.commandName}
+    <>
+      <ChatScroller
+        handle={view.scroller}
+        label={t('chat.list.label', { channel: channelName })}
+        newestKey={timeline[timeline.length - 1]?.key ?? null}
+        newBelow={view.newBelow}
+        hasOlder={hasOlder === true}
+        olderState={olderState}
+        onLoadOlder={onLoadOlder}
+        onAtBottomChange={view.onAtBottomChange}
+        onRowFocus={view.setTabStopId}
+        top={
+          notice ? (
+            <TopPill>
+              <span role="status">{notice === 'searching' ? t('chat.jump.searching') : t('chat.jump.notFound')}</span>
+            </TopPill>
+          ) : unreadPill > 0 && dividerId ? (
+            <TopPill>
+              <button
+                type="button"
+                onClick={() => {
+                  setUnreadPill(0);
+                  reveal(dividerId);
+                }}
+                className="flex items-center gap-1.5 rounded focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                <span className="material-symbols-outlined text-[18px] text-ember" aria-hidden>arrow_upward</span>
+                {t('chat.scroll.unreadAbove', { count: unreadPill })}
+              </button>
+              <button
+                type="button"
+                onClick={() => setUnreadPill(0)}
+                aria-label={t('chat.scroll.dismissUnread')}
+                className="-mr-1.5 grid size-7 place-items-center rounded-full text-text-muted hover:bg-surface-container hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden>close</span>
+              </button>
+            </TopPill>
+          ) : null
+        }
+      >
+        {/* Not before the history said this is the start: it would flash by on every channel switch. */}
+        {hasOlder !== false ? null : (
+          <TranscriptStart
+            icon={
+              <span className="grid size-14 place-items-center rounded-full bg-surface-container text-text-primary">
+                <span className="material-symbols-outlined text-[30px]" aria-hidden>tag</span>
+              </span>
+            }
+            title={t('lobbyMain.channel.welcomeTitle', { name: channelName })}
+            body={t('lobbyMain.channel.welcomeBody', { name: channelName })}
           />
-        ) : null}
-        <div className="flex items-baseline gap-2">
-          {isMember ? (
-            <ProfileTrigger
-              userId={message.authorId}
-              seed={{ displayName: author }}
-              className={`font-label-sm font-medium ${authorColorClass} rounded-sm hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary`}
-              testId="chat-author"
-            >
-              {author}
-            </ProfileTrigger>
-          ) : (
-            <span className={`font-label-sm font-medium ${authorColorClass}`}>{author}</span>
-          )}
-          {message.bot ? (
-            <BotBadge className="self-center" />
-          ) : message.webhook ? (
-            <WebhookBadge className="self-center" />
-          ) : message.app ? (
-            <AppBadge name={author} className="self-center" />
-          ) : null}
-          <span
-            className="font-label-xs text-[11px] text-text-secondary"
-            // The exact time in the reader's time zone — after hydration, so
-            // the server's (UTC) value never sticks to the attribute.
-            title={hydrated ? formatFullTimestamp(message.createdAt, t) : undefined}
-          >
-            {hydrated ? formatMessageTimestamp(message.createdAt, t) : message.timestamp}
-          </span>
-          {message.pinned ? <span className="material-symbols-outlined text-[13px] text-primary" title={t('lobbyMain.chat.pinned')}>push_pin</span> : null}
-        </div>
-        {editing ? (
-          <div className="mt-1 flex gap-2">
-            <input
-              value={editValue}
-              onChange={(e) => setEditValue(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') void saveEdit();
-                if (e.key === 'Escape') {
-                  setEditing(false);
-                  setActionError(null);
-                }
-              }}
-              aria-label={t('lobbyMain.chat.editLabel')}
-              autoFocus
-              className="flex-1 bg-surface-container border border-border-subtle rounded px-2 py-1 text-body-md text-text-primary outline-none focus:border-primary"
-            />
-            <button type="button" disabled={busy} onClick={() => void saveEdit()} className="text-xs px-2 py-1 bg-primary-container text-on-primary-container rounded font-medium disabled:opacity-50">{t('lobbyMain.chat.save')}</button>
-            <button type="button" onClick={() => { setEditing(false); setActionError(null); }} className="text-xs px-2 py-1 text-text-secondary hover:text-text-primary">{t('lobbyMain.chat.cancel')}</button>
-          </div>
-        ) : message.poll ? (
-          <ChatPollCard
-            poll={message.poll}
-            serverId={serverId}
-            channelId={channelId}
-            canClose={isOwn || canManageMessages}
-            onChange={onPollChange}
-          />
-        ) : (
-          <MessageText text={message.body} mentions={isMember ? message.mentions : undefined} />
         )}
-        {confirmingDelete ? (
-          <div role="group" aria-label={t('lobbyMain.chat.deleteConfirm')} className="mt-2 flex flex-wrap items-center gap-2 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-sm">
-            <span className="text-text-primary">{t('lobbyMain.chat.deleteConfirm')}</span>
-            <button
-              type="button"
-              disabled={busy}
-              autoFocus
-              onClick={() => void deleteMessage()}
-              className="rounded bg-danger px-2 py-1 text-xs font-semibold text-background disabled:opacity-50"
-              data-testid="chat-delete-confirm"
-            >
-              {t('lobbyMain.chat.delete')}
-            </button>
-            <button type="button" onClick={() => setConfirmingDelete(false)} className="rounded px-2 py-1 text-xs text-text-secondary hover:text-text-primary">
-              {t('lobbyMain.chat.cancel')}
-            </button>
-          </div>
-        ) : null}
-        {actionError ? (
-          <p role="alert" className="mt-1 text-xs text-danger">
-            {actionError}
-          </p>
-        ) : null}
-      </div>
-      {/* Hover action menu. Shown on hover, on keyboard focus inside it,
-          and always on touch screens (an invisible button is never tapped
-          by accident). */}
-      {(isOwn || canManageMessages) && !editing && !confirmingDelete ? (
-        <div className="absolute top-1 right-2 flex items-center gap-0.5 rounded-md border border-border-subtle bg-surface-raised opacity-0 shadow-sm transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
-          {canManageMessages ? <button
-            type="button"
-            disabled={busy}
-            onClick={() => void togglePinned()}
-            title={message.pinned ? t('lobbyMain.chat.unpin') : t('lobbyMain.chat.pin')}
-            aria-label={message.pinned ? t('lobbyMain.chat.unpin') : t('lobbyMain.chat.pin')}
-            className={`${actionButton} ${message.pinned ? 'text-primary' : 'hover:text-primary'}`}
-          >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden>push_pin</span>
-          </button> : null}
-          {isOwn && !message.poll && isMember ? <button
-            type="button"
-            onClick={() => { setEditing(true); setEditValue(message.body); setActionError(null); }}
-            title={t('lobbyMain.chat.edit')}
-            aria-label={t('lobbyMain.chat.edit')}
-            className={`${actionButton} hover:text-text-primary`}
-          >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden>edit</span>
-          </button> : null}
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => { setConfirmingDelete(true); setActionError(null); }}
-            title={t('lobbyMain.chat.delete')}
-            aria-label={t('lobbyMain.chat.delete')}
-            className={`${actionButton} hover:text-danger`}
-            data-testid="chat-delete"
-          >
-            <span className="material-symbols-outlined text-[16px]" aria-hidden>delete</span>
-          </button>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-/**
- * A message's text with its mentions (docs/PROFILES.md "Mentions"): each
- * member it names is a chip that opens their profile card; `@everyone` and
- * `@here` are marked but name nobody.
- */
-function MessageText({ text, mentions }: { text: string; mentions?: StoredMention[] }) {
-  const t = useT();
-  const segments = useMemo(() => splitMentions(text, mentions ?? []), [text, mentions]);
-  return (
-    <p className="font-body-md text-text-secondary mt-1 whitespace-pre-wrap break-words">
-      {segments.map((segment, index) =>
-        segment.kind === 'text' ? (
-          <Fragment key={index}>{segment.text}</Fragment>
-        ) : segment.kind === 'mass' ? (
-          <span key={index} className="rounded bg-ember/15 px-0.5 font-medium text-text-primary" data-mass-mention>
-            {segment.text}
-          </span>
-        ) : (
-          <ProfileTrigger
-            key={index}
-            userId={segment.userId}
-            seed={{ displayName: segment.text.slice(1) }}
-            label={t('lobbyMain.chat.mentionLabel', { name: segment.text.slice(1) })}
-            className="rounded bg-primary/15 px-0.5 font-medium text-primary transition-colors hover:bg-primary/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
-            testId="chat-mention"
-          >
-            {segment.text}
-          </ProfileTrigger>
-        )
-      )}
-    </p>
-  );
-}
-
-/**
- * A member's avatar beside their message: their photo when the lobby knows
- * it (the member list's projected avatar), else their initial. A click
- * opens their profile card — the author's name next to it is the keyboard
- * path to the same card, so this one stays out of the tab order.
- */
-function ChatAuthorAvatar({ authorId, name }: { authorId: string | null; name: string }) {
-  const t = useT();
-  const profile = useProfileCard();
-  const avatarUrl = authorId ? (profile?.seedFor(authorId)?.avatarUrl ?? null) : null;
-  return (
-    <ProfileTrigger
-      userId={authorId}
-      seed={{ displayName: name }}
-      decorative
-      className="chat-avatar w-10 h-10 rounded-full bg-secondary-container flex-shrink-0 mt-1 flex items-center justify-center overflow-hidden font-bold text-text-primary transition-[filter] hover:brightness-90"
-      testId="chat-avatar"
-      markers={{ 'data-chat-avatar': true }}
-    >
-      {avatarUrl ? (
-        // eslint-disable-next-line @next/next/no-img-element -- same-origin avatar route
-        <img src={avatarUrl} alt="" className="size-full object-cover" />
-      ) : (
-        initialOf(name, { locale: t.locale })
-      )}
-    </ProfileTrigger>
-  );
-}
-
-function ChannelWelcome({ channelName }: { channelName: string }) {
-  const t = useT();
-  return (
-    <div className="py-12 flex flex-col items-start border-b border-border-subtle/30 mb-4">
-      <div className="w-16 h-16 rounded-full bg-surface-container flex items-center justify-center mb-4">
-        <span className="material-symbols-outlined text-[32px] text-text-primary">tag</span>
-      </div>
-      <h1 className="font-section-h2-mobile text-text-primary mb-2">
-        {t('lobbyMain.channel.welcomeTitle', { name: channelName })}
-      </h1>
-      <p className="font-body-md text-text-secondary">
-        {t('lobbyMain.channel.welcomeBody', { name: channelName })}
-      </p>
-    </div>
+        {timeline.length === 0 ? <p className="px-4 pb-4 text-[15px] text-text-muted">{hasOlder === null ? t('lobbyMain.chat.loadingOlder') : t('lobbyMain.chat.empty')}</p> : null}
+        {timeline.map((item, index) => {
+          const before = timeline[index - 1];
+          const startsDay = !before || !sameDay(before.createdAt, item.createdAt);
+          const firstNew = item.message !== null && item.message.id === view.dividerId;
+          return (
+            <Fragment key={item.key}>
+              {startsDay ? <DaySeparator at={item.createdAt} unread={firstNew} /> : firstNew ? <NewMessagesDivider /> : null}
+              {item.node}
+            </Fragment>
+          );
+        })}
+      </ChatScroller>
+      <TypingLine typers={typers} />
+      <ChatAnnouncer text={view.announcement} />
+    </>
   );
 }

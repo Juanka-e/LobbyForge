@@ -191,18 +191,18 @@ export function ChatPollCard({ poll, serverId, channelId, canClose, onChange }: 
       data-chat-poll={poll.id}
       data-poll-closed={closed ? 'true' : undefined}
       aria-labelledby={questionId}
-      className="mt-2 w-full max-w-md rounded-xl border border-border-subtle bg-surface-container-low p-3 sm:p-4"
+      className="my-1 w-full max-w-md rounded-xl border border-border-subtle bg-surface-raised p-3 sm:p-4"
     >
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 font-label-xs text-[11px] font-medium uppercase tracking-wider text-text-muted">
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-text-muted">
           <span className="material-symbols-outlined text-[16px]" aria-hidden>ballot</span>
           {t('lobbyMain.poll.label')}
         </span>
         <span
           className={
             closed
-              ? 'rounded-full bg-surface-container-high px-2 py-0.5 text-[11px] font-medium text-text-secondary'
-              : 'text-[11px] text-text-secondary'
+              ? 'rounded-full bg-surface-container-high px-2 py-0.5 text-xs font-medium text-text-secondary'
+              : 'text-xs text-text-secondary'
           }
           data-poll-status
         >
@@ -210,7 +210,7 @@ export function ChatPollCard({ poll, serverId, channelId, canClose, onChange }: 
         </span>
       </header>
 
-      <p id={questionId} className="mt-2 font-body-md font-semibold text-text-primary break-words">
+      <p id={questionId} className="mt-1.5 break-words text-[15px] font-semibold leading-[22px] text-text-primary">
         {poll.question}
       </p>
 
@@ -250,7 +250,7 @@ export function ChatPollCard({ poll, serverId, channelId, canClose, onChange }: 
                       </span>
                     ) : null}
                     {option.text}
-                    {mine ? <span className="ml-2 text-[11px] font-medium text-primary">{t('lobbyMain.poll.yourVote')}</span> : null}
+                    {mine ? <span className="ml-2 text-xs font-medium text-primary">{t('lobbyMain.poll.yourVote')}</span> : null}
                   </span>
                   {known ? (
                     <span className="shrink-0 text-right text-xs tabular-nums text-text-secondary">
@@ -300,7 +300,7 @@ export function ChatPollCard({ poll, serverId, channelId, canClose, onChange }: 
             <button
               type="submit"
               disabled={selection.length === 0 || busy}
-              className="rounded-md bg-primary-container px-3 py-1.5 text-sm font-medium text-on-primary-container disabled:cursor-not-allowed disabled:opacity-40"
+              className="h-8 rounded-lg bg-primary px-3 text-[13px] font-semibold text-on-primary disabled:cursor-not-allowed disabled:opacity-40"
             >
               {busy ? t('lobbyMain.poll.sending') : t('lobbyMain.poll.submitVote')}
             </button>
