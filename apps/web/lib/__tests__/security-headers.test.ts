@@ -14,6 +14,9 @@ import {
   withApiSecurity,
 } from '../security-headers.js';
 
+// The revocation check asks Redis, which unit tests do not have.
+vi.mock('@/lib/session-tracker', () => ({ isSessionRevoked: vi.fn(async () => false) }));
+
 const envSnapshot = { ...process.env };
 
 afterEach(() => {
