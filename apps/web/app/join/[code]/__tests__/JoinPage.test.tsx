@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { I18nProvider } from '@/lib/i18n/client';
 import { providerPropsFor } from '@/lib/i18n/catalogue';
-import JoinPage from '../page';
+import JoinClient from '../JoinClient';
 
 const CODE = 'ABCD2345EFGH';
 const SERVER = '11111111-1111-4111-8111-111111111111';
@@ -60,7 +60,7 @@ afterEach(() => {
 function renderPage(locale = 'en') {
   return render(
     <I18nProvider {...providerPropsFor(locale)}>
-      <JoinPage params={Promise.resolve({ code: CODE })} />
+      <JoinClient code={CODE} communityName="My Community" />
     </I18nProvider>
   );
 }
@@ -119,7 +119,7 @@ describe('/join/[code] under an approval policy', () => {
     await vi.waitFor(() => expect((accept as HTMLButtonElement).disabled).toBe(false));
     expect(screen.queryByLabelText('Message to the moderators (optional)')).toBeNull();
     fireEvent.click(accept);
-    expect(await screen.findByText('You are now a member of Game Night.')).toBeTruthy();
+    expect(await screen.findByText('Joined Game Night.')).toBeTruthy();
     expect(calls.find((c) => c.url.endsWith('/redeem'))!.body).toBeUndefined();
   });
 

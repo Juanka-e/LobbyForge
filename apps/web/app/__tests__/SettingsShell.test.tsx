@@ -84,7 +84,7 @@ describe('community settings nav', () => {
 describe('settings shell scroll region', () => {
   it('is focusable and named after the open section', async () => {
     await renderShell('community');
-    const main = screen.getByRole('main', { name: 'Members' });
+    const main = screen.getByRole('region', { name: 'Members' });
     expect(main.tabIndex).toBe(0);
     main.focus();
     expect(document.activeElement).toBe(main);
@@ -92,7 +92,7 @@ describe('settings shell scroll region', () => {
 
   it('draws its focus ring inside the region and only for the keyboard', async () => {
     await renderShell('community');
-    const main = screen.getByRole('main');
+    const main = screen.getByRole('region', { name: 'Members' });
     for (const cls of SCROLL_REGION_FOCUS_CLASS.split(' ')) expect(main.classList).toContain(cls);
     expect(SCROLL_REGION_FOCUS_CLASS).toContain('focus-visible:outline-offset-[-2px]');
     expect(SCROLL_REGION_FOCUS_CLASS).not.toMatch(/(^|\s)focus:outline(\s|$)/);
@@ -103,24 +103,26 @@ describe('settings shell scroll region', () => {
   it('falls back to the shell title on a page outside the nav', async () => {
     pathname = '/settings/somewhere-new';
     await renderShell('user');
-    expect(screen.getByRole('main', { name: 'User Settings' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'User Settings' })).toBeTruthy();
   });
 
   it('is named in the viewer language', async () => {
     pathname = '/settings/profile';
     await renderShell('user', 'tr');
-    expect(screen.getByRole('main', { name: 'Profil' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Profil' })).toBeTruthy();
   });
 });
 
 describe('the hub server settings page', () => {
   const source = readFileSync(join(process.cwd(), 'app', 'servers', '[id]', 'ServerSettingsClient.tsx'), 'utf8');
 
-  it('makes its scrolling main focusable, named by the tab heading', () => {
-    const main = source.slice(source.indexOf('<main'), source.indexOf('>', source.indexOf('className={`min-h-0', source.indexOf('<main'))));
-    expect(main).toContain('tabIndex={0}');
-    expect(main).toContain('aria-labelledby={tabHeadingId}');
-    expect(main).toContain('${SCROLL_REGION_FOCUS_CLASS}');
+  it('makes its scroll region focusable, named by the tab heading', () => {
+    const start = source.indexOf('role="region"');
+    expect(start).toBeGreaterThan(-1);
+    const region = source.slice(start, source.indexOf('<header', start));
+    expect(region).toContain('tabIndex={0}');
+    expect(region).toContain('aria-labelledby={tabHeadingId}');
+    expect(region).toContain('${SCROLL_REGION_FOCUS_CLASS}');
     expect(source).toContain('<h2 id={tabHeadingId}');
   });
 });

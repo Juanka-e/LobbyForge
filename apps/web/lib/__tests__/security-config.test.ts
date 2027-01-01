@@ -68,7 +68,13 @@ describe('dev stack origin wiring', () => {
         if (/^\s+-\s/.test(lines[next]!)) mappings.push(lines[next]!.trim());
       }
     });
-    for (const mapping of mappings) expect(mapping, `${file}: ${mapping}`).toMatch(/^- "127\.0\.0\.1:\d+:\d+(\/udp)?"/);
+    // The media port alone may be moved off loopback, and only by setting
+    // LIVEKIT_NODE_IP (local voice on Windows, README "Local only"): its default is loopback.
+    for (const mapping of mappings) {
+      expect(mapping, `${file}: ${mapping}`).toMatch(
+        /^- "(?:127\.0\.0\.1:\d+:\d+(?:\/udp)?|\$\{LIVEKIT_NODE_IP:-127\.0\.0\.1\}:\d+:\d+\/udp)"/
+      );
+    }
     // postgres, redis, livekit ×2, web, ws-gateway, mailpit ×2, minio ×2.
     if (file === 'docker-compose.dev.yml') expect(mappings.length).toBe(10);
   });

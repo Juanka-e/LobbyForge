@@ -2,6 +2,8 @@
 
 import { useId, useRef, useState } from 'react';
 import { Modal } from '@/components/Modal';
+import { Button } from '@/components/ui/Button';
+import { FOCUS_RING, hintClass, labelClass, textareaClass } from '@/components/ui/styles';
 import { useT } from '@/lib/i18n/client';
 import type { ExternalProvider } from './bot-protection-model';
 
@@ -65,19 +67,12 @@ export function PrivacyNoticeDialog({
     return (
       <div key={fieldId} className="grid gap-2">
         <div className="flex items-center justify-between gap-3">
-          <label htmlFor={fieldId} className="text-sm font-medium text-text-primary">
+          <label htmlFor={fieldId} className={labelClass}>
             {label}
           </label>
-          <button
-            type="button"
-            onClick={() => void copy(id, text)}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border-strong px-3 py-1.5 text-sm font-medium text-text-primary hover:bg-surface-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          >
-            <span className="material-symbols-outlined text-base" aria-hidden>
-              {copied === id ? 'check' : 'content_copy'}
-            </span>
+          <Button size="sm" icon={copied === id ? 'check' : 'content_copy'} onClick={() => void copy(id, text)}>
             {copied === id ? t('adminSettings.botProtection.privacy.copied') : t('adminSettings.botProtection.privacy.copy')}
-          </button>
+          </Button>
         </div>
         <textarea
           id={fieldId}
@@ -89,10 +84,10 @@ export function PrivacyNoticeDialog({
           rows={rows}
           value={text}
           lang={notice?.code}
-          className="w-full resize-y rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm leading-relaxed text-text-primary outline-none focus:border-primary"
+          className={textareaClass}
         />
-        <p className="min-h-5 text-xs" aria-live="polite">
-          {copyFailed === id ? <span className="text-text-secondary">{t('adminSettings.botProtection.privacy.copyFailed')}</span> : null}
+        <p className={hintClass} aria-live="polite">
+          {copyFailed === id ? t('adminSettings.botProtection.privacy.copyFailed') : null}
         </p>
       </div>
     );
@@ -107,30 +102,22 @@ export function PrivacyNoticeDialog({
       title={t('adminSettings.botProtection.privacy.title', { provider: PRODUCT[provider] })}
       footer={
         <>
-          <button
-            type="button"
-            onClick={onCancel}
-            className="rounded-lg border border-border-strong px-4 py-2 text-sm font-medium text-text-secondary hover:bg-surface-container hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          >
+          <Button onClick={onCancel} data-autofocus>
             {t('adminSettings.botProtection.privacy.cancel')}
-          </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            className="rounded-lg bg-primary-container px-4 py-2 text-sm font-semibold text-on-primary-container hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          >
+          </Button>
+          <Button variant="primary" onClick={onConfirm}>
             {t('adminSettings.botProtection.privacy.confirm', { provider: PRODUCT[provider] })}
-          </button>
+          </Button>
         </>
       }
     >
-      <div className="grid gap-5 pb-4">
-        <p className="text-pretty text-sm text-text-secondary">
+      <div className="grid gap-5">
+        <p className="text-pretty text-sm leading-6 text-text-secondary">
           {t('adminSettings.botProtection.privacy.body', { provider: PRODUCT[provider], company: COMPANY[provider] })}
         </p>
 
         {notices.length > 1 ? (
-          <div role="tablist" aria-label={t('adminSettings.botProtection.privacy.languages')} className="flex flex-wrap gap-2">
+          <div role="tablist" aria-label={t('adminSettings.botProtection.privacy.languages')} className="flex flex-wrap gap-1">
             {notices.map((set, index) => (
               <button
                 key={set.code}
@@ -148,10 +135,10 @@ export function PrivacyNoticeDialog({
                   setActive(next);
                   document.getElementById(`${baseId}-tab-${notices[next]?.code}`)?.focus();
                 }}
-                className={`rounded-full border px-3 py-1 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+                className={`h-8 rounded-lg px-3 text-sm font-medium transition-colors duration-150 ${FOCUS_RING} ${
                   index === active
-                    ? 'border-primary bg-primary/10 text-text-primary'
-                    : 'border-border-subtle text-text-secondary hover:bg-surface-container'
+                    ? 'bg-surface-container-high text-text-primary'
+                    : 'text-text-secondary hover:bg-surface-container hover:text-text-primary'
                 }`}
               >
                 {set.name}

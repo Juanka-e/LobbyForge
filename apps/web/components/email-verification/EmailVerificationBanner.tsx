@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useId, useRef } from 'react';
+import { buttonClass } from '@/components/ui/styles';
 import { useT } from '@/lib/i18n/client';
 import EmailCodeEntry from './EmailCodeEntry';
 import { isRestricted, needsVerification, type EmailStatus } from './email-status';
@@ -92,7 +93,7 @@ export default function EmailVerificationBanner({
             extraActions={
               <Link
                 href={CHANGE_EMAIL_HREF}
-                className="inline-flex h-10 items-center rounded-lg px-3 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-container hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                className={buttonClass('ghost')}
               >
                 {t(changing ? 'emailVerification.action.otherAddress' : 'emailVerification.action.changeEmail')}
               </Link>

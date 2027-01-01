@@ -17,6 +17,7 @@ const dbFns = {
   isServerMember: vi.fn(),
   listChannelsForServer: vi.fn(),
   listVisibleChannelsForMember: vi.fn(),
+  getAllChannelRoleOverridesForServer: vi.fn(),
   listRolesBriefForServer: vi.fn(),
   setChannelRoleOverrides: vi.fn(),
   updateChannel: vi.fn(),
@@ -48,6 +49,7 @@ beforeEach(() => {
   dbFns.getUserPermissions.mockResolvedValue([]);
   dbFns.logAction.mockResolvedValue(undefined);
   dbFns.listBotChannelGrantsForChannel.mockResolvedValue([]);
+  dbFns.getAllChannelRoleOverridesForServer.mockResolvedValue([{ channelId: 'vip-only', roleId: ROLE_ID }]);
   dbFns.listChannelsForServer.mockResolvedValue([
     { id: 'open', serverId: SERVER_ID, name: 'open', type: 'text', position: 0, pluginId: null, topic: null, createdAt: new Date() },
     { id: 'vip-only', serverId: SERVER_ID, name: 'vip', type: 'text', position: 1, pluginId: null, topic: null, createdAt: new Date() },
@@ -75,6 +77,8 @@ describe('GET /api/servers/{id}/channels — visibility filtering', () => {
     const body = (await res.json()) as { channels: Array<{ id: string }> };
     expect(body.channels).toHaveLength(1);
     expect(body.channels[0]!.id).toBe('open');
+    // Which roles open a private channel is not a plain member's business.
+    expect(body.channels[0]).not.toHaveProperty('visibleToRoleIds');
   });
 
   it('the owner sees EVERYTHING (full list, no filtering)', async () => {
@@ -86,8 +90,9 @@ describe('GET /api/servers/{id}/channels — visibility filtering', () => {
     expect(res.status).toBe(200);
     expect(dbFns.listChannelsForServer).toHaveBeenCalled();
     expect(dbFns.listVisibleChannelsForMember).not.toHaveBeenCalled();
-    const body = (await res.json()) as { channels: Array<{ id: string }> };
+    const body = (await res.json()) as { channels: Array<{ id: string; visibleToRoleIds: string[] }> };
     expect(body.channels).toHaveLength(2);
+    expect(body.channels.map((c) => c.visibleToRoleIds)).toEqual([[], [ROLE_ID]]);
   });
 
   it('MANAGE_CHANNELS members also see everything', async () => {

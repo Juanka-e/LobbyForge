@@ -22,7 +22,7 @@ export default function ConnectPage() {
   return (
     <HubShell>
       <div className="pb-24 pt-8 sm:pt-12">
-        <ConnectForm />
+        <ConnectForm hasDirectory />
       </div>
     </HubShell>
   );

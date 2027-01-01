@@ -37,6 +37,18 @@ Visual rules and the chat API contract: docs/superpowers/specs/2027-01-01-lobby-
 - **A slow answer no longer puts an old round back.** A panel re-reading the session could overwrite a live change that arrived meanwhile: a player stayed on "waiting for the host" while the quiz ran. Answers carry the session's revision now, and the state only moves forward.
 - **A session that could not be read is tried again**, and the panel says so instead of offering to start another game.
 
+### Settings, community settings and sign-in
+
+- **One look.** User settings, community settings, the hub's community settings, sign-in, sign-up, guest, invite, setup, password reset, email verification and every dialog share one set of fields, buttons, switches and headings, in dark, dim and light and down to a phone. Navigation is grouped, and community settings can be searched.
+- **Settings that did nothing now work:** accessibility options applied only while their page was open, input volume and sensitivity and some privacy switches had no effect, and light and dim accounts flashed dark on every load (the theme is also kept in an `lf_theme` cookie).
+- **Community settings:** a private channel keeps its lock after a reload, creating a role no longer fails with 403 (and reaches open pages live), word packs show their words in production, and bans can have a length. Storage showed an invented 0 % quota, and Updates and Backups showed example data as if it were yours.
+- **Hub community settings:** "Add channel" and "Private" work, and members have names.
+- **Sign-in:** errors are in the visitor's language, the invite page has a retry, and Enter no longer submits setup early.
+- **Your avatar can be removed** (Settings → Profile; `POST /api/users/me/avatar` with `dataUrl: null`).
+- **Doctor & Health warns** about low memory and a filling disk; the page said "Everything works" above "Less than 10% of RAM is free".
+- **The bandwidth alert counts the month.** `LOBBYFORGE_BANDWIDTH_ALERT_BYTES` was compared with the total since the start, so it went off once and for good. Now it is this month's traffic (UTC), one alert a month. The count starts at this update.
+- A self-hosted instance's download page no longer links to the official hub's Home and Communities.
+
 ### Upgrading
 
 - **Migration 0051 builds two indexes on `messages`.** Until it ends nobody can post; reading and voice go on. About 15 seconds for 600 000 messages on a desktop, nothing noticeable on a small server.

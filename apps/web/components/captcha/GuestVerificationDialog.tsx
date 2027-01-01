@@ -2,6 +2,8 @@
 
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { Modal } from '@/components/Modal';
+import { Button } from '@/components/ui/Button';
+import { linkClass } from '@/components/ui/styles';
 import { SIGN_IN_PATH } from '@/lib/hub-routes';
 import { useT } from '@/lib/i18n/client';
 import { currentPagePath, signInHref } from '@/lib/sign-in-return';
@@ -105,25 +107,16 @@ function GuestVerificationPanel({
       disableBackdropClose
       footer={
         <div className="flex w-full flex-col-reverse items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <a
-            href={signInLink}
-            className="rounded-sm text-center text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          >
+          <a href={signInLink} className={`text-center text-sm ${linkClass}`}>
             {t('captcha.guest.signIn')}
           </a>
-          <button
-            type="submit"
-            form={formId}
-            disabled={busy}
-            aria-busy={busy}
-            className="rounded-lg bg-primary-container px-5 py-2.5 text-sm font-semibold text-on-primary-container transition-all hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-wait disabled:opacity-60"
-          >
+          <Button type="submit" form={formId} variant="primary" disabled={busy} aria-busy={busy || undefined}>
             {busy ? t('captcha.guest.working') : t('captcha.guest.continue')}
-          </button>
+          </Button>
         </div>
       }
     >
-      <form id={formId} onSubmit={submit} className="relative grid gap-3 pb-4" noValidate>
+      <form id={formId} onSubmit={submit} className="relative grid gap-3" noValidate>
         <CaptchaField gate={gate} />
         {error ? (
           <p role="alert" className="text-pretty text-sm text-danger">

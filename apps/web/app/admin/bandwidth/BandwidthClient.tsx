@@ -1,19 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { Button } from '@/components/ui/Button';
+import { Badge, EmptyState, Hint, Notice, PageHeader, Section, Stats } from '@/components/ui/Page';
+import { formatByteSize } from '@/lib/byte-size';
 import { useT } from '@/lib/i18n/client';
 
 /**
- * M21.5-bandwidth — Admin bandwidth counter + alert. The page
- * (`./page.tsx`) guards it and draws the settings shell around it.
- *
- * Reads `/api/admin/bandwidth` every 30s and renders:
- *   - top-line cards (total / today / alert status)
- *   - per-server table with hourly bar chart
- *   - "Acknowledge alert" button when the threshold has been exceeded
- *
- * The threshold itself is configured through the `LOBBYFORGE_BANDWIDTH_ALERT_BYTES`
- * env var on the server; this page only surfaces the resulting alert.
+ * M21.5-bandwidth — how much voice and video traffic members report
+ * (`/api/admin/bandwidth`, read again every 30 s), and the alert when a
+ * community's traffic this month passes `LOBBYFORGE_BANDWIDTH_ALERT_BYTES`.
  */
 
 interface HourlyPoint {
@@ -25,6 +21,7 @@ interface ServerTotal {
   serverId: string;
   serverName: string;
   totalBytes: number;
+  monthBytes: number;
   todayBytes: number;
   alertTriggered: boolean;
   hourly: HourlyPoint[];
@@ -34,30 +31,12 @@ interface Response {
   totals: ServerTotal[];
 }
 
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
-  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
-}
-
-function formatHour(label: string): string {
-  // label is YYYY-MM-DDTHH (UTC)
-  const parts = label.split('T');
-  if (parts.length !== 2) return label;
-  return `${parts[1]}:00`;
-}
-
 const POLL_INTERVAL_MS = 30_000;
-const THRESHOLD_BYTES = process.env.NEXT_PUBLIC_LOBBYFORGE_BANDWIDTH_ALERT_BYTES
-  ? Number(process.env.NEXT_PUBLIC_LOBBYFORGE_BANDWIDTH_ALERT_BYTES)
-  : null;
-
-export default function BandwidthClient() {
+export default function BandwidthClient({ thresholdBytes }: { thresholdBytes: number | null }) {
   const t = useT();
   const [totals, setTotals] = useState<ServerTotal[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState<'load' | 'acknowledge' | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -66,9 +45,9 @@ export default function BandwidthClient() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as Response;
       setTotals(data.totals);
-      setError(null);
-    } catch (err) {
-      setError((err as Error).message);
+      setFailed(null);
+    } catch {
+      setFailed('load');
     } finally {
       setLoading(false);
     }
@@ -91,193 +70,113 @@ export default function BandwidthClient() {
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       await load();
-    } catch (err) {
-      setError((err as Error).message);
+    } catch {
+      setFailed('acknowledge');
     } finally {
       setBusy(false);
     }
   }
 
-  const grandTotal = totals.reduce((sum, s) => sum + s.totalBytes, 0);
-  const todayTotal = totals.reduce((sum, s) => sum + s.todayBytes, 0);
-  const anyAlert = totals.some((s) => s.alertTriggered);
+  const size = (bytes: number) => formatByteSize(bytes, t.locale);
 
   return (
-    <section className="max-w-5xl mx-auto pb-32 space-y-8">
-      <header>
-        <h1 className="text-2xl font-semibold text-text-primary">{t('admin.bandwidth.title')}</h1>
-        <p className="mt-1 text-sm text-text-secondary">{t('admin.bandwidth.intro')}</p>
-      </header>
+    <>
+      <PageHeader title={t('admin.bandwidth.title')} description={t('admin.bandwidth.intro')} />
 
-      {anyAlert ? (
-        <div className="rounded-lg border border-danger/50 bg-danger/10 p-4 flex items-start gap-3">
-          <span className="material-symbols-outlined text-danger flex-shrink-0">warning</span>
-          <div className="flex-1">
-            <p className="text-sm text-danger font-semibold">{t('admin.bandwidth.alertTitle')}</p>
-            <p className="text-xs text-text-secondary mt-1">{t('admin.bandwidth.alertBody')}</p>
-          </div>
-        </div>
+      {failed ? (
+        <Notice tone="danger" className="mb-6">
+          {t(failed === 'load' ? 'admin.bandwidth.loadFailed' : 'admin.bandwidth.acknowledgeFailed')}
+        </Notice>
       ) : null}
 
-      <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <StatCard
-          label={t('admin.bandwidth.totalLabel')}
-          value={formatBytes(grandTotal)}
-          sub={t('admin.bandwidth.totalSub')}
-          icon="data_usage"
-        />
-        <StatCard
-          label={t('admin.bandwidth.todayLabel')}
-          value={formatBytes(todayTotal)}
-          sub={t('admin.bandwidth.todaySub')}
-          icon="today"
-        />
-        <StatCard
-          label={t('admin.bandwidth.alertStatusLabel')}
-          value={anyAlert ? t('admin.bandwidth.overBudget') : t('admin.bandwidth.ok')}
-          tone={anyAlert ? 'danger' : 'success'}
-          sub={
-            THRESHOLD_BYTES
-              ? t('admin.bandwidth.thresholdPerServer', { amount: formatBytes(THRESHOLD_BYTES) })
-              : t('admin.bandwidth.noThreshold', { envVar: 'LOBBYFORGE_BANDWIDTH_ALERT_BYTES' })
-          }
-          icon={anyAlert ? 'warning' : 'check_circle'}
-        />
-      </section>
-
-      <section className="space-y-4">
-        <h2 className="text-xs uppercase tracking-wider text-text-secondary border-b border-border-subtle pb-2 font-bold">
-          {t('admin.bandwidth.breakdown')}
-        </h2>
-        <div className="rounded-xl bg-surface border border-border-subtle divide-y divide-border-subtle/50">
-          {loading ? (
-            <div className="p-6 text-sm text-text-muted">{t('common.loading')}</div>
-          ) : totals.length === 0 ? (
-            <div className="p-6 text-sm text-text-muted">{t('admin.bandwidth.empty')}</div>
-          ) : (
-            totals.map((s) => (
-              <ServerBandwidthRow
-                key={s.serverId}
-                total={s}
-                onAcknowledge={() => acknowledge(s.serverId)}
-                busy={busy}
-              />
-            ))
-          )}
-        </div>
-      </section>
-
-      <div className="rounded-lg border border-border-subtle bg-surface-container-low p-4 flex gap-3">
-        <span className="material-symbols-outlined text-text-muted text-[18px] shrink-0">info</span>
-        <p className="text-xs text-text-muted leading-relaxed">
-          {t('admin.bandwidth.footnote')}{' '}
-          {THRESHOLD_BYTES
-            ? t('admin.bandwidth.footnoteThreshold', { amount: formatBytes(THRESHOLD_BYTES) })
-            : t('admin.bandwidth.footnoteNoThreshold', { envVar: 'LOBBYFORGE_BANDWIDTH_ALERT_BYTES' })}
-        </p>
-      </div>
-
-      {error ? (
-        <p className="text-sm text-danger" role="alert">
-          {error}
-        </p>
-      ) : null}
-    </section>
-  );
-}
-
-function StatCard({
-  label,
-  value,
-  sub,
-  icon,
-  tone = 'default',
-}: {
-  label: string;
-  value: string;
-  sub: string;
-  icon: string;
-  tone?: 'default' | 'success' | 'danger';
-}) {
-  const valueClass =
-    tone === 'danger' ? 'text-danger' : tone === 'success' ? 'text-success' : 'text-text-primary';
-  return (
-    <div className="rounded-xl bg-surface border border-border-subtle p-5 space-y-2">
-      <div className="flex items-center gap-2">
-        <span className={`material-symbols-outlined text-[18px] ${valueClass}`}>{icon}</span>
-        <p className="text-[10px] uppercase tracking-wider text-text-muted">{label}</p>
-      </div>
-      <p className={`text-2xl font-semibold ${valueClass}`}>{value}</p>
-      <p className="text-xs text-text-muted">{sub}</p>
-    </div>
-  );
-}
-
-function ServerBandwidthRow({
-  total,
-  onAcknowledge,
-  busy,
-}: {
-  total: ServerTotal;
-  onAcknowledge: () => void;
-  busy: boolean;
-}) {
-  const t = useT();
-  const maxHour = Math.max(1, ...total.hourly.map((h) => h.bytes));
-  return (
-    <div className="p-5 space-y-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <p className="text-sm text-text-primary font-medium">{total.serverName}</p>
-            {total.alertTriggered ? (
-              <span className="px-2 py-0.5 rounded-full bg-danger/15 text-danger text-[10px] uppercase tracking-wider font-bold">
-                {t('admin.bandwidth.alertBadge')}
+      {loading ? (
+        <p className="text-sm text-text-muted">{t('common.loading')}</p>
+      ) : totals.length === 0 ? (
+        failed ? null : (
+          <EmptyState icon="network_check" title={t('admin.bandwidth.empty')} />
+        )
+      ) : (
+        totals.map((total) => (
+          <Section
+            key={total.serverId}
+            title={
+              <span className="flex items-center gap-2">
+                {total.serverName}
+                {total.alertTriggered ? <Badge tone="warning">{t('admin.bandwidth.overBudget')}</Badge> : null}
               </span>
-            ) : null}
-          </div>
-          <p className="text-xs text-text-muted mt-0.5">
-            {t('admin.bandwidth.rowTotals', {
-              total: formatBytes(total.totalBytes),
-              today: formatBytes(total.todayBytes),
-            })}
-          </p>
-        </div>
-        {total.alertTriggered ? (
-          <button
-            type="button"
-            onClick={onAcknowledge}
-            disabled={busy}
-            className="px-3 py-1.5 rounded-md border border-border-strong text-xs text-text-secondary hover:bg-surface-raised disabled:opacity-40"
+            }
           >
-            {t('admin.bandwidth.acknowledge')}
-          </button>
-        ) : null}
-      </div>
+            {total.alertTriggered ? (
+              <div className="mb-5 flex flex-wrap items-center gap-3">
+                <Notice tone="warning" className="flex-1 basis-72">
+                  {t('admin.bandwidth.alertBody')}
+                </Notice>
+                <Button onClick={() => void acknowledge(total.serverId)} disabled={busy}>
+                  {t('admin.bandwidth.acknowledge')}
+                </Button>
+              </div>
+            ) : null}
+            <Stats
+              items={[
+                { label: t('admin.bandwidth.todayLabel'), value: size(total.todayBytes), hint: t('admin.bandwidth.todaySub') },
+                { label: t('admin.bandwidth.monthLabel'), value: size(total.monthBytes), hint: t('admin.bandwidth.monthSub') },
+                { label: t('admin.bandwidth.totalLabel'), value: size(total.totalBytes) },
+                {
+                  label: t('admin.bandwidth.alertStatusLabel'),
+                  value: thresholdBytes ? size(thresholdBytes) : t('admin.bandwidth.noThreshold'),
+                },
+              ]}
+            />
+            <HourlyChart hourly={total.hourly} />
+          </Section>
+        ))
+      )}
 
-      <div>
-        <p className="text-[10px] uppercase tracking-wider text-text-muted mb-2">
-          {t('admin.bandwidth.last24h')}
-        </p>
-        <div className="flex items-end gap-1 h-16">
-          {total.hourly.length === 0 ? (
-            <p className="text-xs text-text-muted italic">{t('admin.bandwidth.noData')}</p>
-          ) : (
-            total.hourly.map((h) => (
-              <div
-                key={h.hour}
-                title={`${formatHour(h.hour)} — ${formatBytes(h.bytes)}`}
-                className="flex-1 rounded-sm bg-primary/40 hover:bg-primary transition-colors"
-                style={{ height: `${Math.max(2, (h.bytes / maxHour) * 100)}%` }}
-              />
-            ))
-          )}
-        </div>
-        <div className="flex justify-between text-[10px] text-text-muted mt-1">
-          <span>{total.hourly[0] ? formatHour(total.hourly[0].hour) : ''}</span>
-          <span>{total.hourly[total.hourly.length - 1] ? formatHour(total.hourly[total.hourly.length - 1].hour) : ''}</span>
-        </div>
-      </div>
+      <Hint className="mt-8">
+        {t('admin.bandwidth.footnote')}
+        {thresholdBytes ? null : ` ${t('admin.bandwidth.footnoteNoThreshold', { envVar: 'LOBBYFORGE_BANDWIDTH_ALERT_BYTES' })}`}
+      </Hint>
+    </>
+  );
+}
+
+/** The last 24 hours, one bar each, in the viewer's own time zone. */
+function HourlyChart({ hourly }: { hourly: HourlyPoint[] }) {
+  const t = useT();
+  const peak = Math.max(0, ...hourly.map((point) => point.bytes));
+  // Labels are YYYY-MM-DDTHH in UTC.
+  const time = new Intl.DateTimeFormat(t.locale, { hour: '2-digit', minute: '2-digit' });
+  const label = (hour: string) => time.format(new Date(`${hour}:00:00Z`));
+
+  return (
+    <div className="mt-6">
+      <h3 className="mb-2 text-sm font-medium text-text-primary">{t('admin.bandwidth.last24h')}</h3>
+      {peak === 0 ? (
+        <p className="text-sm text-text-muted">{t('admin.bandwidth.noData')}</p>
+      ) : (
+        <>
+          <ol className="flex h-28 items-end gap-0.5 border-b border-border-strong">
+            {hourly.map((point) => {
+              const text = `${label(point.hour)}: ${formatByteSize(point.bytes, t.locale)}`;
+              return (
+                <li key={point.hour} title={text} className="group flex h-full flex-1 items-end">
+                  <span className="sr-only">{text}</span>
+                  <span
+                    aria-hidden
+                    className="w-full rounded-t-sm bg-primary/60 transition-colors duration-150 group-hover:bg-primary"
+                    style={{ height: point.bytes > 0 ? `${Math.max(2, (point.bytes / peak) * 100)}%` : 0 }}
+                  />
+                </li>
+              );
+            })}
+          </ol>
+          <div className="mt-1 flex justify-between text-xs tabular-nums text-text-muted" aria-hidden>
+            <span>{hourly[0] ? label(hourly[0].hour) : ''}</span>
+            <span>{t('admin.bandwidth.peak', { amount: formatByteSize(peak, t.locale) })}</span>
+            <span>{hourly.length > 0 ? label(hourly[hourly.length - 1]!.hour) : ''}</span>
+          </div>
+        </>
+      )}
     </div>
   );
 }

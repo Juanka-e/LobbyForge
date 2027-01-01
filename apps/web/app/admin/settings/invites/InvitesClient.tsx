@@ -1,10 +1,13 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { Button, IconButton } from '@/components/ui/Button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { Field, SearchInput, Select } from '@/components/ui/Controls';
+import { Badge, EmptyState, Notice, PageHeader, Section, type Tone } from '@/components/ui/Page';
 import { useT } from '@/lib/i18n/client';
 import { adminRefusalText } from '@/lib/profile-action-errors';
 import type { Translator } from '@/lib/i18n/core';
-import { rich } from '@/lib/i18n/rich';
 import EmailUnverifiedNotice, {
   handleEmailUnverified,
   useEmailRestriction,
@@ -21,6 +24,9 @@ export interface InviteView {
   expiresAt: string | null;
   createdAt: string;
 }
+
+/** Carries a sentence for the person, unlike the errors fetch throws. */
+class Refused extends Error {}
 
 type InviteStatus = 'active' | 'exhausted' | 'expired';
 type StatusFilter = 'all' | InviteStatus;
@@ -39,13 +45,11 @@ function joinUrl(code: string): string {
 export default function InvitesClient({
   serverId,
   initialInvites,
-  loadError,
-  canMutate,
+  loadFailed,
 }: {
-  serverId: string | null;
+  serverId: string;
   initialInvites: InviteView[];
-  loadError: string | null;
-  canMutate: boolean;
+  loadFailed: boolean;
 }) {
   const t = useT();
   const [invites, setInvites] = useState(initialInvites);
@@ -57,23 +61,8 @@ export default function InvitesClient({
   // EMAIL.md §4.2: creating invites needs a verified email in `required` mode.
   const emailLock = useEmailRestriction();
   const [emailRefused, setEmailRefused] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ tone: Tone; text: string } | null>(null);
   const [pendingRevoke, setPendingRevoke] = useState<InviteView | null>(null);
-
-  const stats = useMemo(() => {
-    let active = 0;
-    let expired = 0;
-    let exhausted = 0;
-    let totalUses = 0;
-    for (const inv of invites) {
-      totalUses += inv.currentUses;
-      const status = statusOf(inv);
-      if (status === 'active') active += 1;
-      else if (status === 'expired') expired += 1;
-      else exhausted += 1;
-    }
-    return { active, expired, exhausted, totalUses };
-  }, [invites]);
 
   // The words shown for a missing creator / expiry are searchable too,
   // in whichever language the page is in.
@@ -100,7 +89,6 @@ export default function InvitesClient({
   }, [invites, query, statusFilter, systemLabel, neverLabel]);
 
   async function createInvite() {
-    if (!serverId) return;
     setBusy(true);
     setMessage(null);
     try {
@@ -122,20 +110,23 @@ export default function InvitesClient({
           setEmailRefused(true);
           return;
         }
-        throw new Error(adminRefusalText(t, detail, `HTTP ${res.status}`));
+        throw new Refused(adminRefusalText(t, detail, t('adminSettings.invites.failed')));
       }
       const data = (await res.json()) as { invite: Omit<InviteView, 'creatorName'> };
       setInvites((current) => [{ ...data.invite, creatorName: t('adminSettings.invites.you') }, ...current]);
-      setMessage(t('adminSettings.invites.created'));
+      setMessage({ tone: 'success', text: t('adminSettings.invites.created') });
     } catch (err) {
-      setMessage((err as Error).message);
+      // A refusal is already in words; anything else is the connection.
+      setMessage({
+        tone: 'danger',
+        text: err instanceof Refused ? err.message : t('shell.profile.error.network'),
+      });
     } finally {
       setBusy(false);
     }
   }
 
   async function revokeInvite(invite: InviteView) {
-    if (!serverId) return;
     setBusy(true);
     setMessage(null);
     try {
@@ -145,257 +136,179 @@ export default function InvitesClient({
       });
       if (!res.ok) {
         const detail = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(adminRefusalText(t, detail, `HTTP ${res.status}`));
+        throw new Refused(adminRefusalText(t, detail, t('adminSettings.invites.failed')));
       }
       setInvites((current) => current.filter((candidate) => candidate.id !== invite.id));
-      setPendingRevoke(null);
-      setMessage(t('adminSettings.invites.revoked'));
+      setMessage({ tone: 'success', text: t('adminSettings.invites.revoked') });
     } catch (err) {
-      setMessage((err as Error).message);
+      // A refusal is already in words; anything else is the connection.
+      setMessage({
+        tone: 'danger',
+        text: err instanceof Refused ? err.message : t('shell.profile.error.network'),
+      });
     } finally {
       setBusy(false);
+      setPendingRevoke(null);
     }
   }
 
   async function copyInvite(code: string) {
     try {
       await navigator.clipboard.writeText(joinUrl(code));
-      setMessage(t('adminSettings.invites.copied'));
+      setMessage({ tone: 'success', text: t('adminSettings.invites.copied') });
     } catch {
-      setMessage(joinUrl(code));
+      // No clipboard (an insecure origin): show the link to copy by hand.
+      setMessage({ tone: 'info', text: joinUrl(code) });
     }
   }
 
-  async function copyActiveInvite(invite: InviteView) {
-    const status = statusOf(invite);
-    if (status !== 'active') {
-      setMessage(
-        status === 'expired' ? t('adminSettings.invites.expiredMessage') : t('adminSettings.invites.exhaustedMessage')
-      );
-      return;
-    }
-    await copyInvite(invite.code);
-  }
+  const createdFormat = useMemo(() => new Intl.DateTimeFormat(t.locale, { dateStyle: 'medium' }), [t.locale]);
 
   return (
-    <section className="mx-auto max-w-5xl pb-32">
-      <header className="mb-6">
-        <h1 className="text-2xl font-semibold text-text-primary">{t('adminSettings.invites.title')}</h1>
-        <p className="mt-1 text-sm text-text-secondary">{t('adminSettings.invites.subtitle')}</p>
-      </header>
+    <>
+      <PageHeader title={t('adminSettings.invites.title')} description={t('adminSettings.invites.subtitle')} />
 
-      <div className="mb-6 flex flex-wrap gap-3">
-        <Chip dot="success" label={t('adminSettings.invites.activeCount', { count: stats.active })} />
-        <Chip dot="danger" label={t('adminSettings.invites.expiredCount', { count: stats.expired })} />
-        <Chip icon="analytics" label={t('adminSettings.invites.totalUses', { count: stats.totalUses })} />
-        {stats.exhausted > 0 ? (
-          <Chip dot="muted" label={t('adminSettings.invites.exhaustedCount', { count: stats.exhausted })} />
-        ) : null}
-      </div>
-
-      {loadError ? (
-        <div className="mb-4 rounded-lg border border-danger/40 bg-danger/10 p-4 text-sm text-danger">
-          {t('adminSettings.invites.loadError', { error: loadError })}
-        </div>
+      {loadFailed ? (
+        <Notice tone="danger" className="mb-6">
+          {t('adminSettings.invites.loadError')}
+        </Notice>
       ) : null}
 
-      <section className="mb-6 rounded-xl border border-border-subtle bg-surface p-5">
-        <div className="mb-4 rounded-lg border border-border-subtle bg-surface-container/50 p-3 text-sm text-text-secondary">
-          {t('adminSettings.invites.explainer')}
-        </div>
-        <div className="grid gap-4 md:grid-cols-[1fr_1fr_auto] md:items-end">
-          <label className="block">
-            <span className="mb-1.5 block text-xs text-text-muted">{t('adminSettings.invites.maxUses')}</span>
-            <select
-              value={maxUses}
-              onChange={(event) => setMaxUses(event.target.value)}
-              className="w-full rounded-lg border border-border-strong bg-surface-raised px-3 py-2 text-sm text-text-primary"
-              disabled={!canMutate || !serverId || busy}
-            >
-              <option value="1">{t('adminSettings.invites.uses', { count: 1 })}</option>
-              <option value="5">{t('adminSettings.invites.uses', { count: 5 })}</option>
-              <option value="25">{t('adminSettings.invites.uses', { count: 25 })}</option>
-              <option value="100">{t('adminSettings.invites.uses', { count: 100 })}</option>
-              <option value="unlimited">{t('adminSettings.invites.unlimited')}</option>
-            </select>
-          </label>
-          <label className="block">
-            <span className="mb-1.5 block text-xs text-text-muted">{t('adminSettings.invites.expiresLabel')}</span>
-            <select
-              value={expiresIn}
-              onChange={(event) => setExpiresIn(event.target.value)}
-              className="w-full rounded-lg border border-border-strong bg-surface-raised px-3 py-2 text-sm text-text-primary"
-              disabled={!canMutate || !serverId || busy}
-            >
-              <option value="1d">{t('adminSettings.invites.expiresIn', { count: 1 })}</option>
-              <option value="7d">{t('adminSettings.invites.expiresIn', { count: 7 })}</option>
-              <option value="30d">{t('adminSettings.invites.expiresIn', { count: 30 })}</option>
-              <option value="never">{neverLabel}</option>
-            </select>
-          </label>
-          <button
-            type="button"
-            onClick={createInvite}
-            disabled={!canMutate || !serverId || busy || emailLock.restricted}
-            className="rounded-lg bg-primary-container px-4 py-2 text-sm font-semibold text-on-primary-container transition-all hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {busy ? t('adminSettings.invites.working') : t('adminSettings.invites.create')}
-          </button>
-        </div>
-        {!canMutate ? (
-          <p className="mt-3 text-xs text-text-muted">{t('adminSettings.invites.cannotMutate')}</p>
+      <Section title={t('adminSettings.invites.newTitle')}>
+        <form
+          className="flex flex-wrap items-end gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void createInvite();
+          }}
+        >
+          <Field label={t('adminSettings.invites.expiresLabel')} className="min-w-40 flex-1 sm:max-w-52">
+            {(ids) => (
+              <Select {...ids} value={expiresIn} onChange={(event) => setExpiresIn(event.target.value)} disabled={busy}>
+                <option value="1d">{t('adminSettings.invites.expiresIn', { count: 1 })}</option>
+                <option value="7d">{t('adminSettings.invites.expiresIn', { count: 7 })}</option>
+                <option value="30d">{t('adminSettings.invites.expiresIn', { count: 30 })}</option>
+                <option value="never">{neverLabel}</option>
+              </Select>
+            )}
+          </Field>
+          <Field label={t('adminSettings.invites.maxUses')} className="min-w-40 flex-1 sm:max-w-52">
+            {(ids) => (
+              <Select {...ids} value={maxUses} onChange={(event) => setMaxUses(event.target.value)} disabled={busy}>
+                {[1, 5, 25, 100].map((count) => (
+                  <option key={count} value={count}>
+                    {t('adminSettings.invites.uses', { count })}
+                  </option>
+                ))}
+                <option value="unlimited">{t('adminSettings.invites.unlimited')}</option>
+              </Select>
+            )}
+          </Field>
+          <Button type="submit" variant="primary" icon="add_link" disabled={busy || emailLock.restricted}>
+            {t('adminSettings.invites.create')}
+          </Button>
+        </form>
+        {emailLock.restricted || emailRefused ? <EmailUnverifiedNotice action="createInvite" className="mt-4" /> : null}
+        {message ? (
+          <Notice tone={message.tone} className="mt-4 break-all">
+            {message.text}
+          </Notice>
         ) : null}
-        {canMutate && (emailLock.restricted || emailRefused) ? (
-          <EmailUnverifiedNotice action="createInvite" className="mt-3" />
-        ) : null}
-        {message ? <p className="mt-3 text-xs text-text-secondary">{message}</p> : null}
-      </section>
+      </Section>
 
-      <section className="mb-4 rounded-xl border border-border-subtle bg-surface p-4">
-        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_180px]">
-          <label className="flex min-w-0 items-center gap-3 rounded-lg border border-border-subtle bg-surface-container px-3 py-2">
-            <span className="material-symbols-outlined text-lg text-text-muted">search</span>
-            <input
+      <Section title={t('adminSettings.invites.listTitle')} description={t('adminSettings.invites.explainer')}>
+        {invites.length > 0 ? (
+          <div className="mb-3 flex flex-wrap gap-2">
+            <SearchInput
+              label={t('adminSettings.invites.searchPlaceholder')}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder={t('adminSettings.invites.searchPlaceholder')}
-              className="min-w-0 flex-1 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
+              className="flex-1 basis-full sm:basis-60"
             />
-          </label>
-          <select
-            value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
-            className="rounded-lg border border-border-subtle bg-surface-container px-3 py-2 text-sm text-text-primary outline-none"
-          >
-            <option value="active">{t('adminSettings.invites.filter.active')}</option>
-            <option value="all">{t('adminSettings.invites.filter.all')}</option>
-            <option value="expired">{t('adminSettings.invites.status.expired')}</option>
-            <option value="exhausted">{t('adminSettings.invites.status.exhausted')}</option>
-          </select>
-        </div>
-      </section>
+            <Select
+              aria-label={t('adminSettings.invites.statusFilter')}
+              value={statusFilter}
+              onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}
+              className="flex-1 basis-full sm:w-44 sm:flex-none sm:basis-auto"
+            >
+              <option value="active">{t('adminSettings.invites.filter.active')}</option>
+              <option value="all">{t('adminSettings.invites.filter.all')}</option>
+              <option value="expired">{t('adminSettings.invites.status.expired')}</option>
+              <option value="exhausted">{t('adminSettings.invites.status.exhausted')}</option>
+            </Select>
+          </div>
+        ) : null}
 
-      <div className="overflow-hidden rounded-xl border border-border-subtle bg-surface">
-        <table className="w-full border-collapse text-left text-sm">
-          <thead>
-            <tr className="border-b border-border-subtle bg-surface-container/40 text-xs font-semibold uppercase tracking-wider text-text-secondary">
-              <th className="px-6 py-3">{t('adminSettings.invites.col.invite')}</th>
-              <th className="px-6 py-3">{t('adminSettings.invites.col.createdBy')}</th>
-              <th className="px-6 py-3">{t('adminSettings.invites.col.uses')}</th>
-              <th className="px-6 py-3">{t('adminSettings.invites.col.expires')}</th>
-              <th className="px-6 py-3">{t('adminSettings.invites.col.status')}</th>
-              <th className="px-6 py-3 text-right">{t('adminSettings.invites.col.actions')}</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border-subtle">
-            {visibleInvites.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="px-6 py-6 text-center text-text-muted">
-                  {invites.length === 0 ? t('adminSettings.invites.empty') : t('adminSettings.invites.emptyFiltered')}
-                </td>
-              </tr>
-            ) : (
-              visibleInvites.map((invite) => {
-                const status = statusOf(invite);
-                const usesPct =
-                  invite.maxUses && invite.maxUses > 0
-                    ? Math.min(100, Math.round((invite.currentUses / invite.maxUses) * 100))
-                    : null;
-                return (
-                  <tr
-                    key={invite.id}
-                    className={`transition-colors hover:bg-surface-raised/50 ${status !== 'active' ? 'opacity-60' : ''}`}
-                  >
-                    <td className="px-6 py-4">
-                      <div className="flex flex-col">
-                        <span className="font-mono font-medium text-text-primary">{invite.code}</span>
-                        <span className="text-xs text-text-muted">
-                          {t('adminSettings.invites.createdOn', {
-                            date: new Date(invite.createdAt).toLocaleDateString(t.locale),
-                          })}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 text-text-primary">
-                      {invite.creatorName ?? <span className="text-text-muted">{systemLabel}</span>}
-                    </td>
-                    <td className="w-32 px-6 py-4">
-                      <div className="flex flex-col gap-1">
-                        <span className="text-xs text-text-primary">
-                          {invite.maxUses !== null
-                            ? `${invite.currentUses} / ${invite.maxUses}`
-                            : t('adminSettings.invites.usesUnlimited', { count: invite.currentUses })}
-                        </span>
-                        {usesPct !== null ? (
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-container-high">
-                            <div
-                              className={`h-full rounded-full ${status === 'exhausted' ? 'bg-danger' : 'bg-primary'}`}
-                              style={{ width: `${usesPct}%` }}
-                            />
-                          </div>
-                        ) : null}
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 text-text-secondary">{expiresLabelFor(t, invite.expiresAt)}</td>
-                    <td className="px-6 py-4">
-                      <StatusPill status={status} />
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="flex justify-end gap-2">
-                        <button
-                          type="button"
-                          onClick={() => copyActiveInvite(invite)}
-                          className="rounded-md border border-border-strong px-3 py-1.5 text-xs text-text-secondary transition-colors hover:bg-surface-raised hover:text-text-primary"
-                        >
-                          {t('adminSettings.invites.copy')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPendingRevoke(invite)}
-                          disabled={!canMutate || busy}
-                          className="rounded-md border border-danger/40 px-3 py-1.5 text-xs text-danger transition-colors hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-40"
-                        >
-                          {t('adminSettings.invites.revoke')}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
+        {visibleInvites.length === 0 ? (
+          loadFailed ? null : (
+            <EmptyState
+              icon="link"
+              title={invites.length === 0 ? t('adminSettings.invites.empty') : t('adminSettings.invites.emptyFiltered')}
+            />
+          )
+        ) : (
+          <ul className="divide-y divide-border-subtle">
+            {visibleInvites.map((invite) => {
+              const status = statusOf(invite);
+              return (
+                <li key={invite.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+                  <div className="min-w-0 flex-1 basis-60">
+                    <p className="flex flex-wrap items-center gap-2">
+                      <code className="break-all font-mono text-sm font-medium text-text-primary">{invite.code}</code>
+                      {status === 'active' ? null : (
+                        <Badge tone={status === 'expired' ? 'danger' : 'neutral'}>{t(`adminSettings.invites.status.${status}`)}</Badge>
+                      )}
+                    </p>
+                    <p className="text-[0.8125rem] leading-5 text-text-muted">
+                      {t('adminSettings.invites.by', {
+                        name: invite.creatorName ?? systemLabel,
+                        date: createdFormat.format(new Date(invite.createdAt)),
+                      })}
+                    </p>
+                  </div>
+                  <p className="text-[0.8125rem] leading-5 text-text-secondary sm:w-44">
+                    <span className="block tabular-nums">
+                      {invite.maxUses === null
+                        ? t('adminSettings.invites.uses', { count: invite.currentUses })
+                        : t('adminSettings.invites.usesOf', { count: invite.currentUses, max: invite.maxUses })}
+                    </span>
+                    {status === 'expired' ? null : (
+                      <span className="block text-text-muted">{expiresLabelFor(t, invite.expiresAt)}</span>
+                    )}
+                  </p>
+                  <div className="ml-auto flex flex-none items-center gap-1">
+                    {status === 'active' ? (
+                      <Button size="sm" icon="content_copy" onClick={() => void copyInvite(invite.code)}>
+                        {t('adminSettings.invites.copy')}
+                      </Button>
+                    ) : null}
+                    <IconButton
+                      icon="delete"
+                      danger
+                      label={t('adminSettings.invites.revokeAria', { code: invite.code })}
+                      onClick={() => setPendingRevoke(invite)}
+                      disabled={busy}
+                    />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Section>
 
       {pendingRevoke ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="w-full max-w-md rounded-xl border border-border-subtle bg-surface p-5 shadow-2xl">
-            <h2 className="text-lg font-semibold text-text-primary">{t('adminSettings.invites.revokeTitle')}</h2>
-            <p className="mt-2 text-sm text-text-secondary">
-              {rich(t('adminSettings.invites.revokeBody'), { code: <span className="font-mono text-text-primary">{pendingRevoke.code}</span> })}
-            </p>
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setPendingRevoke(null)}
-                disabled={busy}
-                className="rounded-lg border border-border-strong px-4 py-2 text-sm text-text-secondary hover:bg-surface-raised disabled:opacity-40"
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                type="button"
-                onClick={() => revokeInvite(pendingRevoke)}
-                disabled={busy}
-                className="rounded-lg border border-danger/50 bg-danger/10 px-4 py-2 text-sm font-semibold text-danger hover:bg-danger/20 disabled:opacity-40"
-              >
-                {busy ? t('adminSettings.invites.revoking') : t('adminSettings.invites.revoke')}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title={t('adminSettings.invites.revokeTitle')}
+          confirmLabel={t('adminSettings.invites.revoke')}
+          busy={busy}
+          onConfirm={() => void revokeInvite(pendingRevoke)}
+          onClose={() => setPendingRevoke(null)}
+        >
+          {t('adminSettings.invites.revokeBody', { code: pendingRevoke.code })}
+        </ConfirmDialog>
       ) : null}
-    </section>
+    </>
   );
 }
 
@@ -406,51 +319,10 @@ function expiresAtFor(value: string): Date | null {
 }
 
 function expiresLabelFor(t: Translator, expiresAt: string | null): string {
-  if (!expiresAt) return t('adminSettings.invites.never');
-  const ms = new Date(expiresAt).getTime() - Date.now();
-  if (ms <= 0) return t('adminSettings.invites.status.expired');
-  const days = Math.floor(ms / (24 * 60 * 60 * 1000));
-  if (days >= 7) return t('adminSettings.invites.left.weeks', { count: Math.floor(days / 7) });
-  if (days >= 1) return t('adminSettings.invites.left.days', { count: days });
-  const hours = Math.floor(ms / (60 * 60 * 1000));
-  if (hours >= 1) return t('adminSettings.invites.left.hours', { count: hours });
-  return t('adminSettings.invites.left.underHour');
-}
-
-function StatusPill({ status }: { status: InviteStatus }) {
-  const t = useT();
-  const tone =
-    status === 'active'
-      ? { dot: 'bg-success', text: 'text-text-primary', label: t('adminSettings.invites.status.active') }
-      : status === 'expired'
-        ? { dot: 'bg-danger', text: 'text-text-secondary', label: t('adminSettings.invites.status.expired') }
-        : { dot: 'bg-text-muted', text: 'text-text-secondary', label: t('adminSettings.invites.status.exhausted') };
-  return (
-    <div className="flex items-center gap-1.5">
-      <span className={`h-2 w-2 rounded-full ${tone.dot}`} />
-      <span className={`text-xs font-medium ${tone.text}`}>{tone.label}</span>
-    </div>
-  );
-}
-
-function Chip({
-  label,
-  dot,
-  icon,
-}: {
-  label: string;
-  dot?: 'success' | 'danger' | 'muted';
-  icon?: string;
-}) {
-  return (
-    <span className="flex items-center gap-2 rounded-full border border-border-subtle bg-surface-floating px-4 py-2 text-sm text-text-primary">
-      {dot ? (
-        <span
-          className={`h-2 w-2 rounded-full ${dot === 'success' ? 'bg-success' : dot === 'danger' ? 'bg-danger' : 'bg-text-muted'}`}
-        />
-      ) : null}
-      {icon ? <span className="material-symbols-outlined text-[16px] text-primary">{icon}</span> : null}
-      {label}
-    </span>
-  );
+  if (!expiresAt) return t('adminSettings.invites.neverExpires');
+  const hours = Math.floor((new Date(expiresAt).getTime() - Date.now()) / (60 * 60 * 1000));
+  if (hours < 1) return t('adminSettings.invites.left.underHour');
+  return hours < 48
+    ? t('adminSettings.invites.left.hours', { count: hours })
+    : t('adminSettings.invites.left.days', { count: Math.floor(hours / 24) });
 }

@@ -1,6 +1,8 @@
 {
   "common.cancel": "Cancel",
   "common.close": "Close",
+  "common.copied": "Copied",
+  "common.copyCommand": "Copy command",
   "common.guest": "Guest",
   "common.loading": "Loading…",
   "common.maintenance.body": "LobbyForge is temporarily in maintenance mode.",

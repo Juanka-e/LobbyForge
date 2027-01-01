@@ -22,7 +22,7 @@ export default async function OfficialSignUpPage() {
             {t('auth.official.signUp.intro')}
           </p>
           <div className="flex max-w-[440px] flex-col gap-3.5 rounded-[20px] border border-border-subtle/70 bg-surface p-5">
-            <p className="text-xs uppercase tracking-[0.14em] text-text-muted">{t('auth.official.signUp.stepsTitle')}</p>
+            <p className="text-sm font-medium text-text-secondary">{t('auth.official.signUp.stepsTitle')}</p>
             <ol className="flex flex-col gap-3.5">
               {steps.map((step, index) => (
                 <li key={step} className="flex items-start gap-3">

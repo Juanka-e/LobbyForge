@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ChannelNameSchema } from '@lobbyforge/core';
 import {
   createChannel,
+  getAllChannelRoleOverridesForServer,
   getServerById,
   getUserPermissions,
   isServerMember,
@@ -28,7 +29,7 @@ const CHANNEL_TYPES = ['text', 'voice', 'activity', 'announcement', 'stage'] as 
 const CreateChannelSchema = z.object({
   name: ChannelNameSchema,
   type: z.enum(CHANNEL_TYPES),
-  topic: z.string().max(512).optional(),
+  topic: z.string().max(512).nullish(),
   pluginId: z.string().max(64).optional(),
   position: z.number().int().min(0).max(1_000_000).optional(),
 });
@@ -120,8 +121,20 @@ async function handleGet(req: Request, ctx: { params: Promise<{ id: string }> })
     const channels = canManage
       ? await listChannelsForServer(getDb(), serverId, { limit: 200 })
       : await listVisibleChannelsForMember(getDb(), serverId, session.uid);
+    // Which roles a private channel is open to: only for those who may change it.
+    const rolesByChannel = new Map<string, string[]>();
+    if (canManage) {
+      for (const row of await getAllChannelRoleOverridesForServer(getDb(), serverId)) {
+        rolesByChannel.set(row.channelId, [...(rolesByChannel.get(row.channelId) ?? []), row.roleId]);
+      }
+    }
     return NextResponse.json(
-      { channels: channels.map(toJson) },
+      {
+        channels: channels.map((channel) => ({
+          ...toJson(channel),
+          ...(canManage ? { visibleToRoleIds: rolesByChannel.get(channel.id) ?? [] } : {}),
+        })),
+      },
       { headers: { 'Cache-Control': 'no-store' } }
     );
   } catch {

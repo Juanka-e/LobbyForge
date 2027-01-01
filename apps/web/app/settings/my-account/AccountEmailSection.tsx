@@ -1,8 +1,12 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useT } from '@/lib/i18n/client';
+import { Button } from '@/components/ui/Button';
+import { Field, PasswordInput, TextInput } from '@/components/ui/Controls';
+import { Badge, Notice, Row } from '@/components/ui/Page';
+import { labelClass } from '@/components/ui/styles';
 import EmailCodeEntry, { type ResendOutcome } from '@/components/email-verification/EmailCodeEntry';
 import { formatCountdown, needsVerification, retryInstant, sendRefusalNotice } from '@/components/email-verification/email-status';
 import { useCountdown } from '@/components/email-verification/useCountdown';
@@ -56,7 +60,6 @@ async function postChange(newEmail: string, currentPassword: string): Promise<Ch
 export default function AccountEmailSection({ email }: { email: string | null }) {
   const t = useT();
   const router = useRouter();
-  const ids = useId();
   const { status, loaded } = useEmailStatus();
   const [editing, setEditing] = useState(false);
   const [newEmail, setNewEmail] = useState('');
@@ -136,57 +139,44 @@ export default function AccountEmailSection({ email }: { email: string | null })
   }
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="mb-1 text-[10px] uppercase tracking-wider text-text-muted">{t('settings.account.identity.email')}</p>
-          <p className="flex flex-wrap items-center gap-2 text-sm text-text-primary">
-            <span className="break-all">{current ?? t('settings.account.identity.emailNotSet')}</span>
-            {/* "Not verified" means nothing while the instance does not ask. */}
-            {current && loaded && status && (verified || status.mode !== 'off') ? (
-              verified ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-success/40 bg-success/10 px-2 py-0.5 text-xs font-medium text-text-primary">
-                  <span className="material-symbols-outlined text-[14px] text-success" aria-hidden>
-                    verified
-                  </span>
-                  {t('emailVerification.state.verified')}
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded-full border border-ember/40 bg-ember/10 px-2 py-0.5 text-xs font-medium text-text-primary">
-                  <span className="material-symbols-outlined text-[14px] text-ember" aria-hidden>
-                    mark_email_unread
-                  </span>
-                  {t('emailVerification.state.unverified')}
-                </span>
-              )
-            ) : null}
-          </p>
-        </div>
-        {!editing ? (
-          <button
-            type="button"
-            onClick={openEditor}
-            className="rounded-lg border border-border-strong px-3 py-1.5 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-raised hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-          >
-            {t('emailVerification.action.changeEmail')}
-          </button>
-        ) : null}
-      </div>
-
+    <Row
+      label={t('settings.account.identity.email')}
+      hint={
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="break-all">{current ?? t('settings.account.identity.emailNotSet')}</span>
+          {/* "Not verified" means nothing while the instance does not ask. */}
+          {current && loaded && status && (verified || status.mode !== 'off') ? (
+            verified ? (
+              <Badge tone="success" icon="verified">
+                {t('emailVerification.state.verified')}
+              </Badge>
+            ) : (
+              <Badge tone="warning" icon="mark_email_unread">
+                {t('emailVerification.state.unverified')}
+              </Badge>
+            )
+          ) : null}
+        </span>
+      }
+      control={
+        editing ? null : (
+          <Button size="sm" aria-label={t('emailVerification.action.changeEmail')} onClick={openEditor}>
+            {t('settings.account.security.change')}
+          </Button>
+        )
+      }
+    >
       {notice ? (
-        <p role="status" className="flex items-start gap-2 text-sm text-text-primary">
-          <span className="material-symbols-outlined text-[18px] text-success" aria-hidden>
-            check_circle
-          </span>
-          <span>{notice}</span>
-        </p>
+        <Notice tone="success" className="mt-3">
+          {notice}
+        </Notice>
       ) : null}
 
       {pendingChange && !editing ? (
-        <div className="space-y-3 rounded-lg border border-primary/25 bg-primary/10 p-4">
+        <div className="mt-3 space-y-3">
           <div>
-            <h3 className="text-sm font-semibold text-text-primary">{t('emailVerification.change.pendingTitle')}</h3>
-            <p className="mt-0.5 text-pretty text-sm text-text-secondary">
+            <h3 className={labelClass}>{t('emailVerification.change.pendingTitle')}</h3>
+            <p className="mt-0.5 text-pretty text-sm leading-6 text-text-secondary">
               {t('emailVerification.change.pendingBody', { email: pendingChange })}
             </p>
           </div>
@@ -209,13 +199,9 @@ export default function AccountEmailSection({ email }: { email: string | null })
             }}
             extraActions={
               lastChange.current ? null : (
-                <button
-                  type="button"
-                  onClick={openEditor}
-                  className="h-10 rounded-lg px-3 text-sm font-medium text-primary transition-colors hover:bg-primary/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                >
+                <Button variant="ghost" onClick={openEditor}>
                   {t('emailVerification.change.sendAgain')}
-                </button>
+                </Button>
               )
             }
           />
@@ -223,18 +209,14 @@ export default function AccountEmailSection({ email }: { email: string | null })
       ) : null}
 
       {asksForVerification && !pendingChange && !editing ? (
-        <div className="space-y-3 rounded-lg border border-ember/40 bg-ember/10 p-4">
-          <div>
-            <h3 className="text-sm font-semibold text-text-primary">
+        <div className="mt-3 space-y-3">
+          <Notice tone="warning" icon="mark_email_unread">
+            <h3 className="font-medium">
               {t(asksForVerification.restricted ? 'emailVerification.banner.titleRestricted' : 'emailVerification.banner.title')}
             </h3>
-            <p className="mt-0.5 text-pretty text-sm text-text-secondary">
-              {t('emailVerification.banner.body', { email: asksForVerification.email ?? '' })}
-            </p>
-            {!asksForVerification.mailConfigured ? (
-              <p className="mt-1 text-pretty text-sm text-text-secondary">{t('emailVerification.banner.mailOff')}</p>
-            ) : null}
-          </div>
+            <p>{t('emailVerification.banner.body', { email: asksForVerification.email ?? '' })}</p>
+            {asksForVerification.mailConfigured ? null : <p>{t('emailVerification.banner.mailOff')}</p>}
+          </Notice>
           <EmailCodeEntry
             purpose="verify"
             resend={asksForVerification.mailConfigured ? 'verify' : null}
@@ -245,79 +227,66 @@ export default function AccountEmailSection({ email }: { email: string | null })
       ) : null}
 
       {editing ? (
-        <form onSubmit={submitChange} noValidate className="space-y-4 rounded-lg border border-border-subtle bg-surface-container/40 p-4">
-          <h3 className="text-sm font-semibold text-text-primary">{t('emailVerification.change.title')}</h3>
-          <p className="text-pretty text-sm text-text-secondary">
+        <form onSubmit={submitChange} noValidate className="mt-3 space-y-4">
+          <h3 className={labelClass}>{t('emailVerification.change.title')}</h3>
+          <p className="max-w-2xl text-pretty text-sm leading-6 text-text-secondary">
             {t(direct ? 'emailVerification.change.leadDirect' : 'emailVerification.change.leadConfirm')}
           </p>
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="min-w-0">
-              <label htmlFor={`${ids}-new-email`} className="mb-1.5 block text-xs text-text-muted">
-                {t('emailVerification.change.newEmail')}
-              </label>
-              <input
-                id={`${ids}-new-email`}
-                type="email"
-                value={newEmail}
-                onChange={(event) => setNewEmail(event.target.value)}
-                required
-                maxLength={254}
-                autoComplete="email"
-                className="w-full rounded-lg border border-border-strong bg-surface-raised px-3 py-2 text-sm text-text-primary outline-none focus:border-primary"
-              />
-            </div>
-            <div className="min-w-0">
-              <label htmlFor={`${ids}-password`} className="mb-1.5 block text-xs text-text-muted">
-                {t('emailVerification.change.currentPassword')}
-              </label>
-              <input
-                id={`${ids}-password`}
-                type="password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                required
-                maxLength={128}
-                autoComplete="current-password"
-                className="w-full rounded-lg border border-border-strong bg-surface-raised px-3 py-2 text-sm text-text-primary outline-none focus:border-primary"
-              />
-            </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={t('emailVerification.change.newEmail')}>
+              {(field) => (
+                <TextInput
+                  {...field}
+                  type="email"
+                  value={newEmail}
+                  onChange={(event) => setNewEmail(event.target.value)}
+                  required
+                  autoFocus
+                  maxLength={254}
+                  autoComplete="email"
+                />
+              )}
+            </Field>
+            <Field label={t('emailVerification.change.currentPassword')}>
+              {(field) => (
+                <PasswordInput
+                  {...field}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  required
+                  autoComplete="current-password"
+                />
+              )}
+            </Field>
           </div>
           {errorKey === 'emailVerification.error.rateLimited' && retryAt ? (
             // Once the wait is over the line says so, and the button opens again.
-            <p role="alert" className="text-pretty text-sm tabular-nums text-danger">
+            <Notice tone="danger" className="tabular-nums">
               {waitingToRetry && retryIn !== null
                 ? t('emailVerification.error.rateLimitedWait', { time: formatCountdown(retryIn) })
                 : waitingToRetry
                   ? t(errorKey)
                   : t('emailVerification.error.rateLimitOver')}
-            </p>
+            </Notice>
           ) : errorKey ? (
-            <p role="alert" className="text-pretty text-sm text-danger">
-              {t(errorKey)}
-            </p>
+            <Notice tone="danger">{t(errorKey)}</Notice>
           ) : null}
-          <div className="flex flex-wrap justify-end gap-2">
-            <button
-              type="button"
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" variant="primary" disabled={busy || waitingToRetry}>
+              {busy ? t('auth.login.pleaseWait') : t(direct ? 'emailVerification.change.submitDirect' : 'emailVerification.change.submit')}
+            </Button>
+            <Button
               onClick={() => {
                 setEditing(false);
                 setErrorKey(null);
                 setPassword('');
               }}
-              className="rounded-lg border border-border-strong px-4 py-2 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-raised hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
               {t('common.cancel')}
-            </button>
-            <button
-              type="submit"
-              disabled={busy || waitingToRetry}
-              className="rounded-lg bg-primary-container px-4 py-2 text-sm font-semibold text-on-primary-container transition-[filter] hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {busy ? t('auth.login.pleaseWait') : t(direct ? 'emailVerification.change.submitDirect' : 'emailVerification.change.submit')}
-            </button>
+            </Button>
           </div>
         </form>
       ) : null}
-    </div>
+    </Row>
   );
 }

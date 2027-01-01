@@ -1,6 +1,9 @@
 'use client';
 
 import { useId, useState } from 'react';
+import { Button } from '@/components/ui/Button';
+import { Select } from '@/components/ui/Controls';
+import { Hint, Notice, Section } from '@/components/ui/Page';
 import { useT } from '@/lib/i18n/client';
 import type { DefaultLocaleAdminView } from '@/lib/i18n/instance-default';
 
@@ -56,22 +59,13 @@ export default function DefaultLanguageCard({ initial }: { initial: DefaultLocal
         : t('adminSettings.overview.language.sourceFallback', { language: effective });
 
   return (
-    <section className="rounded-xl border border-border-subtle bg-surface/80 backdrop-blur-sm p-6">
-      <h2 className="text-base font-semibold text-text-primary">{t('adminSettings.overview.language.title')}</h2>
-      <p className="mt-1 text-sm text-text-secondary">{t('adminSettings.overview.language.description')}</p>
-
-      <div className="mt-4 flex flex-wrap items-end gap-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <label htmlFor={selectId} className="text-sm font-medium text-text-primary">
+    <Section title={t('adminSettings.overview.language.title')} description={t('adminSettings.overview.language.description')}>
+      <div className="flex max-w-xl flex-wrap items-end gap-2">
+        <div className="min-w-0 flex-1 basis-64">
+          <label htmlFor={selectId} className="sr-only">
             {t('adminSettings.overview.language.label')}
           </label>
-          <select
-            id={selectId}
-            value={draft}
-            disabled={busy}
-            onChange={(event) => setDraft(event.target.value)}
-            className="w-full max-w-md rounded-md border border-border-subtle bg-background px-3 py-2 text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
-          >
+          <Select id={selectId} value={draft} disabled={busy} onChange={(event) => setDraft(event.target.value)}>
             <option value={NOT_SET}>{t('adminSettings.overview.language.notSet')}</option>
             {view.locales.map((locale) => (
               <option key={locale.code} value={locale.code} lang={locale.code}>
@@ -81,42 +75,36 @@ export default function DefaultLanguageCard({ initial }: { initial: DefaultLocal
                 })}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
-        <button
-          type="button"
-          disabled={busy || draft === savedValue}
-          onClick={() => void save()}
-          className="rounded-lg bg-primary-container px-4 py-2 font-label-sm text-on-primary-container hover:brightness-110 transition-all disabled:opacity-40"
-        >
+        <Button variant="primary" disabled={busy || draft === savedValue} onClick={() => void save()}>
           {busy ? t('adminSettings.overview.language.saving') : t('adminSettings.overview.language.save')}
-        </button>
+        </Button>
       </div>
 
-      <p className="mt-3 text-sm text-text-secondary" data-testid="default-language-source">
+      <p className="mt-2.5 text-[0.8125rem] leading-5 text-text-muted" data-testid="default-language-source">
         {sourceText}
       </p>
       {view.source === 'saved' && view.env && view.envInstalled && view.env !== view.code ? (
-        <p className="mt-1 text-xs text-text-muted">
+        <Hint>
           {t('adminSettings.overview.language.envOverridden', { env: 'LOBBYFORGE_DEFAULT_LOCALE', language: nameOf(view.env) })}
-        </p>
+        </Hint>
       ) : null}
       {view.env && !view.envInstalled ? (
-        <p className="mt-1 text-xs text-danger">
+        <Notice tone="warning" className="mt-3">
           {t('adminSettings.overview.language.envUnknown', { env: 'LOBBYFORGE_DEFAULT_LOCALE', value: view.env })}
-        </p>
+        </Notice>
       ) : null}
       {view.saved && !view.savedInstalled ? (
-        <p className="mt-1 text-xs text-danger">
+        <Notice tone="warning" className="mt-3">
           {t('adminSettings.overview.language.savedUnknown', { value: view.saved })}
-        </p>
+        </Notice>
       ) : null}
-      <p className="mt-3 text-xs text-text-muted">{t('adminSettings.overview.language.addHint')}</p>
       {message ? (
-        <p role={message.tone === 'error' ? 'alert' : 'status'} className={`mt-3 text-xs ${message.tone === 'error' ? 'text-danger' : 'text-text-secondary'}`}>
+        <Notice tone={message.tone === 'error' ? 'danger' : 'success'} className="mt-3">
           {message.text}
-        </p>
+        </Notice>
       ) : null}
-    </section>
+    </Section>
   );
 }

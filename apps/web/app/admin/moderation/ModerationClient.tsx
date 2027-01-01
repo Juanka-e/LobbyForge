@@ -1,6 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { Button } from '@/components/ui/Button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { Badge, Notice, PageHeader, Section, type Tone } from '@/components/ui/Page';
 import { useT } from '@/lib/i18n/client';
 
 interface PendingPlugin {
@@ -46,10 +49,10 @@ const REASON_LABEL_KEYS: Record<string, string> = {
 };
 
 /** Directory entry status badges; `blocked` keeps its own red badge. */
-const INSTANCE_STATUS_BADGES: Record<string, { key: string; className: string }> = {
-  pending: { key: 'admin.moderation.status.pending', className: 'bg-warning/10 text-warning' },
-  stale: { key: 'admin.moderation.status.stale', className: 'bg-surface-container text-text-muted' },
-  listed: { key: 'admin.moderation.status.listed', className: 'bg-success/10 text-success' },
+const INSTANCE_STATUS_BADGES: Record<string, { key: string; tone: Tone }> = {
+  pending: { key: 'admin.moderation.status.pending', tone: 'warning' },
+  stale: { key: 'admin.moderation.status.stale', tone: 'neutral' },
+  listed: { key: 'admin.moderation.status.listed', tone: 'success' },
 };
 
 const REPORT_STATUS_LABEL_KEYS: Record<string, string> = {
@@ -71,18 +74,46 @@ export default function ModerationClient() {
   const [actioning, setActioning] = useState<string | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
 
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [blocking, setBlocking] = useState<RegistryInstance | null>(null);
+
   const reload = useCallback(async () => {
     try {
       const res = await fetch('/api/admin/moderation', { credentials: 'same-origin' });
-      if (res.ok) setData(await res.json());
+      if (!res.ok) throw new Error(String(res.status));
+      setData(await res.json());
+      setLoadFailed(false);
     } catch {
-      // swallow
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => { void reload(); }, [reload]);
+  /** A report or directory decision; the list reloads either way. */
+  async function decide(id: string, body: Record<string, unknown>) {
+    setActioning(id);
+    setReviewError(null);
+    try {
+      const res = await fetch('/api/admin/moderation', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) setReviewError(t('admin.moderation.actionFailed'));
+      await reload();
+    } catch {
+      setReviewError(t('admin.moderation.actionFailed'));
+    } finally {
+      setActioning(null);
+      setBlocking(null);
+    }
+  }
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
 
   /**
    * Sends the version on screen: if the publisher resubmitted since this
@@ -108,224 +139,192 @@ export default function ModerationClient() {
         );
       }
       await reload();
+    } catch {
+      setReviewError(t('admin.moderation.actionFailed'));
     } finally {
       setActioning(null);
     }
   }
 
-  async function resolveReport(reportId: string, action: 'dismiss' | 'actioned') {
-    setActioning(reportId);
-    try {
-      await fetch('/api/admin/moderation', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'report', reportId, action }),
-      });
-      await reload();
-    } finally {
-      setActioning(null);
-    }
-  }
-
-  async function moderateInstance(instanceId: string, action: 'list' | 'unlist' | 'block') {
-    setActioning(instanceId);
-    try {
-      // Use the registry moderation API (inline for now)
-      await fetch('/api/admin/moderation', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'instance', instanceId, action }),
-      });
-      await reload();
-    } finally {
-      setActioning(null);
-    }
-  }
-
-  if (loading) {
-    return <p className="text-sm text-text-muted p-8">{t('admin.moderation.loading')}</p>;
-  }
+  const dateFormat = new Intl.DateTimeFormat(t.locale, { dateStyle: 'medium' });
+  const reports = data.reports ?? [];
+  const waiting = reports.filter((report) => report.status === 'pending').length;
+  const communityName = (id: string) => data.registryInstances.find((instance) => instance.instanceId === id)?.name ?? id;
 
   return (
-    <section className="space-y-8 pb-32">
-      <header>
-        <h1 className="text-2xl font-semibold text-text-primary">{t('admin.moderation.title')}</h1>
-        <p className="mt-1 text-sm text-text-secondary">{t('admin.moderation.intro')}</p>
-      </header>
+    <>
+      <PageHeader title={t('admin.moderation.title')} description={t('admin.moderation.intro')} />
 
-      {/* Pending plugin submissions */}
-      <section>
-        <h2 className="text-lg font-semibold text-text-primary mb-3 flex items-center gap-2 border-b border-border-subtle pb-2">
-          <span className="material-symbols-outlined text-primary text-[20px]">extension</span>
-          {t('admin.moderation.pluginQueue', { count: data.pendingPlugins.length })}
-        </h2>
-        {reviewError ? (
-          <p role="alert" className="mb-3 rounded-lg border border-warning/40 bg-warning/10 px-4 py-2 text-sm text-text-primary">
-            {reviewError}
-          </p>
-        ) : null}
-        {data.pendingPlugins.length === 0 ? (
-          <div className="rounded-xl border border-border-subtle bg-surface p-6 flex items-center gap-3">
-            <span className="material-symbols-outlined text-success text-[20px]">check_circle</span>
-            <p className="text-sm text-text-primary">{t('admin.moderation.noPending')}</p>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {data.pendingPlugins.map((p) => (
-              <article key={p.pluginId} className="rounded-xl border border-border-subtle bg-surface p-5">
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <div className="flex items-center gap-2 mb-1">
-                      <h3 className="text-sm font-semibold text-text-primary">{p.name}</h3>
-                      <span className="text-xs text-text-muted">v{p.version}</span>
-                      {p.category ? (
-                        <span className="rounded-full bg-surface-container px-2 py-0.5 text-[10px] text-text-muted">{p.category}</span>
-                      ) : null}
-                    </div>
-                    <p className="text-xs text-text-muted">
-                      {t('admin.moderation.submittedBy', {
-                        publisher: p.publisher,
-                        date: new Date(p.submittedAt).toLocaleDateString(t.locale),
-                      })}
-                    </p>
-                    {p.summary ? <p className="text-sm text-text-secondary mt-2">{p.summary}</p> : null}
-                  </div>
-                  <div className="flex gap-2 flex-shrink-0">
-                    <button
-                      onClick={() => reviewPlugin(p, 'approved')}
-                      disabled={actioning === p.pluginId}
-                      className="rounded-md bg-success/20 px-3 py-1.5 text-xs font-semibold text-success hover:bg-success/30 disabled:opacity-40"
-                    >
-                      {t('admin.moderation.approve')}
-                    </button>
-                    <button
-                      onClick={() => reviewPlugin(p, 'rejected')}
-                      disabled={actioning === p.pluginId}
-                      className="rounded-md bg-danger/20 px-3 py-1.5 text-xs font-semibold text-danger hover:bg-danger/30 disabled:opacity-40"
-                    >
-                      {t('admin.moderation.reject')}
-                    </button>
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
+      {loading ? (
+        <p className="text-sm text-text-muted">{t('admin.moderation.loading')}</p>
+      ) : (
+        <>
+          {loadFailed ? (
+            <Notice tone="danger" className="mb-6">
+              {t('admin.moderation.loadFailed')}
+            </Notice>
+          ) : null}
+          {reviewError ? (
+            <Notice tone="warning" role="alert" className="mb-6">
+              {reviewError}
+            </Notice>
+          ) : null}
 
-      {/* Instance reports (discovery complaints) */}
-      <section>
-        <h2 className="text-lg font-semibold text-text-primary mb-3 flex items-center gap-2 border-b border-border-subtle pb-2">
-          <span className="material-symbols-outlined text-warning text-[20px]">flag</span>
-          {t('admin.moderation.reportsTitle', {
-            count: (data.reports ?? []).filter((r) => r.status === 'pending').length,
-          })}
-        </h2>
-        {(data.reports ?? []).length === 0 ? (
-          <p className="text-sm text-text-muted">{t('admin.moderation.noReports')}</p>
-        ) : (
-          <div className="space-y-3">
-            {(data.reports ?? []).map((r) => (
-              <article key={r.id} className="rounded-xl border border-border-subtle bg-surface p-5">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="rounded-full bg-warning/10 px-2 py-0.5 text-[10px] font-semibold text-warning uppercase">
-                        {REASON_LABEL_KEYS[r.reason] ? t(REASON_LABEL_KEYS[r.reason]!) : r.reason}
-                      </span>
-                      <span className="text-xs text-text-muted">
-                        {t('admin.moderation.reportMeta', {
-                          instance: r.instanceId,
-                          reporter: r.reporterName ?? t('admin.moderation.unknownReporter'),
-                          date: new Date(r.createdAt).toLocaleDateString(t.locale),
+          <Section title={t('admin.moderation.pluginQueue', { count: data.pendingPlugins.length })}>
+            {data.pendingPlugins.length === 0 ? (
+              <p className="text-sm text-text-muted">{t('admin.moderation.noPending')}</p>
+            ) : (
+              <ul className="divide-y divide-border-subtle">
+                {data.pendingPlugins.map((plugin) => (
+                  <li key={plugin.pluginId} className="flex flex-wrap items-start gap-x-4 gap-y-2 py-3">
+                    <div className="min-w-0 flex-1 basis-64">
+                      <h3 className="flex flex-wrap items-center gap-2 text-sm font-medium text-text-primary">
+                        {plugin.name}
+                        <span className="font-normal text-text-muted">v{plugin.version}</span>
+                        {plugin.category ? <Badge>{plugin.category}</Badge> : null}
+                      </h3>
+                      {plugin.summary ? <p className="text-pretty text-sm leading-6 text-text-secondary">{plugin.summary}</p> : null}
+                      <p className="text-[0.8125rem] leading-5 text-text-muted">
+                        {t('admin.moderation.submittedBy', {
+                          publisher: plugin.publisher,
+                          date: dateFormat.format(new Date(plugin.submittedAt)),
                         })}
-                      </span>
-                      {r.status !== 'pending' ? (
-                        <span className="rounded-full bg-surface-container px-2 py-0.5 text-[10px] text-text-muted">
-                          {REPORT_STATUS_LABEL_KEYS[r.status] ? t(REPORT_STATUS_LABEL_KEYS[r.status]!) : r.status}
-                        </span>
-                      ) : null}
+                      </p>
                     </div>
-                    {r.detail ? <p className="text-sm text-text-secondary mt-1">{r.detail}</p> : null}
-                  </div>
-                  {r.status === 'pending' ? (
-                    <div className="flex gap-2 flex-shrink-0">
-                      <button
-                        onClick={() => resolveReport(r.id, 'dismiss')}
-                        disabled={actioning === r.id}
-                        className="rounded-md border border-border-subtle px-3 py-1.5 text-xs text-text-secondary hover:bg-surface-container disabled:opacity-40"
-                      >
-                        {t('admin.moderation.dismiss')}
-                      </button>
-                      <button
-                        onClick={() => resolveReport(r.id, 'actioned')}
-                        disabled={actioning === r.id}
-                        className="rounded-md bg-primary/15 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary/25 disabled:opacity-40"
-                      >
-                        {t('admin.moderation.markActioned')}
-                      </button>
+                    <div className="flex flex-none gap-2">
+                      <Button size="sm" variant="primary" onClick={() => void reviewPlugin(plugin, 'approved')} disabled={actioning === plugin.pluginId}>
+                        {t('admin.moderation.approve')}
+                      </Button>
+                      <Button size="sm" variant="danger" onClick={() => void reviewPlugin(plugin, 'rejected')} disabled={actioning === plugin.pluginId}>
+                        {t('admin.moderation.reject')}
+                      </Button>
                     </div>
-                  ) : null}
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
 
-      {/* Registry instances */}
-      <section>
-        <h2 className="text-lg font-semibold text-text-primary mb-3 flex items-center gap-2 border-b border-border-subtle pb-2">
-          <span className="material-symbols-outlined text-tertiary text-[20px]">public</span>
-          {t('admin.moderation.directoryTitle', { count: data.registryInstances.length })}
-        </h2>
-        {data.registryInstances.length === 0 ? (
-          <p className="text-sm text-text-muted">{t('admin.moderation.noInstances')}</p>
-        ) : (
-          <div className="rounded-xl border border-border-subtle bg-surface overflow-hidden divide-y divide-border-subtle">
-            {data.registryInstances.map((inst) => (
-              <div key={inst.instanceId} className="flex items-center justify-between p-4">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-medium text-text-primary truncate">{inst.name}</span>
-                    {inst.isVerified ? <span className="material-symbols-outlined text-[14px] text-primary">verified</span> : null}
-                    {inst.isBlocked ? (
-                      <span className="rounded-full bg-danger/10 px-2 py-0.5 text-[10px] text-danger">
-                        {t('admin.moderation.blocked')}
-                      </span>
-                    ) : inst.status && INSTANCE_STATUS_BADGES[inst.status] ? (
-                      <span className={`rounded-full px-2 py-0.5 text-[10px] ${INSTANCE_STATUS_BADGES[inst.status]!.className}`}>
-                        {t(INSTANCE_STATUS_BADGES[inst.status]!.key)}
-                      </span>
+          <Section title={t('admin.moderation.reportsTitle', { count: waiting })}>
+            {reports.length === 0 ? (
+              <p className="text-sm text-text-muted">{t('admin.moderation.noReports')}</p>
+            ) : (
+              <ul className="divide-y divide-border-subtle">
+                {reports.map((report) => (
+                  <li key={report.id} className="flex flex-wrap items-start gap-x-4 gap-y-2 py-3">
+                    <div className="min-w-0 flex-1 basis-64">
+                      <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-text-primary">
+                        {communityName(report.instanceId)}
+                        <Badge tone={report.status === 'pending' ? 'warning' : 'neutral'}>
+                          {REASON_LABEL_KEYS[report.reason] ? t(REASON_LABEL_KEYS[report.reason]!) : report.reason}
+                        </Badge>
+                        {report.status === 'pending' ? null : (
+                          <span className="text-[0.8125rem] font-normal text-text-muted">
+                            {REPORT_STATUS_LABEL_KEYS[report.status] ? t(REPORT_STATUS_LABEL_KEYS[report.status]!) : report.status}
+                          </span>
+                        )}
+                      </p>
+                      {report.detail ? <p className="whitespace-pre-wrap break-words text-sm leading-6 text-text-secondary">{report.detail}</p> : null}
+                      <p className="text-[0.8125rem] leading-5 text-text-muted">
+                        {t('admin.moderation.reportMeta', {
+                          reporter: report.reporterName ?? t('admin.moderation.unknownReporter'),
+                          date: dateFormat.format(new Date(report.createdAt)),
+                        })}
+                      </p>
+                    </div>
+                    {report.status === 'pending' ? (
+                      <div className="flex flex-none gap-2">
+                        <Button
+                          size="sm"
+                          onClick={() => void decide(report.id, { type: 'report', reportId: report.id, action: 'dismiss' })}
+                          disabled={actioning === report.id}
+                        >
+                          {t('admin.moderation.dismiss')}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          onClick={() => void decide(report.id, { type: 'report', reportId: report.id, action: 'actioned' })}
+                          disabled={actioning === report.id}
+                        >
+                          {t('admin.moderation.markActioned')}
+                        </Button>
+                      </div>
                     ) : null}
-                  </div>
-                  <p className="text-xs text-text-muted truncate">
-                    {inst.domain} · {t('admin.moderation.onlineCount', { count: inst.onlineUsers })}
-                  </p>
-                </div>
-                <div className="flex gap-2 flex-shrink-0">
-                  <button
-                    onClick={() => moderateInstance(inst.instanceId, inst.isListed ? 'unlist' : 'list')}
-                    disabled={actioning === inst.instanceId}
-                    className="rounded-md border border-border-subtle px-3 py-1.5 text-xs text-text-secondary hover:bg-surface-container disabled:opacity-40"
-                  >
-                    {inst.isListed ? t('admin.moderation.unlist') : t('admin.moderation.list')}
-                  </button>
-                  <button
-                    onClick={() => moderateInstance(inst.instanceId, 'block')}
-                    disabled={actioning === inst.instanceId}
-                    className="rounded-md border border-danger/40 px-3 py-1.5 text-xs text-danger hover:bg-danger/10 disabled:opacity-40"
-                  >
-                    {t('admin.moderation.block')}
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-    </section>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+
+          <Section title={t('admin.moderation.directoryTitle', { count: data.registryInstances.length })}>
+            {data.registryInstances.length === 0 ? (
+              <p className="text-sm text-text-muted">{t('admin.moderation.noInstances')}</p>
+            ) : (
+              <ul className="divide-y divide-border-subtle">
+                {data.registryInstances.map((instance) => {
+                  const badge = instance.isBlocked
+                    ? { key: 'admin.moderation.blocked', tone: 'danger' as Tone }
+                    : instance.status
+                      ? INSTANCE_STATUS_BADGES[instance.status]
+                      : undefined;
+                  const busy = actioning === instance.instanceId;
+                  return (
+                    <li key={instance.instanceId} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+                      <div className="min-w-0 flex-1 basis-64">
+                        <p className="flex flex-wrap items-center gap-2">
+                          <span className="min-w-0 truncate text-sm font-medium text-text-primary">{instance.name}</span>
+                          {instance.isVerified ? (
+                            <span className="material-symbols-outlined text-[16px] text-primary" role="img" aria-label={t('admin.moderation.verified')}>
+                              verified
+                            </span>
+                          ) : null}
+                          {badge ? <Badge tone={badge.tone}>{t(badge.key)}</Badge> : null}
+                        </p>
+                        <p className="truncate text-[0.8125rem] leading-5 text-text-muted">
+                          {instance.domain} · {t('admin.moderation.onlineCount', { count: instance.onlineUsers })}
+                        </p>
+                      </div>
+                      <div className="flex flex-none gap-2">
+                        <Button
+                          size="sm"
+                          onClick={() =>
+                            void decide(instance.instanceId, {
+                              type: 'instance',
+                              instanceId: instance.instanceId,
+                              action: instance.isListed ? 'unlist' : 'list',
+                            })
+                          }
+                          disabled={busy}
+                        >
+                          {instance.isListed ? t('admin.moderation.unlist') : t('admin.moderation.list')}
+                        </Button>
+                        {instance.isBlocked ? null : (
+                          <Button size="sm" variant="danger" onClick={() => setBlocking(instance)} disabled={busy}>
+                            {t('admin.moderation.block')}
+                          </Button>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Section>
+        </>
+      )}
+
+      {blocking ? (
+        <ConfirmDialog
+          title={t('admin.moderation.confirmBlock', { name: blocking.name })}
+          confirmLabel={t('admin.moderation.block')}
+          busy={actioning !== null}
+          onConfirm={() => void decide(blocking.instanceId, { type: 'instance', instanceId: blocking.instanceId, action: 'block' })}
+          onClose={() => setBlocking(null)}
+        >
+          {t('admin.moderation.confirmBlockBody')}
+        </ConfirmDialog>
+      ) : null}
+    </>
   );
 }

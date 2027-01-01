@@ -32,9 +32,13 @@ describe('isAppHeaderHidden', () => {
     expect(isAppHeaderHidden('/connect', false)).toBe(false);
   });
 
+  it('leaves the invite page to its own panel, everywhere', () => {
+    expect(isAppHeaderHidden('/join/ABCD2345EFGH', true)).toBe(true);
+    expect(isAppHeaderHidden('/join/ABCD2345EFGH', false)).toBe(true);
+  });
+
   it('keeps the header on the connect developer demo and other app pages', () => {
     expect(isAppHeaderHidden('/connect/demo', true)).toBe(false);
-    expect(isAppHeaderHidden('/join/ABCD2345EFGH', true)).toBe(false);
     expect(isAppHeaderHidden('/room/main', false)).toBe(false);
     // Not a hub page, just a similar name.
     expect(isAppHeaderHidden('/discoveries', true)).toBe(false);

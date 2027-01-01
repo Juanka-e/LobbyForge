@@ -409,9 +409,9 @@ export async function softDeleteUser(db: DbClient, id: string, now: Date = new D
 export async function updateUserAvatar(
   db: DbClient,
   id: string,
-  avatarUrl: string,
+  avatarUrl: string | null,
   now: Date = new Date()
-): Promise<UserRowWithoutImages & { avatarUrl: string }> {
+): Promise<UserRowWithoutImages & { avatarUrl: string | null }> {
   const updated = await db
     .update(users)
     .set({ avatarUrl, avatarVersion: sql`${users.avatarVersion} + 1`, updatedAt: now })

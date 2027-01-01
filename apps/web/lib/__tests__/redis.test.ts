@@ -35,7 +35,8 @@ const redisMock = {
   // scope; the mock must be faithful enough for that to work.
   on: vi.fn(),
   get: vi.fn(async (key: string) => store.get(key) ?? null),
-  set: vi.fn(async (key: string, value: string) => {
+  set: vi.fn(async (key: string, value: string, ...flags: unknown[]) => {
+    if (flags.includes('NX') && store.has(key)) return null;
     store.set(key, value);
     return 'OK';
   }),
@@ -93,6 +94,8 @@ describe('incrServerBandwidth', () => {
     const cmds = pipelineCommands.map((c) => `${c.cmd} ${c.args.join(' ')}`);
     expect(cmds).toEqual([
       `incrbyfloat lf:test:bw:${SERVER_ID}:total 1234.5`,
+      `incrbyfloat lf:test:bw:${SERVER_ID}:2026-03 1234.5`,
+      `expire lf:test:bw:${SERVER_ID}:2026-03 5356800`,
       `incrbyfloat lf:test:bw:${SERVER_ID}:2026-03-15 1234.5`,
       `expire lf:test:bw:${SERVER_ID}:2026-03-15 3024000`,
       `incrbyfloat lf:test:bw:${SERVER_ID}:2026-03-15T14 1234.5`,
@@ -101,14 +104,28 @@ describe('incrServerBandwidth', () => {
   });
 
   it('sets the alert key when the threshold is crossed', async () => {
-    store.set(`lf:test:bw:${SERVER_ID}:total`, '1000');
+    store.set(`lf:test:bw:${SERVER_ID}:2026-03`, '1000');
     const { incrServerBandwidth } = await import('../redis.js');
     await incrServerBandwidth(SERVER_ID, 100, { now: FIXED_NOW, alertThresholdBytes: 1000 });
     expect(store.get(`lf:test:bw:alert:${SERVER_ID}`)).toBe('1');
   });
 
+  it('does not raise a dismissed alert again in the same month, but does in the next', async () => {
+    store.set(`lf:test:bw:${SERVER_ID}:2026-03`, '1000');
+    store.set(`lf:test:bw:${SERVER_ID}:2026-04`, '1000');
+    const { incrServerBandwidth, clearBandwidthAlert } = await import('../redis.js');
+    await incrServerBandwidth(SERVER_ID, 100, { now: FIXED_NOW, alertThresholdBytes: 1000 });
+    await clearBandwidthAlert(SERVER_ID);
+    await incrServerBandwidth(SERVER_ID, 100, { now: FIXED_NOW, alertThresholdBytes: 1000 });
+    expect(store.get(`lf:test:bw:alert:${SERVER_ID}`)).toBeUndefined();
+    await incrServerBandwidth(SERVER_ID, 100, { now: new Date('2026-04-02T00:00:00Z'), alertThresholdBytes: 1000 });
+    expect(store.get(`lf:test:bw:alert:${SERVER_ID}`)).toBe('1');
+  });
+
   it('does not set the alert when below the threshold', async () => {
-    store.set(`lf:test:bw:${SERVER_ID}:total`, '500');
+    // Years of traffic in all, little of it this month.
+    store.set(`lf:test:bw:${SERVER_ID}:total`, '999999');
+    store.set(`lf:test:bw:${SERVER_ID}:2026-03`, '500');
     const { incrServerBandwidth } = await import('../redis.js');
     await incrServerBandwidth(SERVER_ID, 100, { now: FIXED_NOW, alertThresholdBytes: 1000 });
     expect(store.get(`lf:test:bw:alert:${SERVER_ID}`)).toBeUndefined();
@@ -133,15 +150,18 @@ describe('getServerBandwidthTotals', () => {
 
   it('parses total/today/hourly/alert values from mget', async () => {
     store.set(`lf:test:bw:${SERVER_ID}:total`, '5000');
+    store.set(`lf:test:bw:${SERVER_ID}:2026-03`, '4000');
     store.set(`lf:test:bw:${SERVER_ID}:2026-03-15`, '2500');
+    store.set(`lf:test:bw:${SERVER_ID}:2026-03-15T14`, '70');
     store.set(`lf:test:bw:alert:${SERVER_ID}`, '1');
     const { getServerBandwidthTotals } = await import('../redis.js');
     const snap = await getServerBandwidthTotals(SERVER_ID, { hours: 1, now: FIXED_NOW });
     expect(snap.totalBytes).toBe(5000);
+    expect(snap.monthBytes).toBe(4000);
     expect(snap.todayBytes).toBe(2500);
     expect(snap.alertTriggered).toBe(true);
     expect(snap.hourly).toHaveLength(1);
-    expect(snap.hourly[0]).toEqual({ hour: '2026-03-15T14', bytes: 0 });
+    expect(snap.hourly[0]).toEqual({ hour: '2026-03-15T14', bytes: 70 });
   });
 
   it('reports zeros for a fresh server with no keys', async () => {

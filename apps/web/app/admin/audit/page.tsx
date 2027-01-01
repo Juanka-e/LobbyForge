@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
 import { adminPageMetadata, requireAdminSection } from '@/lib/admin-access';
-import type { AuditEntryView } from '@/lib/audit-event-summary';
 import { loadAuditEntries } from '@/lib/audit-log-view';
 import { getDb } from '@/lib/db';
 import SettingsShell from '@/app/SettingsShell';
+import NoCommunity from '@/app/admin/NoCommunity';
 import AuditClient from './AuditClient';
 
 export const dynamic = 'force-dynamic';
@@ -26,30 +26,19 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function AuditLogPage() {
   // View Audit Log, as GET /api/servers/{id}/audit-logs requires.
   const access = await requireAdminSection('audit');
-  const db = getDb();
-  const userId = access.userId;
-
-  let entries: AuditEntryView[] = [];
-  let loadError: string | null = null;
-  if (userId) {
-    try {
-      const firstServer = access.server;
-      if (firstServer) {
-        entries = await loadAuditEntries(db, {
-          serverId: firstServer.id,
-          ownerUserId: firstServer.ownerUserId,
-          viewerUserId: userId,
-          limit: 100,
-        });
-      }
-    } catch (err) {
-      loadError = (err as Error).message;
-    }
-  }
+  if (!access.server || !access.userId) return <NoCommunity titleKey="admin.audit.title" sections={access.sections} />;
+  // Chat and games log too: 100 rows could be one busy evening, with the
+  // bans and role changes an administrator looks for already out of reach.
+  const entries = await loadAuditEntries(getDb(), {
+    serverId: access.server.id,
+    ownerUserId: access.server.ownerUserId,
+    viewerUserId: access.userId,
+    limit: 200,
+  }).catch(() => null);
 
   return (
     <SettingsShell scope="community" sections={access.sections}>
-      <AuditClient entries={entries} loadError={loadError} />
+      <AuditClient entries={entries ?? []} loadFailed={entries === null} />
     </SettingsShell>
   );
 }

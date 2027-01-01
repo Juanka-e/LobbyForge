@@ -18,9 +18,11 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function BandwidthPage() {
   const access = await requireAdminSection('bandwidth');
+  // Read when the page is asked for: a NEXT_PUBLIC_ value would be fixed at build time.
+  const threshold = Number(process.env.LOBBYFORGE_BANDWIDTH_ALERT_BYTES ?? 0);
   return (
     <SettingsShell scope="community" sections={access.sections}>
-      <BandwidthClient />
+      <BandwidthClient thresholdBytes={Number.isFinite(threshold) && threshold > 0 ? threshold : null} />
     </SettingsShell>
   );
 }

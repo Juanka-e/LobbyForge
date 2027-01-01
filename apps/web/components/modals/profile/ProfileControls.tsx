@@ -93,7 +93,7 @@ export function SelfStatusPicker({
   const headingId = `${sectionId}-status`;
   return (
     <section aria-labelledby={headingId}>
-      <h3 id={headingId} className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-text-secondary">
+      <h3 id={headingId} className="mb-1.5 text-[0.8125rem] font-semibold text-text-secondary">
         {t('shell.profile.setStatus')}
       </h3>
       <div role="radiogroup" aria-labelledby={headingId} className="grid grid-cols-2 gap-1">

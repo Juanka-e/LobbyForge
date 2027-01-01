@@ -25,23 +25,27 @@ export default function CreateInstanceForm() {
     event.preventDefault();
     setSaving(true);
     setError(null);
-    const response = await fetch('/api/servers', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name }),
-    });
-    const body = (await response.json().catch(() => ({}))) as {
-      error?: string;
-      server?: { id: string };
-    };
+    let response: Response;
+    try {
+      response = await fetch('/api/servers', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: name.trim() }),
+      });
+    } catch {
+      setError(t('shell.profile.error.network'));
+      setSaving(false);
+      return;
+    }
+    const body = (await response.json().catch(() => ({}))) as { server?: { id: string } };
     if (handleEmailUnverified(response.status, body)) {
       setEmailRefused(true);
       setSaving(false);
       return;
     }
     if (!response.ok || !body.server) {
-      setError(body.error ?? t('hub.instances.new.failed'));
+      setError(t('hub.instances.new.failed'));
       setSaving(false);
       return;
     }

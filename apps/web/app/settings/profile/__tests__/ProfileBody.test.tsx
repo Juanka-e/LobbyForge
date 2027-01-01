@@ -1,9 +1,16 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { I18nProvider } from '@/lib/i18n/client';
 import { providerPropsFor } from '@/lib/i18n/catalogue';
 import ProfileBody from '../ProfileBody';
+
+// happy-dom decodes no pictures: the crop dialog gets a ready one.
+vi.mock('@/lib/image-crop', async (original) => ({
+  ...(await original<typeof import('@/lib/image-crop')>()),
+  loadImage: async () => ({ src: 'blob:picture', naturalWidth: 2000, naturalHeight: 1000 }) as HTMLImageElement,
+  renderCrop: () => 'data:image/webp;base64,AAAA',
+}));
 
 type BodyProps = Parameters<typeof ProfileBody>[0];
 
@@ -39,10 +46,14 @@ function bannerResponds(status: number, body: unknown) {
   return fetchMock;
 }
 
-function pickBannerFile() {
+/** Choose a file, then save it in the crop dialog that opens. */
+async function pickBannerFile(save = 'Save banner') {
   const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
   const file = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'banner.png', { type: 'image/png' });
   fireEvent.change(input, { target: { files: [file] } });
+  const button = await screen.findByRole('button', { name: save });
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
 }
 
 afterEach(() => {
@@ -91,7 +102,7 @@ describe('ProfileBody — refused uploads are explained in the viewer\'s languag
   it('429 upload_budget_exceeded', async () => {
     bannerResponds(429, { error: 'Daily image upload limit reached for your network. Try again later.', code: 'upload_budget_exceeded' });
     renderBody(makeUser());
-    pickBannerFile();
+    await pickBannerFile();
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       "You've reached today's image upload limit for your network. Try again tomorrow."
@@ -101,11 +112,24 @@ describe('ProfileBody — refused uploads are explained in the viewer\'s languag
   it('403 guest_upload_forbidden (Turkish)', async () => {
     bannerResponds(403, { error: 'Guest accounts cannot upload images.', code: 'guest_upload_forbidden' });
     renderBody(makeUser(), 'tr');
-    pickBannerFile();
+    await pickBannerFile('Afişi kaydet');
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Misafirler avatar ya da afiş ekleyemez. Kendi görsellerini kullanmak için bir hesap oluştur.'
     );
+  });
+});
+
+describe('ProfileBody — a new banner', () => {
+  it('goes up as the framed picture and shows on the preview', async () => {
+    const fetchMock = bannerResponds(200, { bannerUrl: 'data:image/webp;base64,AAAA' });
+    renderBody(makeUser());
+    await pickBannerFile();
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const call = fetchMock.mock.calls.find(([url]) => String(url).includes('/banner')) as unknown as [string, RequestInit];
+    expect(JSON.parse(String(call[1].body))).toEqual({ dataUrl: 'data:image/webp;base64,AAAA' });
+    expect(screen.getByRole('button', { name: 'Remove banner' })).toBeInTheDocument();
   });
 });
 

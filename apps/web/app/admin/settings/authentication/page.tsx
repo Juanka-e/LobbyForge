@@ -5,6 +5,7 @@ import { getDb } from '@/lib/db';
 import { getDiscovery, readCatalogue } from '@/lib/i18n/catalogue';
 import { getTranslator } from '@/lib/i18n/server';
 import SettingsShell from '@/app/SettingsShell';
+import { PageHeader } from '@/components/ui/Page';
 import BotProtectionCard from './BotProtectionCard';
 import InstanceAccessForm from './InstanceAccessForm';
 import type { PrivacyNoticeSet } from './PrivacyNoticeDialog';
@@ -45,27 +46,19 @@ export default async function AuthenticationSettingsPage() {
   ]);
   return (
     <SettingsShell scope="community" sections={access.sections}>
-      <section>
-        <h1 className="text-2xl font-semibold text-text-primary">{t('adminSettings.auth.title')}</h1>
-        <p className="mt-1 text-sm text-text-secondary">{t('adminSettings.auth.subtitle')}</p>
-        <div className="mt-6">
-          <InstanceAccessForm
-            initial={{
-              registrationMode: settings.registrationMode,
-              guestAccessEnabled: settings.guestAccessEnabled,
-              seoIndexingEnabled: settings.seoIndexingEnabled,
-              seoTitle: settings.seoTitle,
-              seoDescription: settings.seoDescription,
-            }}
-            serverId={bootstrap.firstServerId}
-          />
-        </div>
-        {/* Outside the access form: it saves on its own, and the form's sticky
-            save bar ends with the form instead of floating over this card. */}
-        <div className="mt-8 max-w-4xl">
-          <BotProtectionCard notices={privacyNotices()} />
-        </div>
-      </section>
+      <PageHeader title={t('adminSettings.auth.title')} description={t('adminSettings.auth.subtitle')} />
+      <InstanceAccessForm
+        initial={{
+          registrationMode: settings.registrationMode,
+          guestAccessEnabled: settings.guestAccessEnabled,
+          seoIndexingEnabled: settings.seoIndexingEnabled,
+          seoTitle: settings.seoTitle,
+          seoDescription: settings.seoDescription,
+        }}
+        serverId={bootstrap.firstServerId}
+      />
+      {/* Saves on its own, through its own API. */}
+      <BotProtectionCard notices={privacyNotices()} />
     </SettingsShell>
   );
 }

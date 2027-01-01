@@ -96,7 +96,7 @@ function memberRow(page: Page, name: string) {
 
 /** One heading's group in the member list ("Castle Crew - 1", "Online - 3"…). */
 function memberGroup(page: Page, heading: string | RegExp) {
-  return page.locator('aside > div').filter({ has: page.locator('h3', { hasText: heading }) });
+  return page.locator('aside section').filter({ has: page.locator('h3', { hasText: heading }) });
 }
 
 function card(page: Page, name: string) {

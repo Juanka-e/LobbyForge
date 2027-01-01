@@ -3,7 +3,7 @@ import { listCardPackSummaries } from '@lobbyforge/db';
 import { adminPageMetadata, requireAdminSection } from '@/lib/admin-access';
 import { getDb } from '@/lib/db';
 import SettingsShell from '@/app/SettingsShell';
-import PluginsClient, { type CardPackView, type CardView } from './PluginsClient';
+import PluginsClient, { type CardPackView } from './PluginsClient';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -16,30 +16,25 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function PluginsSettingsPage() {
   const access = await requireAdminSection('plugins');
 
-  let packs: CardPackView[] = [];
-  let loadError: string | null = null;
-
-  try {
-    // V4-011: summaries only — cards load lazily per selected pack via
-    // /api/admin/card-packs?packId=… (no N+1 over every card here).
-    const db = getDb();
-    packs = (await listCardPackSummaries(db, 'hushle')).map((pack) => ({
-      id: pack.id,
-      pluginId: pack.pluginId,
-      slug: pack.slug,
-      name: pack.name,
-      language: pack.language,
-      description: pack.description,
-      isBuiltIn: pack.isBuiltIn,
-      cardCount: pack.cardCount,
-    }));
-  } catch (err) {
-    loadError = (err as Error).message;
-  }
+  const packs = await load().catch(() => null);
 
   return (
     <SettingsShell scope="community" sections={access.sections}>
-      <PluginsClient initialPacks={packs} loadError={loadError} />
+      <PluginsClient initialPacks={packs ?? []} loadFailed={packs === null} />
     </SettingsShell>
   );
+}
+
+/** Summaries only: cards load per opened pack via /api/admin/card-packs?packId=… (V4-011). */
+async function load(): Promise<CardPackView[]> {
+  return (await listCardPackSummaries(getDb(), 'hushle')).map((pack) => ({
+    id: pack.id,
+    pluginId: pack.pluginId,
+    slug: pack.slug,
+    name: pack.name,
+    language: pack.language,
+    description: pack.description,
+    isBuiltIn: pack.isBuiltIn,
+    cardCount: pack.cardCount,
+  }));
 }

@@ -13,7 +13,7 @@ export function LogoMark() {
 }
 
 /** Mark + wordmark, linking home. The wordmark text is the link's name. */
-export function HubLogo({ href }: { href: '/landing' | '/home' }) {
+export function HubLogo({ href }: { href: '/landing' | '/home' | '/lobby' }) {
   return (
     <Link href={href} className={`inline-flex items-center gap-2.5 rounded-lg text-text-primary ${focusRing}`}>
       <LogoMark />

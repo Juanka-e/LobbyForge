@@ -7,6 +7,7 @@ import { useT } from '@/lib/i18n/client';
 import { useFocusTrap } from '@/lib/use-focus-trap';
 import type { PresenceStatus } from '@/lib/presence-status';
 import { mergeProfileView, type MemberProfileResponse, type ProfileSeed } from '@/lib/member-profile';
+import { buttonClass } from '@/components/ui/styles';
 import { ImageLightbox } from '@/components/ImageLightbox';
 import {
   AboutSection,
@@ -234,7 +235,7 @@ export function UserProfilePopover({
         aria-label={t('shell.profile.dialogLabel', { name: view.displayName })}
         data-profile-card
         data-user-id={userId}
-        className="lf-pop-in fixed z-[70] max-h-[calc(100dvh-24px)] w-[360px] max-w-[calc(100vw-24px)] overflow-y-auto overflow-x-hidden rounded-xl border border-border-subtle bg-surface-floating shadow-2xl outline-none"
+        className="lf-pop-in fixed z-[70] max-h-[calc(100dvh-24px)] w-[360px] max-w-[calc(100vw-24px)] overflow-y-auto overflow-x-hidden rounded-xl border border-border-strong bg-surface-floating shadow-2xl outline-none"
         // Until it is placed: transparent, not `visibility: hidden` — a
         // hidden element cannot take focus, and focus moves in on open.
         style={position ?? { left: '50%', top: '50%', transform: 'translate(-50%, -50%)', opacity: 0, pointerEvents: 'none' }}
@@ -249,6 +250,7 @@ export function UserProfilePopover({
         <div className="relative px-4 pb-4">
           <div className="relative -mt-[46px] flex items-start gap-3">
             <ProfileAvatar
+              userId={userId}
               name={view.displayName}
               avatarUrl={view.avatarUrl}
               presence={view.presence}
@@ -345,7 +347,7 @@ export function UserProfilePopover({
               <Link
                 href={editProfileHref(serverId)}
                 onClick={onClose}
-                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm font-semibold text-on-primary hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                className={buttonClass('primary', 'sm')}
               >
                 <span className="material-symbols-outlined text-[16px]" aria-hidden>edit</span>
                 {t('shell.profile.editProfile')}

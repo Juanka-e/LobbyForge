@@ -1,6 +1,8 @@
 {
   "common.cancel": "Vazgeç",
   "common.close": "Kapat",
+  "common.copied": "Kopyalandı",
+  "common.copyCommand": "Komutu kopyala",
   "common.guest": "Misafir",
   "common.loading": "Yükleniyor…",
   "common.maintenance.body": "LobbyForge şu anda geçici olarak bakımda.",

@@ -266,9 +266,12 @@ test.describe('lobby polish', () => {
     await ownerPage.getByRole('menuitem', { name: 'Channels' }).click();
     const settings = ownerPage.getByRole('dialog', { name: /settings/i });
     await expect(settings.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 20_000 });
-    await settings.getByPlaceholder('general').fill(MODAL_CHANNEL);
-    await settings.getByRole('button', { name: 'Create', exact: true }).click();
-    await expect(settings.getByText('Channel created.')).toBeVisible({ timeout: 15_000 });
+    await settings.getByRole('button', { name: 'Create channel' }).click();
+    const form = ownerPage.getByRole('dialog', { name: 'Create channel' });
+    await form.getByLabel('Name', { exact: true }).fill(MODAL_CHANNEL);
+    await form.getByRole('button', { name: 'Create', exact: true }).click();
+    const createdNotice = settings.getByText(`${MODAL_CHANNEL} was created.`);
+    await expect(createdNotice).toBeVisible({ timeout: 15_000 });
     const created = (await json<{ channels: Array<{ id: string; name: string }> }>(
       await send(() => owner.api.get(`/api/servers/${serverId}/channels`))
     )).channels.find((c) => c.name === MODAL_CHANNEL);
@@ -278,7 +281,7 @@ test.describe('lobby polish', () => {
     // The other member sees it at once; the window stays open while the lobby behind it renders.
     await expect(channelButton(omar.page, MODAL_CHANNEL)).toBeVisible({ timeout: 15_000 });
     await expect(channelButton(ownerPage, MODAL_CHANNEL)).toHaveCount(1, { timeout: 15_000 });
-    await expect(settings.getByText('Channel created.')).toBeVisible();
+    await expect(createdNotice).toBeVisible();
 
     // Closing the window shows it, with no reload in between.
     await settings.getByRole('button', { name: 'Close settings' }).click();

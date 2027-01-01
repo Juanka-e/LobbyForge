@@ -2,82 +2,38 @@
 
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
-import { createContext, useContext, type ReactNode } from 'react';
-import { ADMIN_SECTIONS, ADMIN_SECTION_PATH, type AdminSection } from '@/lib/admin-sections';
+import { createContext, useContext, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { SearchInput } from '@/components/ui/Controls';
+import { SaveBarOutlet, SaveBarProvider } from '@/components/ui/SaveBarSlot';
+import { FOCUS_RING } from '@/components/ui/styles';
+import { type AdminSection } from '@/lib/admin-sections';
 import { useT } from '@/lib/i18n/client';
 import { SCROLL_REGION_FOCUS_CLASS } from '@/lib/scroll-region';
 import SettingsModalFrame from './SettingsModalFrame';
-
-/**
- * `labelKey` is a message key, not text: these lists are module-level
- * constants with no translator in reach, so each label is resolved where
- * the nav renders.
- */
-type NavItem = { href: string; labelKey: string; icon: string };
+import { communityNavGroups, filterNavGroups, isNavItemActive, USER_NAV_GROUPS } from './settings-nav';
 
 /**
  * Canonical settings shell — used by every page under /admin/* and
  * /settings/*. Server components wrap their content in this client
- * component, which renders the sidebar + content area and uses
- * usePathname() to highlight the active route.
+ * component, which renders the grouped navigation, the scrolling page and,
+ * under it, the save bar's own space (components/ui/SaveBarSlot.tsx).
  *
  * The community nav lists only the sections the viewer may open
  * (`sections`, from the page's `requireAdminSection` guard): a moderator
  * with Kick Members sees Members and nothing else, never a nav of links
  * that answer 404.
  *
+ * On a phone the navigation is a page of its own: the bar at the top names
+ * the open section and opens the list.
+ *
  * Adding a new admin page:
  *   1. Add its section to `lib/admin-sections.ts` and its rule to
- *      `lib/admin-access.ts`, and its label/icon to COMMUNITY_NAV_META.
+ *      `lib/admin-access.ts`, and its icon and group to `settings-nav.ts`.
  *   2. Create the route at apps/web/app/<href>/page.tsx, guarded with
  *      `requireAdminSection` (a test fails the build otherwise).
- *   3. Wrap the page body with <SettingsShell scope="community" sections={access.sections}>.
- *
- * Do not inline-style the sidebar — the shell is the single source of
- * truth for visual rhythm (width, divider, hover, active) across all
- * settings surfaces.
+ *   3. Wrap the page body with <SettingsShell scope="community" sections={access.sections}>
+ *      and build it from components/ui (PageHeader, Section, Rows, Row …).
  */
-
-const COMMUNITY_NAV_META: Record<AdminSection, Omit<NavItem, 'href'>> = {
-  overview: { labelKey: 'settings.nav.community.overview', icon: 'dashboard' },
-  members: { labelKey: 'settings.nav.community.members', icon: 'group' },
-  channels: { labelKey: 'settings.nav.community.channels', icon: 'forum' },
-  roles: { labelKey: 'settings.nav.community.roles', icon: 'shield' },
-  invites: { labelKey: 'settings.nav.community.invites', icon: 'qr_code_2' },
-  voiceMedia: { labelKey: 'settings.nav.community.voiceMedia', icon: 'mic' },
-  apps: { labelKey: 'settings.nav.community.apps', icon: 'stadia_controller' },
-  bots: { labelKey: 'settings.nav.community.bots', icon: 'smart_toy' },
-  plugins: { labelKey: 'settings.nav.community.plugins', icon: 'extension' },
-  bandwidth: { labelKey: 'settings.nav.community.bandwidth', icon: 'data_usage' },
-  authentication: { labelKey: 'settings.nav.community.authentication', icon: 'shield_lock' },
-  email: { labelKey: 'settings.nav.community.email', icon: 'mail' },
-  storage: { labelKey: 'settings.nav.community.storage', icon: 'cloud_upload' },
-  backups: { labelKey: 'settings.nav.community.backups', icon: 'backup' },
-  audit: { labelKey: 'settings.nav.community.audit', icon: 'history' },
-  moderation: { labelKey: 'settings.nav.community.moderation', icon: 'gavel' },
-  health: { labelKey: 'settings.nav.community.health', icon: 'health_and_safety' },
-  updates: { labelKey: 'settings.nav.community.updates', icon: 'system_update' },
-};
-
-/** The community nav for a viewer who may open `sections`, in nav order. */
-export function communityNav(sections: readonly AdminSection[]): NavItem[] {
-  return ADMIN_SECTIONS.filter((section) => sections.includes(section)).map((section) => ({
-    href: ADMIN_SECTION_PATH[section],
-    ...COMMUNITY_NAV_META[section],
-  }));
-}
-
-const USER_NAV: NavItem[] = [
-  { href: '/settings/my-account', labelKey: 'settings.nav.user.account', icon: 'manage_accounts' },
-  { href: '/settings/profile', labelKey: 'settings.nav.user.profile', icon: 'person' },
-  { href: '/settings/appearance', labelKey: 'settings.nav.user.appearance', icon: 'palette' },
-  { href: '/settings/accessibility', labelKey: 'settings.nav.user.accessibility', icon: 'accessibility_new' },
-  { href: '/settings/voice-video', labelKey: 'settings.nav.user.voiceVideo', icon: 'videocam' },
-  { href: '/settings/keybinds', labelKey: 'settings.nav.user.keybinds', icon: 'keyboard' },
-  { href: '/settings', labelKey: 'settings.nav.user.privacy', icon: 'visibility_lock' },
-  { href: '/settings/active-sessions', labelKey: 'settings.nav.user.sessions', icon: 'devices' },
-  { href: '/settings/notifications', labelKey: 'settings.nav.user.notifications', icon: 'notifications' },
-];
 
 const SettingsShellContext = createContext(false);
 
@@ -91,12 +47,18 @@ export default function SettingsShell(props: SettingsShellProps) {
   const t = useT();
   const nested = useContext(SettingsShellContext);
   const pathname = usePathname();
-  const nav = props.scope === 'community' ? communityNav(props.sections) : USER_NAV;
+  const navId = useId();
+  const [query, setQuery] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const sections = props.scope === 'community' ? props.sections : null;
+  const groups = useMemo(() => (sections ? communityNavGroups(sections) : USER_NAV_GROUPS), [sections]);
+  const shown = useMemo(() => filterNavGroups(groups, query, (key) => t(key), t.locale), [groups, query, t]);
   const title = t(scope === 'community' ? 'settings.nav.communityTitle' : 'settings.nav.userTitle');
-  const isActive = (item: NavItem) =>
-    pathname === item.href ||
-    (item.href !== '/settings' && item.href !== '/admin/settings' && pathname.startsWith(`${item.href}/`));
-  const activeItem = nav.find(isActive);
+  const activeItem = groups.flatMap((group) => group.items).find((item) => isNavItemActive(item, pathname));
+  const searchable = groups.reduce((count, group) => count + group.items.length, 0) > 9;
+
+  // Picking a page on a phone closes the list.
+  useEffect(() => setMenuOpen(false), [pathname]);
 
   // Route layouts own the canonical shell. Keep legacy page-level wrappers
   // harmless while those pages are migrated independently.
@@ -104,44 +66,110 @@ export default function SettingsShell(props: SettingsShellProps) {
 
   return (
     <SettingsShellContext.Provider value>
-    <SettingsModalFrame label={title}>
-    <div className="flex h-dvh flex-col overflow-hidden bg-background md:flex-row">
-      <aside className="flex-none border-b border-border-subtle bg-surface md:w-64 md:border-b-0 md:border-r">
-        <div className="h-16 px-5 pr-16 flex items-center border-b border-border-subtle md:pr-5">
-          <div className="min-w-0">
-            <p className="truncate text-xs text-text-muted">LobbyForge</p>
-            <h1 className="truncate text-balance text-sm font-semibold text-text-primary">{title}</h1>
-          </div>
-        </div>
-        <nav className="flex gap-1 overflow-x-auto p-2 md:block md:space-y-1 md:p-3" aria-label={title}>
-          {nav.map((item) => {
-            const active = isActive(item);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={active
-                  ? 'flex min-w-max items-center gap-2 rounded-md bg-primary/10 px-3 py-2 text-sm font-medium text-primary'
-                  : 'flex min-w-max items-center gap-2 rounded-md px-3 py-2 text-sm text-text-secondary hover:bg-surface-container hover:text-text-primary'}
+      <SettingsModalFrame label={title}>
+        <SaveBarProvider>
+          <div className="flex h-dvh flex-col overflow-hidden bg-background md:flex-row">
+            <aside
+              className={`flex min-h-0 flex-col border-border-subtle bg-surface md:w-64 md:flex-none md:border-r ${
+                menuOpen ? 'flex-1' : 'flex-none border-b md:border-b-0'
+              }`}
+            >
+              <div className="flex h-14 flex-none items-center gap-2 px-3 pr-16 md:px-5 md:pr-5">
+                <p className="hidden min-w-0 truncate text-[0.9375rem] font-semibold text-text-primary md:block">{title}</p>
+                <button
+                  type="button"
+                  aria-expanded={menuOpen}
+                  aria-controls={navId}
+                  onClick={() => setMenuOpen((open) => !open)}
+                  className={`flex h-10 min-w-0 items-center gap-1.5 rounded-lg px-2 text-left md:hidden ${FOCUS_RING}`}
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-xs text-text-muted">{title}</span>
+                    <span className="block truncate text-[0.9375rem] font-semibold leading-5 text-text-primary">
+                      {menuOpen || !activeItem ? t('settings.nav.openMenu') : t(activeItem.labelKey)}
+                    </span>
+                  </span>
+                  <span className="material-symbols-outlined text-[20px] text-text-secondary" aria-hidden>
+                    {menuOpen ? 'expand_less' : 'expand_more'}
+                  </span>
+                </button>
+              </div>
+              <div
+                id={navId}
+                className={`min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-4 md:flex ${menuOpen ? 'flex' : 'hidden'}`}
               >
-                <span className="material-symbols-outlined text-lg" aria-hidden>{item.icon}</span>
-                {t(item.labelKey)}
-              </Link>
-            );
-          })}
-        </nav>
-      </aside>
-      {/* The scrolling region takes keyboard focus, named after the open
-          section (see SCROLL_REGION_FOCUS_CLASS for why and how). */}
-      <main
-        tabIndex={0}
-        aria-label={activeItem ? t(activeItem.labelKey) : title}
-        className={`min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-8 md:px-10 md:py-10 lg:px-14 ${SCROLL_REGION_FOCUS_CLASS}`}
-      >
-        <div className="mx-auto w-full max-w-5xl">{children}</div>
-      </main>
-    </div>
-    </SettingsModalFrame>
+                {searchable ? (
+                  <SearchInput
+                    label={t('settings.nav.search')}
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    onKeyDown={(event) => {
+                      // Escape clears the search first; the next one closes settings.
+                      if (event.key === 'Escape' && query) {
+                        event.preventDefault();
+                        setQuery('');
+                      }
+                    }}
+                    className="mb-3 mt-1 flex-none"
+                  />
+                ) : null}
+                <nav aria-label={title} className="space-y-5">
+                  {shown.map((group) => (
+                    <div key={group.id} role="group" aria-labelledby={`${navId}-${group.id}`}>
+                      <p id={`${navId}-${group.id}`} className="px-2.5 pb-1 text-xs font-semibold text-text-muted">
+                        {t(group.labelKey)}
+                      </p>
+                      {group.items.map((item) => {
+                        const active = item === activeItem;
+                        return (
+                          <Link
+                            key={item.href}
+                            href={item.href as never}
+                            aria-current={active ? 'page' : undefined}
+                            onClick={() => setMenuOpen(false)}
+                            className={`flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm font-medium transition-colors duration-150 [@media(pointer:coarse)]:h-10 ${
+                              active
+                                ? 'bg-surface-container-high text-text-primary'
+                                : 'text-text-secondary hover:bg-surface-container hover:text-text-primary'
+                            } ${FOCUS_RING}`}
+                          >
+                            <span
+                              className={`material-symbols-outlined text-[20px] ${active ? 'text-primary' : 'text-text-muted'}`}
+                              aria-hidden
+                            >
+                              {item.icon}
+                            </span>
+                            <span className="min-w-0 truncate">{t(item.labelKey)}</span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </nav>
+                {shown.length === 0 ? (
+                  <p role="status" className="px-2.5 text-sm text-text-muted">
+                    {t('settings.nav.noMatch', { query })}
+                  </p>
+                ) : null}
+              </div>
+            </aside>
+            <div className={`min-h-0 min-w-0 flex-1 flex-col md:flex ${menuOpen ? 'hidden' : 'flex'}`}>
+              {/* The scrolling region takes keyboard focus, named after the open
+                  section (see SCROLL_REGION_FOCUS_CLASS for why and how). A region,
+                  not a main: the root layout already holds the page's one main. */}
+              <div
+                role="region"
+                tabIndex={0}
+                aria-label={activeItem ? t(activeItem.labelKey) : title}
+                className={`min-h-0 min-w-0 flex-1 overflow-y-auto px-5 pb-16 pt-6 md:px-10 md:pt-10 ${SCROLL_REGION_FOCUS_CLASS}`}
+              >
+                <div className="mx-auto w-full max-w-4xl">{children}</div>
+              </div>
+              <SaveBarOutlet />
+            </div>
+          </div>
+        </SaveBarProvider>
+      </SettingsModalFrame>
     </SettingsShellContext.Provider>
   );
 }

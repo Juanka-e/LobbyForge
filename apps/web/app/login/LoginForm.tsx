@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import type { Route } from 'next';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -8,9 +8,13 @@ import { CaptchaField } from '@/components/captcha/CaptchaField';
 import { reportFormValidity } from '@/components/captcha/form-validity';
 import { useCaptchaGate } from '@/components/captcha/useCaptchaGate';
 import { useT } from '@/lib/i18n/client';
+import { Button } from '@/components/ui/Button';
+import { Field, PasswordInput, TextInput } from '@/components/ui/Controls';
+import { Notice } from '@/components/ui/Page';
+import { FOCUS_RING, linkClass } from '@/components/ui/styles';
+import AuthDivider from './AuthDivider';
 import { completeDesktopHandoff } from './desktop-handoff';
-import { retryAfterMinutes } from './login-errors';
-import { signUpRefusalKey } from './_official/auth-errors';
+import { guestRefusal, signInRefusal, signUpRefusal } from './login-errors';
 
 type RegistrationMode = 'open' | 'invite_only' | 'closed';
 
@@ -46,6 +50,8 @@ export default function LoginForm({
   const [inviteCode, setInviteCode] = useState(initialInviteCode);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The form being sent, or last sent: its button waits, its message shows. */
+  const [activeForm, setActiveForm] = useState<'account' | 'guest'>('account');
   // Bot protection (docs/CAPTCHA.md §6). Sign-in is adaptive: nothing is
   // fetched or shown until the server answers `captcha_required`. Sign-up
   // is bound to its surface — an invite code makes it `invite_register`.
@@ -62,6 +68,7 @@ export default function LoginForm({
     // noValidate: the captcha checkbox must not block the send (form-validity.ts).
     if (!reportFormValidity(event.currentTarget)) return;
     setBusy(true);
+    setActiveForm('account');
     setError(null);
     const endpoint = mode === 'login' ? '/api/auth/login' : '/api/auth/register';
     const payload = mode === 'login'
@@ -88,17 +95,8 @@ export default function LoginForm({
     const { response } = result;
     const body = result.body as { error?: string; retryAfter?: number };
     if (!response.ok) {
-      // A disposable address or one that already has an account: in words, not the route's code or English.
-      const signUpKey = mode === 'register' ? signUpRefusalKey(response.status, body.error) : null;
-      setError(
-        // A rate limit or the per-account sign-in lock: say how long, in the
-        // viewer's language (the route's body is English).
-        response.status === 429
-          ? t('auth.login.error.rateLimited', { minutes: retryAfterMinutes(body.retryAfter) })
-          : signUpKey
-            ? t(signUpKey)
-            : body.error ?? (mode === 'login' ? t('auth.login.signInFailed') : t('auth.login.registerFailed'))
-      );
+      // In words, in the viewer's language: the routes answer in English.
+      setError(mode === 'login' ? signInRefusal(t, response.status, body) : signUpRefusal(t, response.status, body));
       setBusy(false);
       return;
     }
@@ -118,6 +116,7 @@ export default function LoginForm({
     event.preventDefault();
     if (!reportFormValidity(event.currentTarget)) return;
     setBusy(true);
+    setActiveForm('guest');
     setError(null);
     const result = await guestGate.submit((fields) =>
       fetch('/api/auth/guest', {
@@ -139,12 +138,7 @@ export default function LoginForm({
     const { response } = result;
     const body = result.body as { error?: string; retryAfter?: number };
     if (!response.ok) {
-      setError(
-        // As on the account form: a rate limit says how long, in the viewer's language.
-        response.status === 429
-          ? t('auth.login.error.rateLimited', { minutes: retryAfterMinutes(body.retryAfter) })
-          : body.error ?? t('auth.login.guestFailed')
-      );
+      setError(guestRefusal(t, response.status, body));
       setBusy(false);
       return;
     }
@@ -158,10 +152,12 @@ export default function LoginForm({
     setPassword('');
   }
 
+  const pleaseWait = t('auth.login.pleaseWait');
+
   return (
     <div className="grid gap-6">
       {canRegister ? (
-        <div className="grid grid-cols-2 rounded-md bg-surface-container p-1" role="tablist" aria-label={t('auth.login.tabsLabel')}>
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-surface-container p-1" role="tablist" aria-label={t('auth.login.tabsLabel')}>
           <ModeButton active={mode === 'login'} onClick={() => switchMode('login')}>{t('auth.login.signIn')}</ModeButton>
           <ModeButton active={mode === 'register'} onClick={() => switchMode('register')}>{t('auth.login.createAccount')}</ModeButton>
         </div>
@@ -170,143 +166,134 @@ export default function LoginForm({
       <form onSubmit={submitAccount} noValidate className="grid gap-4">
         {mode === 'register' ? (
           <Field label={t('auth.login.displayName')}>
-            <input
-              value={accountDisplayName}
-              onChange={(event) => setAccountDisplayName(event.target.value)}
-              minLength={2}
-              maxLength={48}
-              required
-              autoComplete="nickname"
-              className="auth-input"
-              placeholder={t('auth.login.displayNamePlaceholder')}
-            />
-          </Field>
-        ) : null}
-        <Field label={t('auth.login.email')}>
-          <input
-            type="email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            required
-            maxLength={254}
-            autoComplete="email"
-            className="auth-input"
-            placeholder="you@example.com"
-          />
-        </Field>
-        <Field label={t('auth.login.password')}>
-          <input
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            required
-            minLength={mode === 'register' ? 12 : 1}
-            maxLength={128}
-            autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-            className="auth-input"
-            placeholder={mode === 'register' ? t('auth.login.passwordPlaceholderNew') : t('auth.login.passwordPlaceholder')}
-          />
-        </Field>
-        {mode === 'login' ? (
-          <p className="-mt-2 text-right text-sm">
-            <Link
-              href="/forgot-password"
-              className="rounded-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-            >
-              {t('auth.login.forgotPassword')}
-            </Link>
-          </p>
-        ) : null}
-        {mode === 'register' && (inviteOnly || initialInviteCode) ? (
-          <InviteField value={inviteCode} onChange={setInviteCode} required={inviteOnly} />
-        ) : null}
-        <CaptchaField gate={accountGate} />
-        <button
-          type="submit"
-          disabled={
-            busy ||
-            !email.trim() ||
-            !password ||
-            (mode === 'register' && (accountDisplayName.trim().length < 2 || password.length < 12)) ||
-            (mode === 'register' && inviteOnly && inviteCode.trim().length < 6)
-          }
-          className="w-full rounded-lg bg-primary-container px-4 py-2.5 font-semibold text-on-primary-container disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          {busy ? t('auth.login.pleaseWait') : mode === 'login' ? t('auth.login.signIn') : t('auth.login.createAccount')}
-        </button>
-      </form>
-
-      {guestEnabled ? (
-        <>
-          <div className="flex items-center gap-3 text-xs text-text-muted">
-            <span className="h-px flex-1 bg-border-subtle" />
-            <span>{t('auth.login.orGuest')}</span>
-            <span className="h-px flex-1 bg-border-subtle" />
-          </div>
-          <form onSubmit={submitGuest} onFocus={guestGate.engage} noValidate className="grid gap-4">
-            <Field label={t('auth.login.guestDisplayName')}>
-              <input
-                value={guestDisplayName}
-                onChange={(event) => setGuestDisplayName(event.target.value)}
+            {(ids) => (
+              <TextInput
+                {...ids}
+                large
+                value={accountDisplayName}
+                onChange={(event) => setAccountDisplayName(event.target.value)}
                 minLength={2}
                 maxLength={48}
                 required
                 autoComplete="nickname"
-                className="auth-input"
                 placeholder={t('auth.login.displayNamePlaceholder')}
               />
+            )}
+          </Field>
+        ) : null}
+        <Field label={t('auth.login.email')}>
+          {(ids) => (
+            <TextInput
+              {...ids}
+              large
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              required
+              maxLength={254}
+              autoComplete="email"
+            />
+          )}
+        </Field>
+        <div>
+          <Field label={t('auth.login.password')}>
+            {(ids) => (
+              <PasswordInput
+                {...ids}
+                large
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+                minLength={mode === 'register' ? 12 : 1}
+                autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                placeholder={mode === 'register' ? t('auth.login.passwordPlaceholderNew') : undefined}
+              />
+            )}
+          </Field>
+          {mode === 'login' ? (
+            <p className="mt-2 text-sm">
+              <Link href="/forgot-password" className={linkClass}>
+                {t('auth.login.forgotPassword')}
+              </Link>
+            </p>
+          ) : null}
+        </div>
+        {mode === 'register' && (inviteOnly || initialInviteCode) ? (
+          <InviteField value={inviteCode} onChange={setInviteCode} required={inviteOnly} />
+        ) : null}
+        <CaptchaField gate={accountGate} />
+        {error && activeForm === 'account' ? <Notice tone="danger" role="alert">{error}</Notice> : null}
+        {/* Never disabled for an empty field: the browser says what is missing. */}
+        <Button type="submit" variant="primary" size="lg" disabled={busy} aria-busy={busy || undefined} className="w-full">
+          {busy && activeForm === 'account' ? pleaseWait : mode === 'login' ? t('auth.login.signIn') : t('auth.login.createAccount')}
+        </Button>
+      </form>
+
+      {guestEnabled ? (
+        <>
+          <AuthDivider>{t('auth.login.orGuest')}</AuthDivider>
+          <form onSubmit={submitGuest} onFocus={guestGate.engage} noValidate className="grid gap-4">
+            <Field label={t('auth.login.guestDisplayName')}>
+              {(ids) => (
+                <TextInput
+                  {...ids}
+                  large
+                  value={guestDisplayName}
+                  onChange={(event) => setGuestDisplayName(event.target.value)}
+                  minLength={2}
+                  maxLength={48}
+                  required
+                  autoComplete="nickname"
+                  placeholder={t('auth.login.displayNamePlaceholder')}
+                />
+              )}
             </Field>
             {inviteOnly ? <InviteField value={inviteCode} onChange={setInviteCode} required /> : null}
             <CaptchaField gate={guestGate} />
-            <button
-              type="submit"
-              disabled={busy || guestDisplayName.trim().length < 2 || (inviteOnly && inviteCode.trim().length < 6)}
-              className="w-full rounded-lg border border-border-strong bg-surface px-4 py-2.5 font-semibold text-text-primary hover:bg-surface-container disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {busy ? t('auth.login.pleaseWait') : t('auth.login.continueAsGuest')}
-            </button>
+            {error && activeForm === 'guest' ? <Notice tone="danger" role="alert">{error}</Notice> : null}
+            <Button type="submit" size="lg" disabled={busy} aria-busy={busy || undefined} className="w-full">
+              {busy && activeForm === 'guest' ? pleaseWait : t('auth.login.continueAsGuest')}
+            </Button>
           </form>
         </>
       ) : null}
-      {error ? <p role="alert" className="text-pretty text-sm text-danger">{error}</p> : null}
     </div>
   );
 }
 
-function ModeButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+function ModeButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button
       type="button"
       role="tab"
       aria-selected={active}
       onClick={onClick}
-      className={active
-        ? 'rounded px-3 py-2 text-sm font-semibold text-text-primary shadow-sm bg-surface-raised'
-        : 'rounded px-3 py-2 text-sm text-text-secondary hover:text-text-primary'}
+      className={`h-9 rounded-md px-3 text-sm font-medium transition-colors duration-150 ${
+        active ? 'bg-background text-text-primary' : 'text-text-secondary hover:text-text-primary'
+      } ${FOCUS_RING}`}
     >
       {children}
     </button>
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
-  return <label className="grid gap-2 text-sm font-medium text-text-secondary">{label}{children}</label>;
-}
-
 function InviteField({ value, onChange, required }: { value: string; onChange: (value: string) => void; required: boolean }) {
   const t = useT();
   return (
     <Field label={required ? t('auth.login.inviteCode') : t('auth.login.inviteCodeOptional')}>
-      <input
-        value={value}
-        onChange={(event) => onChange(event.target.value.toUpperCase())}
-        minLength={required ? 6 : undefined}
-        maxLength={16}
-        required={required}
-        autoComplete="one-time-code"
-        className="auth-input font-mono"
-        placeholder={required ? t('auth.login.invitePlaceholderRequired') : t('auth.login.invitePlaceholderOptional')}
-      />
+      {(ids) => (
+        <TextInput
+          {...ids}
+          large
+          value={value}
+          onChange={(event) => onChange(event.target.value.toUpperCase())}
+          minLength={required ? 6 : undefined}
+          maxLength={16}
+          required={required}
+          autoComplete="off"
+          className="font-mono"
+        />
+      )}
     </Field>
   );
 }

@@ -7,21 +7,24 @@ import type { BotJson } from '@/lib/bots/admin';
 import { CUSTOM_BOT_TYPE } from '@/lib/bots/catalog';
 import { ModerationBotCard, WelcomeBotCard } from './BuiltInBots';
 import { CustomBots } from './CustomBots';
-import { Alert, Dialog, Section, inputClass, primaryButtonClass, secondaryButtonClass } from './ui';
+import { Button } from '@/components/ui/Button';
+import { Field, TextInput } from '@/components/ui/Controls';
+import { Notice, PageHeader, Section } from '@/components/ui/Page';
+import { Dialog } from './ui';
 
 export default function BotsClient({
   serverId,
   serverName,
   initialBots,
   channels,
-  loadError,
+  loadFailed = false,
   canMutate,
 }: {
-  serverId: string | null;
+  serverId: string;
   serverName: string;
   initialBots: BotJson[];
   channels: Array<{ id: string; name: string }>;
-  loadError: string | null;
+  loadFailed?: boolean;
   canMutate: boolean;
 }) {
   const t = useT();
@@ -42,18 +45,19 @@ export default function BotsClient({
   const custom = bots.filter((b) => b.type === CUSTOM_BOT_TYPE);
 
   return (
-    <section className="mx-auto max-w-5xl pb-32">
-      <header className="mb-6">
-        <h1 className="text-2xl font-semibold text-text-primary">{t('bots.title')}</h1>
-        <p className="mt-1 text-sm text-text-secondary">{t('bots.subtitle')}</p>
-        <DeveloperDocsLink topic="bots" className="mt-2" />
-      </header>
+    <>
+      <PageHeader title={t('bots.title')} description={t('bots.subtitle')}>
+        <DeveloperDocsLink topic="bots" />
+      </PageHeader>
 
-      {loadError ? <Alert tone="danger">{t('bots.loadError', { error: loadError })}</Alert> : null}
-      {!serverId ? <Alert tone="danger">{t('adminSettings.common.noServer')}</Alert> : null}
+      {loadFailed ? (
+        <Notice tone="danger" className="mb-6">
+          {t('bots.loadError')}
+        </Notice>
+      ) : null}
 
-      <Section title={t('bots.builtin.title')} icon="smart_toy" intro={t('bots.builtin.intro')}>
-        <div className="grid gap-4">
+      <Section title={t('bots.builtin.title')} description={t('bots.builtin.intro')}>
+        <div className="divide-y divide-border-subtle">
           <WelcomeBotCard
             bot={welcome}
             serverId={serverId}
@@ -71,7 +75,7 @@ export default function BotsClient({
         </div>
       </Section>
 
-      <Section title={t('bots.custom.title')} icon="api" intro={t('bots.custom.intro')}>
+      <Section title={t('bots.custom.title')} description={t('bots.custom.intro')}>
         <CustomBots
           bots={custom}
           serverId={serverId}
@@ -84,7 +88,7 @@ export default function BotsClient({
       </Section>
 
       {reveal ? <TokenDialog botName={reveal.botName} token={reveal.token} onClose={() => setReveal(null)} /> : null}
-    </section>
+    </>
   );
 }
 
@@ -108,28 +112,32 @@ function TokenDialog({ botName, token, onClose }: { botName: string; token: stri
       onClose={onClose}
       footer={
         <>
-          <button type="button" onClick={() => void copy()} className={secondaryButtonClass}>
+          <Button icon="content_copy" onClick={() => void copy()}>
             {copied ? t('bots.token.copied') : t('bots.token.copy')}
-          </button>
-          <button type="button" onClick={onClose} className={primaryButtonClass}>
+          </Button>
+          <Button variant="primary" onClick={onClose}>
             {t('bots.token.done')}
-          </button>
+          </Button>
         </>
       }
     >
-      <p>{t('bots.token.body')}</p>
-      <label className="mt-3 block">
-        <span className="mb-1.5 block text-xs font-medium text-text-secondary">{t('bots.token.label')}</span>
-        <input
-          readOnly
-          data-autofocus
-          data-testid="bot-token"
-          value={token}
-          onFocus={(event) => event.currentTarget.select()}
-          className={`${inputClass} font-mono text-xs`}
-        />
-      </label>
-      <p className="mt-3 text-xs text-danger">{t('bots.token.warning')}</p>
+      <p className="mb-4">{t('bots.token.body')}</p>
+      <Field label={t('bots.token.label')}>
+        {(ids) => (
+          <TextInput
+            {...ids}
+            readOnly
+            data-autofocus
+            data-testid="bot-token"
+            value={token}
+            onFocus={(event) => event.currentTarget.select()}
+            className="font-mono text-xs"
+          />
+        )}
+      </Field>
+      <Notice tone="warning" className="mt-4">
+        {t('bots.token.warning')}
+      </Notice>
     </Dialog>
   );
 }

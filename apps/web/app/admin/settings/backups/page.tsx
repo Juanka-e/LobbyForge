@@ -5,9 +5,11 @@ import {
   verifyBackupManifest,
   type BackupVerification,
 } from '@/lib/backup-verifier';
-import type { Translator } from '@/lib/i18n/core';
 import { getTranslator } from '@/lib/i18n/server';
+import { relativeTime } from '@/lib/relative-time';
 import SettingsShell from '@/app/SettingsShell';
+import { CommandLine } from '@/components/ui/CommandLine';
+import { Hint, Notice, PageHeader, Section, Stats } from '@/components/ui/Page';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -16,220 +18,83 @@ export async function generateMetadata(): Promise<Metadata> {
   return adminPageMetadata('backups', 'adminSettings.backups.metaTitle');
 }
 
-interface BackupState {
-  source: string;
-  verification: BackupVerification | null;
-  error: string | null;
-}
-
+/**
+ * Backups are made on the server (`lfctl backup create`). The app can only
+ * check one, and only when it is told where its manifest is; without that
+ * the verifier would read the example file in the repo.
+ */
 export default async function BackupsSettingsPage() {
   const access = await requireAdminSection('backups');
   const t = await getTranslator();
-  const state = await loadBackupState(t);
+  const source = process.env.LOBBYFORGE_BACKUP_MANIFEST;
+  const verification = source ? await verify(source) : null;
+  const dateFormat = new Intl.DateTimeFormat(t.locale, { dateStyle: 'medium', timeStyle: 'short' });
+  const created = verification?.createdAt ? new Date(verification.createdAt) : null;
 
   return (
     <SettingsShell scope="community" sections={access.sections}>
-      <BackupsBody t={t} state={state} />
+      <PageHeader title={t('adminSettings.backups.title')} description={t('adminSettings.backups.subtitle')} />
+
+      {source ? (
+        <Section title={t('adminSettings.backups.latestTitle')}>
+          {verification ? (
+            <>
+              <Notice tone={verification.ok ? 'success' : 'danger'} className="mb-5">
+                {verification.ok ? t('adminSettings.backups.verified') : t('adminSettings.backups.notVerified')}
+              </Notice>
+              <Stats
+                items={[
+                  {
+                    label: t('adminSettings.backups.stat.created'),
+                    value: created && !Number.isNaN(created.getTime()) ? dateFormat.format(created) : t('adminSettings.backups.invalidDate'),
+                    hint: created && !Number.isNaN(created.getTime()) ? relativeTime(created, t.locale) : undefined,
+                  },
+                  { label: t('adminSettings.backups.stat.backupId'), value: verification.backupId ?? t('adminSettings.backups.none') },
+                ]}
+              />
+              <h3 className="mb-1 mt-6 text-sm font-medium text-text-primary">{t('adminSettings.backups.checks.title')}</h3>
+              <ul className="divide-y divide-border-subtle">
+                {verification.checks.map((check) => (
+                  <li key={check.id} className="flex items-start gap-2.5 py-2 text-sm text-text-secondary">
+                    <span className={`material-symbols-outlined text-[20px] ${check.ok ? 'text-success' : 'text-danger'}`} aria-hidden>
+                      {check.ok ? 'check_circle' : 'error'}
+                    </span>
+                    <span className="sr-only">{check.ok ? t('adminSettings.backups.checks.pass') : t('adminSettings.backups.checks.fail')}</span>
+                    <span className="min-w-0 break-words" lang="en">
+                      {check.message}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <Notice tone="danger">{t('adminSettings.backups.loadFailed', { path: source })}</Notice>
+          )}
+        </Section>
+      ) : null}
+
+      <Section title={t('adminSettings.backups.makeTitle')} description={t('adminSettings.backups.makeBody')}>
+        <div className="grid max-w-2xl gap-4">
+          <CommandLine command="node scripts/lfctl.mjs backup create" />
+          <div>
+            <h3 className="text-sm font-medium text-text-primary">{t('adminSettings.backups.notIncludedTitle')}</h3>
+            <ul className="mt-1 list-disc pl-5 text-sm leading-6 text-text-secondary">
+              <li>{t('adminSettings.backups.notIncluded.env', { file: '.env.prod' })}</li>
+              <li>{t('adminSettings.backups.notIncluded.certificates')}</li>
+            </ul>
+          </div>
+          {source ? null : <Hint>{t('adminSettings.backups.checkHint', { env: 'LOBBYFORGE_BACKUP_MANIFEST' })}</Hint>}
+        </div>
+      </Section>
     </SettingsShell>
   );
 }
 
-async function loadBackupState(t: Translator): Promise<BackupState> {
-  const source = process.env.LOBBYFORGE_BACKUP_MANIFEST ?? 'infra/update/backup-manifest.example.json';
+async function verify(source: string): Promise<BackupVerification | null> {
   try {
     const { manifest, baseDir } = await loadBackupManifest(source);
-    const verification = await verifyBackupManifest(manifest, {
-      baseDir,
-      requireFileExists: true,
-    });
-    return { source, verification, error: null };
-  } catch (err) {
-    return {
-      source,
-      verification: null,
-      error: sanitizeBackupError(t, err),
-    };
+    return await verifyBackupManifest(manifest, { baseDir, requireFileExists: true });
+  } catch {
+    return null;
   }
-}
-
-function sanitizeBackupError(t: Translator, err: unknown): string {
-  const message = err instanceof Error ? err.message : t('adminSettings.backups.loadFailed');
-  if (/ENOENT|no such file|cannot find/i.test(message)) {
-    return t('adminSettings.backups.noManifest', { env: 'LOBBYFORGE_BACKUP_MANIFEST' });
-  }
-  return message.length > 240 ? `${message.slice(0, 237)}...` : message;
-}
-
-function BackupsBody({ t, state }: { t: Translator; state: BackupState }) {
-  const verification = state.verification;
-  const checks = verification?.checks ?? [];
-  const failed = checks.filter((check) => !check.ok).length;
-  const passed = checks.filter((check) => check.ok).length;
-  const isReady = Boolean(verification?.ok);
-
-  return (
-    <section className="max-w-4xl mx-auto pb-32">
-      <header className="mb-6">
-        <h1 className="text-2xl font-semibold text-text-primary">{t('adminSettings.backups.title')}</h1>
-        <p className="mt-1 text-sm text-text-secondary">{t('adminSettings.backups.subtitle')}</p>
-      </header>
-
-      <div className="flex flex-wrap gap-2 mb-6">
-        <Chip
-          label={isReady ? t('adminSettings.backups.verified') : t('adminSettings.backups.notVerified')}
-          tone={isReady ? 'success' : 'danger'}
-        />
-        <Chip label={t('adminSettings.backups.passedCount', { count: passed })} />
-        <Chip
-          label={t('adminSettings.backups.failedCount', { count: failed })}
-          tone={failed > 0 ? 'danger' : 'muted'}
-        />
-      </div>
-
-      {state.error ? (
-        <div className="mb-6 rounded-lg border border-danger/40 bg-danger/10 p-4 text-sm text-danger">
-          {state.error}
-        </div>
-      ) : null}
-
-      <div className="mb-6 rounded-xl bg-surface-raised border border-border-subtle p-6">
-        <div className="grid gap-4 md:grid-cols-4">
-          <Stat
-            label={t('adminSettings.backups.stat.status')}
-            value={isReady ? t('adminSettings.backups.stat.statusReady') : t('adminSettings.backups.stat.statusAttention')}
-            tone={isReady ? 'success' : 'danger'}
-          />
-          <Stat
-            label={t('adminSettings.backups.stat.backupId')}
-            value={verification?.backupId ?? t('adminSettings.backups.none')}
-          />
-          <Stat label={t('adminSettings.backups.stat.created')} value={formatDate(t, verification?.createdAt)} />
-          <Stat label={t('adminSettings.backups.stat.age')} value={formatAge(t, verification?.ageMs)} />
-        </div>
-      </div>
-
-      <Section title={t('adminSettings.backups.checks.title')} icon="fact_check">
-        {checks.length > 0 ? (
-          <ul className="divide-y divide-border-subtle/50">
-            {checks.map((check) => (
-              <li key={check.id} className="grid grid-cols-[auto_1fr_auto] items-center gap-3 p-4">
-                <span className={`material-symbols-outlined text-[18px] ${check.ok ? 'text-success' : 'text-danger'}`}>
-                  {check.ok ? 'check_circle' : 'error'}
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm text-text-primary">{check.message}</p>
-                  <p className="mt-0.5 text-xs text-text-muted">{check.id}</p>
-                </div>
-                <span className={check.ok ? 'text-xs font-medium text-success' : 'text-xs font-medium text-danger'}>
-                  {check.ok ? t('adminSettings.backups.checks.pass') : t('adminSettings.backups.checks.fail')}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="p-5 text-sm text-text-muted">{t('adminSettings.backups.checks.empty')}</p>
-        )}
-      </Section>
-
-      <Section title={t('adminSettings.backups.contract.title')} icon="security">
-        <ul className="divide-y divide-border-subtle/50">
-          <ContractRow
-            label={t('adminSettings.backups.contract.workerLabel')}
-            value={t('adminSettings.backups.contract.workerValue')}
-          />
-          <ContractRow label={t('adminSettings.backups.contract.manifestPath')} value={state.source} />
-          <ContractRow
-            label={t('adminSettings.backups.contract.artifactLabel')}
-            value={t('adminSettings.backups.contract.artifactValue')}
-          />
-          <ContractRow
-            label={t('adminSettings.backups.contract.gateLabel')}
-            value={t('adminSettings.backups.contract.gateValue')}
-          />
-        </ul>
-      </Section>
-
-      <div className="mt-6 rounded-lg border border-border-subtle bg-surface-container-low p-4 flex gap-3">
-        <span className="material-symbols-outlined text-text-muted text-[18px] shrink-0">info</span>
-        <p className="text-xs text-text-muted leading-relaxed">{t('adminSettings.backups.footer')}</p>
-      </div>
-    </section>
-  );
-}
-
-function Section({
-  title,
-  icon,
-  children,
-}: {
-  title: string;
-  icon: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="mb-6">
-      <div className="flex items-center gap-2 mb-3 text-text-muted">
-        <span className="material-symbols-outlined text-[18px]">{icon}</span>
-        <h2 className="text-xs uppercase tracking-wider font-semibold">{title}</h2>
-        <div className="h-px bg-border-subtle flex-1 ml-4" />
-      </div>
-      <div className="bg-surface-raised border border-border-subtle rounded-xl overflow-hidden">
-        {children}
-      </div>
-    </section>
-  );
-}
-
-function ContractRow({ label, value }: { label: string; value: string }) {
-  return (
-    <li className="grid gap-1 p-4 md:grid-cols-[180px_1fr] md:gap-4">
-      <span className="text-sm font-medium text-text-primary">{label}</span>
-      <span className="break-words text-sm text-text-secondary">{value}</span>
-    </li>
-  );
-}
-
-function Stat({
-  label,
-  value,
-  tone = 'primary',
-}: {
-  label: string;
-  value: string;
-  tone?: 'primary' | 'success' | 'danger';
-}) {
-  const valueClass =
-    tone === 'success' ? 'text-success' : tone === 'danger' ? 'text-danger' : 'text-text-primary';
-  return (
-    <div className="space-y-1">
-      <p className="text-[10px] uppercase tracking-wider text-text-muted">{label}</p>
-      <p className={`text-sm font-medium ${valueClass}`}>{value}</p>
-    </div>
-  );
-}
-
-function Chip({ label, tone = 'muted' }: { label: string; tone?: 'muted' | 'success' | 'danger' }) {
-  const className =
-    tone === 'success'
-      ? 'px-3 py-1.5 rounded-full bg-surface border border-border-subtle text-success text-xs font-medium'
-      : tone === 'danger'
-        ? 'px-3 py-1.5 rounded-full bg-surface border border-danger/40 text-danger text-xs font-medium'
-        : 'px-3 py-1.5 rounded-full bg-surface border border-border-subtle text-text-secondary text-xs font-medium';
-  return <span className={className}>{label}</span>;
-}
-
-function formatDate(t: Translator, value: string | undefined): string {
-  if (!value) return t('adminSettings.backups.none');
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return t('adminSettings.backups.invalidDate');
-  return date.toLocaleString(t.locale);
-}
-
-function formatAge(t: Translator, ageMs: number | undefined): string {
-  if (ageMs === undefined || ageMs < 0) return t('adminSettings.backups.age.unknown');
-  const minutes = Math.floor(ageMs / 60_000);
-  if (minutes < 60) return t('adminSettings.backups.age.minutes', { count: minutes });
-  const hours = Math.floor(minutes / 60);
-  if (hours < 48) return t('adminSettings.backups.age.hours', { count: hours });
-  return t('adminSettings.backups.age.days', { count: Math.floor(hours / 24) });
 }

@@ -109,7 +109,6 @@
   "emailVerification.restricted.action.publish": "Verify your email to publish plugins or list a community.",
   "emailVerification.restricted.action.upload": "Verify your email to upload files.",
   "emailVerification.restricted.action.voice": "Verify your email to join voice channels.",
-  "emailVerification.settings.title": "Email",
   "emailVerification.state.unverified": "Not verified",
   "emailVerification.state.verified": "Verified"
 }

@@ -15,6 +15,7 @@ import { getDb } from '@/lib/db';
 import { readGuestSession } from '@/lib/guest-session';
 import { withApiSecurity } from '@/lib/security-headers';
 import { refuseTimedOutActor } from '@/lib/actor-timeout';
+import { publishRolesChanged } from '@/lib/member-bus';
 import { isValidRoleIcon } from '@/lib/role-icons';
 import { findUngrantablePermissions, UNGRANTABLE_PERMISSIONS_ERROR } from '@/lib/role-grant-policy';
 
@@ -209,6 +210,8 @@ async function handlePost(
       targetId: role.id,
       metadata: { name: body.name, permissions: body.permissions },
     }).catch((err) => console.error('[audit] role.create failed:', (err as Error).message));
+    // Open settings pages and member lists follow without a reload, as for an edit.
+    publishRolesChanged(serverId);
     return NextResponse.json(
       { role: toJson(role) },
       { status: 201, headers: { 'Cache-Control': 'no-store' } }

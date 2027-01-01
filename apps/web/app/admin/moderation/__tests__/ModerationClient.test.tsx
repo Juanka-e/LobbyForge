@@ -53,10 +53,9 @@ describe('ModerationClient — directory entry status', () => {
     expect(await screen.findByText('Community new')).toBeInTheDocument();
     expect(screen.getByText('awaiting review')).toBeInTheDocument();
     expect(screen.getByText('no recent heartbeat — hidden')).toBeInTheDocument();
-    // ("public" is also the section's icon ligature — match the badge.)
-    expect(screen.getByText('public', { selector: 'span.rounded-full' })).toBeInTheDocument();
-    expect(screen.getByText('blocked', { selector: 'span.rounded-full' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /Community Directory \(4\)/ })).toBeInTheDocument();
+    expect(screen.getByText('public')).toBeInTheDocument();
+    expect(screen.getByText('blocked')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Community directory \(4\)/ })).toBeInTheDocument();
   });
 });
 

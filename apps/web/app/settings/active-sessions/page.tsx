@@ -1,23 +1,21 @@
-﻿'use client';
+'use client';
 
+import type { Route } from 'next';
+import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import SettingsShell from '@/app/SettingsShell';
+import { Button } from '@/components/ui/Button';
+import { Badge, EmptyState, Hint, Notice, PageHeader, Section } from '@/components/ui/Page';
 import { useT } from '@/lib/i18n/client';
 import type { Translator } from '@/lib/i18n/core';
+import { currentPagePath, signInHref } from '@/lib/sign-in-return';
 
 /**
- * User Settings -> Active Sessions.
- *
- * Lists every browser/device that has an active session for this
- * account. Each row shows the IP address, browser, OS, device type,
- * optional location (from trusted proxy geo-headers), and when the
- * session was last seen. The current session is highlighted and
- * cannot be revoked here (use Sign Out instead).
- *
- * Data comes from Redis session fingerprints recorded by the auth
- * flow. Sessions auto-expire after 7 days of inactivity.
+ * User Settings → Active Sessions: every browser signed in to this
+ * account, from the session fingerprints in Redis. The current one is
+ * shown first and cannot be revoked here (that is signing out). A session
+ * expires after 7 days without a visit.
  */
-
 interface SessionFingerprint {
   gid: string;
   ipAddress: string;
@@ -45,18 +43,8 @@ function parsedName(value: string, t: Translator): string {
   return value === 'Unknown' ? t('settings.sessions.unknown') : value;
 }
 
-function deviceTypeLabel(deviceType: string, t: Translator): string {
-  if (deviceType === 'Desktop') return t('settings.sessions.device.desktop');
-  if (deviceType === 'Mobile') return t('settings.sessions.device.mobile');
-  if (deviceType === 'Tablet') return t('settings.sessions.device.tablet');
-  return deviceType;
-}
-
 function browserOnOs(session: SessionFingerprint, t: Translator): string {
-  return t('settings.sessions.browserOnOs', {
-    browser: parsedName(session.browser, t),
-    os: parsedName(session.os, t),
-  });
+  return t('settings.sessions.browserOnOs', { browser: parsedName(session.browser, t), os: parsedName(session.os, t) });
 }
 
 function deviceIcon(deviceType: string): string {
@@ -65,8 +53,14 @@ function deviceIcon(deviceType: string): string {
   return 'computer';
 }
 
+/** The session tracker stores 'unknown' when no client IP could be read. */
+function ipLabel(ip: string | null | undefined, t: Translator): string {
+  return !ip || ip === 'unknown' ? t('settings.sessions.unknownIp') : ip;
+}
+
 export default function ActiveSessionsPage() {
   const t = useT();
+  const router = useRouter();
   const [sessions, setSessions] = useState<SessionFingerprint[]>([]);
   const [currentGid, setCurrentGid] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -75,23 +69,25 @@ export default function ActiveSessionsPage() {
 
   const load = useCallback(async () => {
     try {
-      // Get the current session's gid from the guest endpoint
-      const guestRes = await fetch('/api/auth/guest', { credentials: 'same-origin' });
-      if (guestRes.ok) {
-        const guest = (await guestRes.json()) as { guest?: { gid?: string } };
-        if (guest.guest?.gid) setCurrentGid(guest.guest.gid);
-      }
       const res = await fetch('/api/settings/me/sessions', { credentials: 'same-origin' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (res.status === 401) {
+        router.replace(signInHref(currentPagePath()) as Route);
+        return;
+      }
+      if (!res.ok) throw new Error(String(res.status));
       const data = (await res.json()) as { sessions: SessionFingerprint[] };
+      // Which of them is this browser: the session endpoint knows.
+      const guestRes = await fetch('/api/auth/guest', { credentials: 'same-origin' });
+      const guest = guestRes.ok ? ((await guestRes.json()) as { guest?: { gid?: string } }) : null;
+      setCurrentGid(guest?.guest?.gid ?? null);
       setSessions(data.sessions);
       setError(null);
-    } catch (err) {
-      setError((err as Error).message);
+    } catch {
+      setError(t('settings.sessions.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [router, t]);
 
   useEffect(() => {
     void load();
@@ -99,6 +95,7 @@ export default function ActiveSessionsPage() {
 
   async function revoke(gid: string) {
     setBusy(gid);
+    setError(null);
     try {
       const res = await fetch('/api/settings/me/sessions', {
         method: 'PATCH',
@@ -106,124 +103,118 @@ export default function ActiveSessionsPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'revoke', gid }),
       });
-      if (!res.ok) throw new Error(t('settings.sessions.revokeFailed', { status: res.status }));
+      if (!res.ok) {
+        setError(t('settings.sessions.revokeFailed', { status: res.status }));
+        return;
+      }
       await load();
-    } catch (err) {
-      setError(err instanceof TypeError ? t('settings.sessions.revokeNetwork') : (err as Error).message);
+    } catch {
+      setError(t('settings.sessions.revokeNetwork'));
     } finally {
       setBusy(null);
     }
   }
 
-  const otherSessions = sessions.filter((s) => s.gid !== currentGid);
-  const currentSession = sessions.find((s) => s.gid === currentGid);
+  const current = sessions.find((session) => session.gid === currentGid);
+  const others = sessions.filter((session) => session.gid !== currentGid).sort((a, b) => b.lastSeen - a.lastSeen);
 
   return (
     <SettingsShell scope="user">
-      <section className="max-w-3xl mx-auto pb-32 space-y-8">
-        <header>
-          <h1 className="text-2xl font-semibold text-text-primary">{t('settings.nav.user.sessions')}</h1>
-          <p className="mt-1 text-sm text-text-secondary">{t('settings.sessions.description')}</p>
-        </header>
+      <PageHeader title={t('settings.nav.user.sessions')} description={t('settings.sessions.description')} />
+      {error ? (
+        <Notice tone="danger" className="mb-6">
+          {error}
+        </Notice>
+      ) : null}
 
-        {/* Current session */}
-        <section className="space-y-4">
-          <h2 className="text-xs uppercase tracking-wider text-text-secondary border-b border-border-subtle pb-2 font-bold">
-            {t('settings.sessions.thisDevice')}
-          </h2>
-          <div className="rounded-xl bg-surface border border-border-subtle p-5 flex items-start gap-4">
-            <div className="w-10 h-10 rounded-full bg-success/15 flex items-center justify-center border border-success/30 flex-shrink-0">
-              <span className="material-symbols-outlined text-success">
-                {currentSession ? deviceIcon(currentSession.deviceType) : 'computer'}
-              </span>
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2">
-                <p className="text-sm text-text-primary font-medium">
-                  {currentSession ? browserOnOs(currentSession, t) : t('settings.sessions.thisBrowser')}
-                </p>
-                <span className="px-2 py-0.5 rounded-full bg-success/15 text-success text-[10px] uppercase tracking-wider font-bold">
-                  {t('settings.sessions.activeNow')}
-                </span>
-              </div>
-              <p className="text-xs text-text-muted mt-0.5">
-                {ipLabel(currentSession?.ipAddress, t)}
-                {currentSession?.location ? ` - ${currentSession.location}` : ''}
-                {' - '}
-                {currentSession ? timeAgo(currentSession.lastSeen, t) : ''}
-              </p>
-            </div>
-          </div>
-        </section>
+      <Section title={t('settings.sessions.thisDevice')}>
+        <SessionRow
+          icon={current ? deviceIcon(current.deviceType) : 'computer'}
+          name={current ? browserOnOs(current, t) : t('settings.sessions.thisBrowser')}
+          badge={<Badge tone="success">{t('settings.sessions.activeNow')}</Badge>}
+          details={
+            current
+              ? [ipLabel(current.ipAddress, t), current.location, t('settings.sessions.firstSeen', { time: timeAgo(current.createdAt, t) })]
+              : []
+          }
+        />
+      </Section>
 
-        {/* Other sessions */}
-        <section className="space-y-4">
-          <h2 className="text-xs uppercase tracking-wider text-text-secondary border-b border-border-subtle pb-2 font-bold">
-            {otherSessions.length > 0
-              ? t('settings.sessions.othersCount', { count: otherSessions.length })
-              : t('settings.sessions.others')}
-          </h2>
-          <div className="rounded-xl bg-surface border border-border-subtle divide-y divide-border-subtle/50">
-            {loading ? (
-              <div className="p-6 text-sm text-text-muted">{t('common.loading')}</div>
-            ) : otherSessions.length === 0 ? (
-              <div className="p-6 flex flex-col items-center gap-3 text-center">
-                <div className="w-12 h-12 rounded-full bg-surface-container flex items-center justify-center">
-                  <span className="material-symbols-outlined text-text-muted">check_circle</span>
-                </div>
-                <p className="text-sm text-text-secondary">{t('settings.sessions.empty')}</p>
-              </div>
-            ) : (
-              otherSessions.map((s) => (
-                <div key={s.gid} className="p-5 flex items-start gap-4">
-                  <div className="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center border border-border-subtle flex-shrink-0">
-                    <span className="material-symbols-outlined text-text-secondary">{deviceIcon(s.deviceType)}</span>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm text-text-primary font-medium">
-                      {browserOnOs(s, t)}
-                      <span className="text-text-muted font-normal ml-2">- {deviceTypeLabel(s.deviceType, t)}</span>
-                    </p>
-                    <p className="text-xs text-text-muted mt-0.5">
-                      {ipLabel(s.ipAddress, t)}
-                      {s.location ? ` - ${s.location}` : ''}
-                      {' - '}
-                      {t('settings.sessions.lastSeen', { time: timeAgo(s.lastSeen, t) })}
-                    </p>
-                    <p className="text-[10px] text-text-muted mt-0.5">
-                      {t('settings.sessions.firstSeen', { time: timeAgo(s.createdAt, t) })}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => revoke(s.gid)}
-                    disabled={busy === s.gid}
-                    className="px-3 py-1.5 rounded-md border border-danger/40 text-xs text-danger hover:bg-danger/10 transition-colors flex-shrink-0 disabled:opacity-40"
-                  >
-                    {busy === s.gid ? t('settings.sessions.revoking') : t('settings.sessions.revoke')}
-                  </button>
-                </div>
-              ))
-            )}
-          </div>
-        </section>
-
-        <div className="rounded-lg border border-border-subtle bg-surface-container-low p-4 flex gap-3">
-          <span className="material-symbols-outlined text-text-muted text-[18px] shrink-0">shield</span>
-          <p className="text-xs text-text-muted leading-relaxed">{t('settings.sessions.note')}</p>
-        </div>
-
-        {error ? (
-          <p className="text-sm text-danger" role="alert">
-            {error}
-          </p>
-        ) : null}
-      </section>
+      <Section
+        title={
+          others.length > 0 ? t('settings.sessions.othersCount', { count: others.length }) : t('settings.sessions.others')
+        }
+      >
+        {loading ? (
+          <p className="py-2 text-sm text-text-muted">{t('common.loading')}</p>
+        ) : others.length === 0 ? (
+          <EmptyState icon="devices" title={t('settings.sessions.empty')} />
+        ) : (
+          <ul className="divide-y divide-border-subtle">
+            {others.map((session) => {
+              const name = browserOnOs(session, t);
+              return (
+                <li key={session.gid}>
+                  <SessionRow
+                    icon={deviceIcon(session.deviceType)}
+                    name={name}
+                    details={[
+                      ipLabel(session.ipAddress, t),
+                      session.location,
+                      t('settings.sessions.lastSeen', { time: timeAgo(session.lastSeen, t) }),
+                      t('settings.sessions.firstSeen', { time: timeAgo(session.createdAt, t) }),
+                    ]}
+                    action={
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        disabled={busy === session.gid}
+                        onClick={() => void revoke(session.gid)}
+                        aria-label={t('settings.sessions.revokeAria', { device: name })}
+                      >
+                        {busy === session.gid ? t('settings.sessions.revoking') : t('settings.sessions.revoke')}
+                      </Button>
+                    }
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <Hint className="mt-5">{t('settings.sessions.note')}</Hint>
+      </Section>
     </SettingsShell>
   );
 }
 
-/** The session tracker stores 'unknown' when no client IP could be read. */
-function ipLabel(ip: string | null | undefined, t: Translator): string {
-  return !ip || ip === 'unknown' ? t('settings.sessions.unknownIp') : ip;
+function SessionRow({
+  icon,
+  name,
+  badge,
+  details,
+  action,
+}: {
+  icon: string;
+  name: string;
+  badge?: React.ReactNode;
+  details: string[];
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-center gap-3.5 py-3">
+      <span className="grid size-10 flex-none place-items-center rounded-lg bg-surface-container text-text-secondary">
+        <span className="material-symbols-outlined text-[20px]" aria-hidden>
+          {icon}
+        </span>
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-text-primary">
+          {name}
+          {badge}
+        </p>
+        <p className="mt-0.5 break-words text-[0.8125rem] leading-5 text-text-muted">{details.filter(Boolean).join(' · ')}</p>
+      </div>
+      {action}
+    </div>
+  );
 }

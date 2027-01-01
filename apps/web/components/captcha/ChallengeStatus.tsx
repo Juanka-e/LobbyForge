@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef } from 'react';
+import { Button } from '@/components/ui/Button';
 import { useT } from '@/lib/i18n/client';
 
 /**
@@ -40,7 +41,7 @@ export function ChallengeLoading({ minHeight }: { minHeight: number }) {
     <div
       role="status"
       style={{ minHeight }}
-      className="flex items-center gap-2.5 rounded-lg border border-border-subtle bg-surface px-3 text-sm text-text-muted"
+      className="flex items-center gap-2.5 rounded-lg border border-border-subtle bg-surface-container px-3 text-sm text-text-secondary"
     >
       <span
         aria-hidden
@@ -66,13 +67,9 @@ export function ChallengeLoadError({ onRetry, blocked = false }: { onRetry: () =
       <span className="min-w-0 flex-1 text-pretty">
         {t(blocked ? 'captcha.challenge.blocked' : 'captcha.challenge.loadFailed')}
       </span>
-      <button
-        type="button"
-        onClick={onRetry}
-        className="shrink-0 rounded-md border border-border-strong bg-surface px-3 py-1.5 text-sm font-medium text-text-primary hover:bg-surface-container focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-      >
+      <Button size="sm" onClick={onRetry}>
         {t(blocked ? 'captcha.challenge.reloadPage' : 'captcha.challenge.retry')}
-      </button>
+      </Button>
     </div>
   );
 }

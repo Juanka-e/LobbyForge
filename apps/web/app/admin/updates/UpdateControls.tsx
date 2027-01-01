@@ -1,199 +1,133 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import type { Route } from 'next';
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { Button } from '@/components/ui/Button';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { Hint, Notice } from '@/components/ui/Page';
+import { linkClass } from '@/components/ui/styles';
 import { useT } from '@/lib/i18n/client';
-import type { Translator } from '@/lib/i18n/core';
+import { runStatus } from './run-labels';
 
 type UpdateAction = 'dry-run' | 'apply' | 'rollback';
 
-/** Words for the execution statuses the API reports; anything else shows as-is. */
-const EXECUTION_STATUS_LABEL_KEYS: Record<string, string> = {
-  planned: 'admin.updates.status.planned',
-  locked: 'admin.updates.status.locked',
-  running: 'admin.updates.status.running',
-  succeeded: 'admin.updates.status.succeeded',
-  failed: 'admin.updates.status.failed',
-  rolled_back: 'admin.updates.status.rolled_back',
-  blocked: 'admin.updates.status.blocked',
-};
-
-interface UpdateControlsProps {
-  majorUpgrade: boolean;
-  maintenanceMode: boolean;
-  signatureVerified: boolean;
-}
-
 interface UpdateResponse {
   error?: string;
-  detail?: string;
   policy?: { mode: string; allowed: boolean; failures: string[] };
   execution?: { status: string; failures: string[] };
   updateRun?: { id: string; status: string };
-  run?: { failures: string[]; gates: Record<string, boolean> };
-  worker?: { status: string; failures: string[] };
 }
 
 /**
- * Simplified one-click update controls. The underlying API gates are
- * preserved (maintenance mode + signature + backup + confirmation), but
- * the UI collapses the multi-step checkbox flow into clear action buttons
- * with inline guidance when a gate is missing.
+ * Update from the browser, on servers that allow it
+ * (`LOBBYFORGE_UPDATE_EXECUTION_ENABLED`). The API holds the real gates:
+ * maintenance mode, a verified signature, a verified backup, confirmation.
+ * What is missing is named here before the buttons can be used.
  */
-export default function UpdateControls({ majorUpgrade, maintenanceMode, signatureVerified }: UpdateControlsProps) {
+export default function UpdateControls({
+  majorUpgrade,
+  maintenanceMode,
+  signatureVerified,
+  executionEnabled,
+}: {
+  majorUpgrade: boolean;
+  maintenanceMode: boolean;
+  signatureVerified: boolean;
+  executionEnabled: boolean;
+}) {
   const t = useT();
+  const router = useRouter();
   const [loading, setLoading] = useState<UpdateAction | null>(null);
   const [result, setResult] = useState<UpdateResponse | null>(null);
-  const [confirmAction, setConfirmAction] = useState<UpdateAction | null>(null);
+  const [asking, setAsking] = useState<'apply' | 'rollback' | null>(null);
 
-  // Gates that must be satisfied before a real execute.
-  const gatesMissing = useMemo(() => {
-    const missing: string[] = [];
-    if (!maintenanceMode) missing.push(t('admin.updates.gateMaintenance'));
-    if (!signatureVerified) missing.push(t('admin.updates.gateSignature'));
-    return missing;
-  }, [maintenanceMode, signatureVerified, t]);
+  const missing = [
+    executionEnabled ? null : t('admin.updates.gateExecution', { env: 'LOBBYFORGE_UPDATE_EXECUTION_ENABLED' }),
+    maintenanceMode ? null : t('admin.updates.gateMaintenance'),
+    signatureVerified ? null : t('admin.updates.gateSignature'),
+  ].filter((entry): entry is string => entry !== null);
 
-  async function runAction(act: UpdateAction, execute: boolean) {
-    setLoading(act);
+  async function run(action: UpdateAction) {
+    setLoading(action);
     setResult(null);
     try {
-      const res = await fetch('/api/admin/updates', {
+      const response = await fetch('/api/admin/updates', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: act,
-          adminConfirmed: true,
-          majorConfirmed: !majorUpgrade || confirmAction === 'apply',
-          execute,
-        }),
+        body: JSON.stringify({ action, adminConfirmed: true, majorConfirmed: true, execute: action !== 'dry-run' }),
       });
-      const data = (await res.json()) as UpdateResponse;
-      setResult(data);
-    } catch (err) {
-      setResult({ error: t('admin.updates.requestFailed'), detail: (err as Error).message });
+      setResult(response.ok ? ((await response.json()) as UpdateResponse) : { error: t('admin.updates.requestFailed') });
+      router.refresh();
+    } catch {
+      setResult({ error: t('admin.updates.requestFailed') });
     } finally {
       setLoading(null);
-      setConfirmAction(null);
+      setAsking(null);
     }
   }
 
+  const failures = result ? [...(result.policy?.failures ?? []), ...(result.execution?.failures ?? [])] : [];
+
   return (
-    <section className="rounded-xl border border-border-subtle bg-surface p-5 mb-4">
-      <h2 className="text-lg font-semibold text-text-primary mb-4">{t('admin.updates.controlsTitle')}</h2>
-
-      {/* Quick action buttons */}
-      <div className="grid gap-3 sm:grid-cols-3">
-        {/* Check for updates (dry-run) */}
-        <button
-          onClick={() => runAction('dry-run', false)}
-          disabled={loading !== null}
-          className="rounded-lg border border-border-subtle bg-surface-raised px-4 py-3 text-sm font-medium text-text-primary hover:bg-surface-container transition-colors disabled:opacity-40 flex items-center justify-center gap-2"
-        >
-          <span className="material-symbols-outlined text-[18px]">{loading === 'dry-run' ? 'progress_activity' : 'search'}</span>
-          {t('admin.updates.checkForUpdates')}
-        </button>
-
-        {/* Upgrade */}
-        <button
-          onClick={() => {
-            if (gatesMissing.length > 0) return;
-            if (confirmAction === 'apply') runAction('apply', true);
-            else setConfirmAction('apply');
-          }}
-          disabled={loading !== null || gatesMissing.length > 0}
-          className={`rounded-lg px-4 py-3 text-sm font-semibold transition-all flex items-center justify-center gap-2 ${
-            confirmAction === 'apply'
-              ? 'bg-warning text-on-warning ring-2 ring-warning/40'
-              : gatesMissing.length > 0
-                ? 'border border-border-subtle bg-surface-raised text-text-muted cursor-not-allowed opacity-50'
-                : 'border border-success/40 bg-success/10 text-success hover:bg-success/20'
-          }`}
-        >
-          <span className="material-symbols-outlined text-[18px]">{loading === 'apply' ? 'progress_activity' : 'upgrade'}</span>
-          {confirmAction === 'apply'
-            ? t('admin.updates.clickToConfirm')
-            : majorUpgrade
-              ? t('admin.updates.upgradeMajor')
-              : t('admin.updates.upgrade')}
-        </button>
-
-        {/* Rollback */}
-        <button
-          onClick={() => {
-            if (gatesMissing.length > 0) return;
-            if (confirmAction === 'rollback') runAction('rollback', true);
-            else setConfirmAction('rollback');
-          }}
-          disabled={loading !== null || gatesMissing.length > 0}
-          className={`rounded-lg px-4 py-3 text-sm font-semibold transition-all flex items-center justify-center gap-2 ${
-            confirmAction === 'rollback'
-              ? 'bg-danger text-on-danger ring-2 ring-danger/40'
-              : gatesMissing.length > 0
-                ? 'border border-border-subtle bg-surface-raised text-text-muted cursor-not-allowed opacity-50'
-                : 'border border-danger/40 bg-danger/10 text-danger hover:bg-danger/20'
-          }`}
-        >
-          <span className="material-symbols-outlined text-[18px]">{loading === 'rollback' ? 'progress_activity' : 'restore'}</span>
-          {confirmAction === 'rollback' ? t('admin.updates.clickToConfirm') : t('admin.updates.rollback')}
-        </button>
+    <div>
+      <div className="flex flex-wrap gap-2">
+        <Button icon="fact_check" onClick={() => void run('dry-run')} disabled={loading !== null}>
+          {loading === 'dry-run' ? t('admin.updates.working') : t('admin.updates.dryRun')}
+        </Button>
+        <Button variant="primary" icon="upgrade" onClick={() => setAsking('apply')} disabled={loading !== null || missing.length > 0}>
+          {t('admin.updates.upgrade')}
+        </Button>
+        <Button variant="danger" icon="restore" onClick={() => setAsking('rollback')} disabled={loading !== null || missing.length > 0}>
+          {t('admin.updates.rollback')}
+        </Button>
       </div>
 
-      {/* Gate warnings */}
-      {gatesMissing.length > 0 ? (
-        <div className="mt-3 rounded-lg border border-tertiary/30 bg-tertiary/5 p-3">
-          <p className="text-xs font-medium text-tertiary mb-1">{t('admin.updates.gatesHeading')}</p>
-          <ul className="space-y-1">
-            {gatesMissing.map((g) => (
-              <li key={g} className="text-xs text-text-secondary flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-[12px]">error</span>
-                {g}
-              </li>
+      {missing.length > 0 ? (
+        <div className="mt-3">
+          <Hint>{t('admin.updates.gatesHeading')}</Hint>
+          <ul className="mt-1 list-disc pl-5 text-[0.8125rem] leading-6 text-text-secondary">
+            {missing.map((entry) => (
+              <li key={entry}>{entry}</li>
             ))}
           </ul>
         </div>
-      ) : (
-        <p className="mt-3 text-xs text-success flex items-center gap-1.5">
-          <span className="material-symbols-outlined text-[14px]">check_circle</span>
-          {t('admin.updates.gatesReady')}
-        </p>
-      )}
+      ) : null}
 
-      {/* Result */}
-      {result ? <ResultPanel result={result} t={t} /> : null}
-    </section>
-  );
-}
+      {result ? (
+        <Notice
+          tone={result.error || result.execution?.status === 'failed' ? 'danger' : failures.length > 0 ? 'warning' : 'success'}
+          role="status"
+          className="mt-4"
+        >
+          <p>{result.error ?? t('admin.updates.result', { status: runStatus(t, result.execution?.status ?? result.updateRun?.status ?? 'planned').label })}</p>
+          {failures.length > 0 ? (
+            <ul className="mt-1 list-disc pl-5 text-[0.8125rem] leading-6" lang="en">
+              {failures.map((failure) => (
+                <li key={failure}>{failure}</li>
+              ))}
+            </ul>
+          ) : null}
+          {result.updateRun ? (
+            <Link href={`/admin/updates/${result.updateRun.id}` as Route} className={`mt-1 inline-block ${linkClass}`}>
+              {t('admin.updates.viewRun')}
+            </Link>
+          ) : null}
+        </Notice>
+      ) : null}
 
-function ResultPanel({ result, t }: { result: UpdateResponse; t: Translator }) {
-  const executionStatus = result.execution
-    ? EXECUTION_STATUS_LABEL_KEYS[result.execution.status]
-      ? t(EXECUTION_STATUS_LABEL_KEYS[result.execution.status]!)
-      : result.execution.status
-    : '';
-  return (
-    <div className="mt-4 pt-4 border-t border-border-subtle">
-      <h3 className="text-sm font-semibold text-text-primary mb-2">{t('admin.updates.result')}</h3>
-      {result.error ? (
-        <p className="text-sm text-danger">{result.error}{result.detail ? `: ${result.detail}` : ''}</p>
-      ) : null}
-      {result.policy ? (
-        <p className={`text-sm ${result.policy.allowed ? 'text-success' : 'text-tertiary'}`}>
-          {result.policy.allowed
-            ? t('admin.updates.policyAllowed', { mode: result.policy.mode })
-            : t('admin.updates.policyLocked', { mode: result.policy.mode })}
-          {result.policy.failures.length > 0 ? ` (${result.policy.failures.join(', ')})` : ''}
-        </p>
-      ) : null}
-      {result.execution ? (
-        <p className={`text-sm ${result.execution.status === 'succeeded' ? 'text-success' : 'text-danger'}`}>
-          {t('admin.updates.execution', { status: executionStatus })}
-          {result.execution.failures.length > 0 ? ` — ${result.execution.failures.join(', ')}` : ''}
-        </p>
-      ) : null}
-      {result.updateRun ? (
-        <a href={`/admin/updates/${result.updateRun.id}`} className="text-sm text-primary hover:underline mt-2 inline-block">
-          {t('admin.updates.viewRun')}
-        </a>
+      {asking ? (
+        <ConfirmDialog
+          title={t(asking === 'apply' ? 'admin.updates.confirmUpgrade' : 'admin.updates.confirmRollback')}
+          confirmLabel={t(asking === 'apply' ? 'admin.updates.upgrade' : 'admin.updates.rollback')}
+          danger={asking === 'rollback'}
+          busy={loading !== null}
+          onConfirm={() => void run(asking)}
+          onClose={() => setAsking(null)}
+        >
+          {t(asking === 'apply' ? (majorUpgrade ? 'admin.updates.confirmUpgradeMajor' : 'admin.updates.confirmUpgradeBody') : 'admin.updates.confirmRollbackBody')}
+        </ConfirmDialog>
       ) : null}
     </div>
   );

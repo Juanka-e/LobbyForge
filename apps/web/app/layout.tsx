@@ -5,6 +5,7 @@ import { Geist } from 'next/font/google';
 import { ADMIN_TOKEN_COOKIE, isInstanceAdminAllowed } from '@/lib/admin-auth';
 import { isOfficialDeployment } from '@/lib/deployment-mode';
 import { readMaintenanceSnapshot } from '@/lib/maintenance-guard';
+import { GUEST_COOKIE_NAME } from '@lobbyforge/core';
 import { getEffectiveInstanceAccessSettings, getInstanceSetupStatus } from '@lobbyforge/db';
 import { getDb } from '@/lib/db';
 import 'material-symbols/outlined.css';
@@ -15,6 +16,7 @@ import SettingsReturnTracker from './SettingsReturnTracker';
 import DesktopHandoffListener from '@/components/DesktopHandoffListener';
 import { REALTIME_URL_META, getRuntimeRealtimeUrl } from '@/lib/public-endpoints';
 import { getRequestI18n, getTranslator } from '@/lib/i18n/server';
+import { THEME_COOKIE, themeClassFor } from '@/lib/theme-cookie';
 import { I18nProvider } from '@/lib/i18n/client';
 
 const geist = Geist({ subsets: ['latin'], variable: '--font-geist' });
@@ -54,14 +56,15 @@ export default async function RootLayout({ children, modal }: { children: ReactN
   const i18n = await getRequestI18n();
   const t = await getTranslator();
   const official = isOfficialDeployment();
+  const themeClass = themeClassFor(cookieStore.get(THEME_COOKIE)?.value);
   const content = maintenance?.maintenanceMode ? (
-    <section className="max-w-[720px]">
-      <h1 className="mt-0">{t('common.maintenance.title')}</h1>
-      <p className="text-text-secondary text-body-lg">
+    <section className="mx-auto grid min-h-[70dvh] w-full max-w-md content-center gap-3 px-5 py-10 text-center">
+      <h1 className="text-balance text-xl font-semibold text-text-primary">{t('common.maintenance.title')}</h1>
+      <p className="whitespace-pre-line text-pretty text-sm leading-6 text-text-secondary">
         {maintenance.maintenanceMessage ?? t('common.maintenance.body')}
       </p>
       {maintenance.maintenanceStartedAt ? (
-        <p className="text-text-muted">
+        <p className="text-[0.8125rem] text-text-muted">
           {t('common.maintenance.startedAt', {
             time: new Intl.DateTimeFormat(t.locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(
               maintenance.maintenanceStartedAt
@@ -85,7 +88,7 @@ export default async function RootLayout({ children, modal }: { children: ReactN
       // Client code that behaves differently on the official hub reads
       // this (e.g. where the settings modal returns to).
       data-lf-deployment={official ? 'official' : 'self-host'}
-      className={`${geist.variable} dark`}
+      className={`${geist.variable} ${themeClass}`}
     >
       {/* Resolved at REQUEST time so one published image works for any
           deployment (the browser client reads this before connecting). */}
@@ -99,7 +102,7 @@ export default async function RootLayout({ children, modal }: { children: ReactN
           locales={i18n.locales}
           choice={i18n.choice}
         >
-          <AppearanceRuntime />
+          <AppearanceRuntime signedIn={cookieStore.has(GUEST_COOKIE_NAME)} serverTheme={themeClass} />
           <GlobalHeader official={official} showHealth={isAdmin} />
           <Suspense fallback={null}>
             <SettingsReturnTracker />

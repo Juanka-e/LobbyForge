@@ -2,6 +2,9 @@
 
 import { useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Button } from '@/components/ui/Button';
+import { Field, Radio, Select, TextArea } from '@/components/ui/Controls';
+import { Notice } from '@/components/ui/Page';
 import { useT } from '@/lib/i18n/client';
 import { useFocusTrap } from '@/lib/use-focus-trap';
 
@@ -109,110 +112,81 @@ export function ModerationDialog({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
-        className="lf-pop-in relative w-full max-w-sm rounded-xl border border-border-subtle bg-surface-raised p-5 shadow-2xl"
+        className="lf-pop-in relative w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-xl border border-border-strong bg-surface-raised p-5 shadow-2xl"
       >
-        <h2 id={titleId} className="text-lg font-semibold text-text-primary">
+        <h2 id={titleId} className="text-balance text-lg font-semibold leading-7 text-text-primary">
           {title}
         </h2>
-        <p id={descriptionId} className="mt-1.5 text-sm leading-5 text-text-secondary">
+        <p id={descriptionId} className="mt-1 text-pretty text-sm leading-6 text-text-secondary">
           {description}
         </p>
 
         {kind === 'timeout' ? (
           <fieldset className="mt-4">
-            <legend className="mb-2 text-[11px] font-bold uppercase tracking-wide text-text-secondary">
-              {t('shell.profile.moderation.timeout.duration')}
-            </legend>
-            <div className="grid grid-cols-2 gap-1.5">
+            <legend className="mb-1 text-sm font-medium text-text-primary">{t('shell.profile.moderation.timeout.duration')}</legend>
+            <div className="grid grid-cols-2 gap-x-4">
               {TIMEOUT_DURATIONS.map((option) => (
-                <label
+                <Radio
                   key={option.id}
-                  className={`flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-2 text-sm transition-colors ${
-                    duration === option.id
-                      ? 'border-primary bg-primary/10 text-text-primary'
-                      : 'border-border-subtle text-text-secondary hover:bg-surface-container'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name={`${titleId}-duration`}
-                    value={option.id}
-                    checked={duration === option.id}
-                    onChange={() => setDuration(option.id)}
-                    className="size-3.5 border-border-subtle bg-transparent text-primary focus:ring-primary"
-                  />
-                  {t(`shell.profile.duration.${option.unit}`, { count: option.count })}
-                </label>
+                  name={`${titleId}-duration`}
+                  value={option.id}
+                  label={t(`shell.profile.duration.${option.unit}`, { count: option.count })}
+                  checked={duration === option.id}
+                  onSelect={() => setDuration(option.id)}
+                />
               ))}
             </div>
           </fieldset>
         ) : null}
 
         {kind === 'ban' ? (
-          <label className="mt-4 block">
-            <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wide text-text-secondary">
-              {t('shell.profile.moderation.ban.duration')}
-            </span>
-            <select
-              value={banDuration}
-              onChange={(event) => setBanDuration(event.target.value as BanDurationId)}
-              className="w-full rounded-md border border-border-subtle bg-surface px-3 py-2 text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-              data-testid="ban-duration"
-            >
-              {BAN_DURATIONS.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.unit ? t(`shell.profile.duration.${option.unit}`, { count: option.count }) : t('shell.profile.moderation.ban.permanent')}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
-
-        {kind === 'ban' ? (
-          <label className="mt-4 block">
-            <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wide text-text-secondary">
-              {t('shell.profile.moderation.ban.reason')}
-            </span>
-            <textarea
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              maxLength={BAN_REASON_MAX}
-              rows={3}
-              placeholder={t('shell.profile.moderation.ban.reasonPlaceholder')}
-              className="w-full resize-none rounded-md border border-border-subtle bg-surface px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-            />
-          </label>
+          <div className="mt-4 grid gap-4">
+            <Field label={t('shell.profile.moderation.ban.duration')}>
+              {(ids) => (
+                <Select
+                  {...ids}
+                  value={banDuration}
+                  onChange={(event) => setBanDuration(event.target.value as BanDurationId)}
+                  data-testid="ban-duration"
+                >
+                  {BAN_DURATIONS.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.unit
+                        ? t(`shell.profile.duration.${option.unit}`, { count: option.count })
+                        : t('shell.profile.moderation.ban.permanent')}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+            <Field label={t('shell.profile.moderation.ban.reason')}>
+              {(ids) => (
+                <TextArea
+                  {...ids}
+                  value={reason}
+                  onChange={(event) => setReason(event.target.value)}
+                  maxLength={BAN_REASON_MAX}
+                  rows={2}
+                  placeholder={t('shell.profile.moderation.ban.reasonPlaceholder')}
+                />
+              )}
+            </Field>
+          </div>
         ) : null}
 
         {error ? (
-          <p role="alert" className="mt-3 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">
+          <Notice tone="danger" className="mt-4">
             {error}
-          </p>
+          </Notice>
         ) : null}
 
         <div className="mt-5 flex justify-end gap-2">
-          <button
-            ref={cancelRef}
-            type="button"
-            onClick={onCancel}
-            disabled={busy}
-            className="rounded-lg border border-border-subtle px-4 py-2 text-sm font-medium text-text-secondary hover:bg-surface-container hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-40"
-          >
+          <Button ref={cancelRef} onClick={onCancel} disabled={busy}>
             {t('common.cancel')}
-          </button>
-          <button
-            type="button"
-            onClick={() => void confirm()}
-            disabled={busy}
-            className={`rounded-lg px-4 py-2 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50 ${
-              kind === 'untimeout'
-                ? 'bg-primary text-on-primary focus-visible:outline-primary'
-                : // The page colour on danger reads 6:1 or better in every theme.
-                  'bg-danger text-background focus-visible:outline-danger'
-            }`}
-          >
+          </Button>
+          <Button variant={kind === 'untimeout' ? 'primary' : 'danger-solid'} onClick={() => void confirm()} disabled={busy}>
             {busy ? t('shell.modal.working') : confirmLabel}
-          </button>
+          </Button>
         </div>
       </div>
     </div>,

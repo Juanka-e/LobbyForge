@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import {
   getInstanceSetupStatus,
   getUserById,
@@ -7,16 +8,17 @@ import {
   listInvitesForServer,
   listMembersForServer,
 } from '@lobbyforge/db';
-import { adminPageMetadata, requireAdminSection } from '@/lib/admin-access';
-import { getDb } from '@/lib/db';
-import type { Translator } from '@/lib/i18n/core';
-import { getTranslator } from '@/lib/i18n/server';
-import InstanceLogoCard from './InstanceLogoCard';
-import DefaultLanguageCard from './DefaultLanguageCard';
-import { getDefaultLocaleAdminView, type DefaultLocaleAdminView } from '@/lib/i18n/instance-default';
 import SettingsShell from '@/app/SettingsShell';
-import { rich } from '@/lib/i18n/rich';
+import { EmptyState, Notice, PageHeader, Section, Stats } from '@/components/ui/Page';
+import { buttonClass } from '@/components/ui/styles';
+import { adminPageMetadata, requireAdminSection } from '@/lib/admin-access';
 import { auditActionLabelKey } from '@/lib/audit-action-labels';
+import { getDb } from '@/lib/db';
+import { getDefaultLocaleAdminView } from '@/lib/i18n/instance-default';
+import { getTranslator } from '@/lib/i18n/server';
+import { relativeTime } from '@/lib/relative-time';
+import DefaultLanguageCard from './DefaultLanguageCard';
+import InstanceLogoCard from './InstanceLogoCard';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -25,269 +27,124 @@ export async function generateMetadata(): Promise<Metadata> {
   return adminPageMetadata('overview', 'adminSettings.overview.metaTitle');
 }
 
-interface Stats {
-  members: number;
-  textChannels: number;
-  voiceChannels: number;
-  invites: number;
-  ownerDisplayName: string | null;
-  serverName: string;
+/** The newest administrative actions, with the name of whoever did each (null: the system, or someone who left). */
+async function recentActions(serverId: string) {
+  const db = getDb();
+  // Chat and games are logged too, and would push every setting change off a short list.
+  const rows = (await listAuditLogsForServer(db, serverId, { limit: 200 }))
+    .filter((row) => !/^(message|activity)\./.test(row.action))
+    .slice(0, 6);
+  return Promise.all(
+    rows.map(async (row) => ({
+      id: row.id,
+      action: row.action,
+      createdAt: row.createdAt,
+      hasActor: row.actorUserId !== null,
+      actor: row.actorUserId ? ((await getUserById(db, row.actorUserId))?.displayName ?? null) : null,
+    }))
+  );
 }
 
 /**
- * Community Settings → Overview.
- *
- * Renders a snapshot of the community the admin is editing. The first
- * server owned by the current user is the candidate — for self-hosted
- * single-tenant instances this is the only server, so the mapping is
- * 1:1. If the admin has no servers yet, we render a friendly empty
- * state pointing at the invites / members pages.
+ * Community Settings → Overview: what this community is called and looks
+ * like, its size, and what administrators did last.
  *
  * Instance admin only (it carries the instance logo and the default
- * language); anyone else gets a
- * 404 from the guard (lib/admin-access.ts).
+ * language); anyone else gets a 404 from the guard (lib/admin-access.ts).
  */
 export default async function CommunitySettingsOverviewPage() {
   const access = await requireAdminSection('overview');
   const t = await getTranslator();
-  const setup = await getInstanceSetupStatus(getDb());
   const db = getDb();
-  const language = await getDefaultLocaleAdminView({ fresh: true });
+  const [setup, language] = await Promise.all([getInstanceSetupStatus(db), getDefaultLocaleAdminView({ fresh: true })]);
+  const serverId = access.server?.id;
 
-  let stats: Stats | null = null;
-  let recentAudit: { id: string; action: string; actorLabel: string; createdAt: Date }[] = [];
+  const summary = await (async () => {
+    if (!serverId) return null;
+    const [members, channels, invites, owner] = await Promise.all([
+      listMembersForServer(db, serverId),
+      listChannelsForServer(db, serverId, { limit: 100 }),
+      listInvitesForServer(db, serverId),
+      setup.ownerUserId ? getUserById(db, setup.ownerUserId) : null,
+    ]);
+    return { members, channels, invites, owner, recent: await recentActions(serverId) };
+  })().catch(() => null);
 
-  if (access.userId) {
-    try {
-      const firstServer = access.server;
-      if (firstServer) {
-        const [members, channels, invites, audit] = await Promise.all([
-          listMembersForServer(db, firstServer.id),
-          listChannelsForServer(db, firstServer.id, { limit: 100 }),
-          listInvitesForServer(db, firstServer.id),
-          listAuditLogsForServer(db, firstServer.id, { limit: 5 }),
-        ]);
-        stats = {
-          members: members.length,
-          textChannels: channels.filter((c) => c.type === 'text').length,
-          voiceChannels: channels.filter((c) => c.type === 'voice').length,
-          invites: invites.length,
-          ownerDisplayName: setup.ownerUserId
-            ? (await getUserById(db, setup.ownerUserId))?.displayName ?? null
-            : null,
-          serverName: firstServer.name,
-        };
-        recentAudit = audit.map((row) => ({
-          id: row.id,
-          action: row.action,
-          actorLabel: row.actorUserId ?? t('adminSettings.overview.system'),
-          createdAt: row.createdAt,
-        }));
-      }
-    } catch {
-      // DB may be unavailable in dev — keep stats null so the page still
-      // renders the empty state.
-    }
-  }
+  const count = (type: string) => summary?.channels.filter((channel) => channel.type === type).length ?? 0;
 
   return (
     <SettingsShell scope="community" sections={access.sections}>
-      <OverviewBody
-        t={t}
-        instanceName={setup.instanceName}
-        instanceLogoUrl={setup.instanceLogoUrl}
-        stats={stats}
-        recentAudit={recentAudit}
-        language={language}
+      <PageHeader
+        title={t('adminSettings.overview.title')}
+        description={access.server?.name ?? setup.instanceName}
+        actions={
+          <Link href="/admin/settings/invites" className={buttonClass('primary', 'sm')}>
+            <span className="material-symbols-outlined text-[18px]" aria-hidden>
+              person_add
+            </span>
+            {t('adminSettings.overview.action.inviteTitle')}
+          </Link>
+        }
       />
-    </SettingsShell>
-  );
-}
 
-function OverviewBody({
-  t,
-  instanceName,
-  instanceLogoUrl,
-  stats,
-  recentAudit,
-  language,
-}: {
-  t: Translator;
-  instanceName: string;
-  instanceLogoUrl: string | null;
-  stats: Stats | null;
-  recentAudit: { id: string; action: string; actorLabel: string; createdAt: Date }[];
-  language: DefaultLocaleAdminView;
-}) {
-  return (
-    <section className="grid gap-8">
-      <header>
-        <h1 className="text-2xl font-semibold text-text-primary">{t('adminSettings.overview.title')}</h1>
-        <p className="mt-1 text-sm text-text-secondary">
-          {rich(t('adminSettings.overview.subtitle'), { name: <span className="font-medium text-text-primary">{instanceName}</span> })}
-        </p>
-      </header>
-
-      <section className="rounded-xl border border-border-subtle bg-surface/80 backdrop-blur-sm p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border-subtle pb-4 mb-6">
-          <div className="flex items-center gap-4">
-            <div className="size-16 rounded-lg bg-surface-raised border border-border-subtle flex items-center justify-center">
-              <span
-                className="material-symbols-outlined text-3xl text-primary"
-                style={{ fontVariationSettings: "'FILL' 0" }}
-              >
-                sports_esports
-              </span>
-            </div>
-            <div>
-              <h2 className="text-body-lg font-medium text-text-primary">
-                {stats?.serverName ?? instanceName}
-              </h2>
-              <p className="font-label-sm text-text-muted mt-1">{t('adminSettings.overview.selfHosted')}</p>
-            </div>
-          </div>
-          <a
-            href="/admin/settings/members"
-            className="rounded-lg border border-border-strong px-4 py-2 font-label-sm text-text-secondary hover:bg-surface-raised transition-colors"
-          >
-            {t('adminSettings.overview.manageMembers')}
-          </a>
-        </div>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
-          <Stat label={t('adminSettings.overview.stat.owner')} value={stats?.ownerDisplayName ?? '—'} />
-          <Stat label={t('adminSettings.overview.stat.members')} value={stats ? String(stats.members) : '—'} />
-          <Stat
-            label={t('adminSettings.overview.stat.channels')}
-            value={
-              stats
-                ? t('adminSettings.overview.stat.channelsValue', {
-                    text: stats.textChannels,
-                    voice: stats.voiceChannels,
-                  })
-                : '—'
-            }
+      {summary ? (
+        <div className="mb-9">
+          <Stats
+            items={[
+              { label: t('adminSettings.overview.stat.members'), value: summary.members.length.toLocaleString(t.locale) },
+              { label: t('adminSettings.overview.stat.textChannels'), value: count('text').toLocaleString(t.locale) },
+              { label: t('adminSettings.overview.stat.voiceChannels'), value: count('voice').toLocaleString(t.locale) },
+              { label: t('adminSettings.overview.stat.invites'), value: summary.invites.length.toLocaleString(t.locale) },
+              { label: t('adminSettings.overview.stat.owner'), value: summary.owner?.displayName ?? '—' },
+            ]}
           />
-          <Stat label={t('adminSettings.overview.stat.invites')} value={stats ? String(stats.invites) : '—'} />
         </div>
-      </section>
+      ) : serverId ? (
+        <Notice tone="danger" className="mb-9">
+          {t('adminSettings.overview.loadFailed')}
+        </Notice>
+      ) : null}
 
-      <InstanceLogoCard initialLogoUrl={instanceLogoUrl} />
-
+      <InstanceLogoCard initialLogoUrl={setup.instanceLogoUrl} />
       <DefaultLanguageCard initial={language} />
 
-      <section>
-        <h3 className="font-label-sm text-text-muted uppercase tracking-wider mb-4">
-          {t('adminSettings.overview.quickActions')}
-        </h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <QuickAction
-            href="/admin/settings/invites"
-            icon="person_add"
-            title={t('adminSettings.overview.action.inviteTitle')}
-            hint={t('adminSettings.overview.action.inviteHint')}
-          />
-          <QuickAction
-            href="/admin/settings/members"
-            icon="manage_accounts"
-            title={t('adminSettings.overview.manageMembers')}
-            hint={t('adminSettings.overview.action.membersHint')}
-          />
-          <QuickAction
-            href="/admin/settings/channels"
-            icon="add_circle"
-            title={t('adminSettings.overview.action.channelTitle')}
-            hint={t('adminSettings.overview.action.channelHint')}
-          />
-          <QuickAction
-            href="/admin/audit"
-            icon="history"
-            title={t('adminSettings.overview.action.auditTitle')}
-            hint={t('adminSettings.overview.action.auditHint')}
-          />
-        </div>
-      </section>
-
-      <section>
-        <h3 className="font-label-sm text-text-muted uppercase tracking-wider mb-4">
-          {t('adminSettings.overview.recentActivity')}
-        </h3>
-        <div className="bg-surface-raised rounded-xl border border-border-subtle overflow-hidden">
-          {recentAudit.length === 0 ? (
-            <p className="p-4 text-sm text-text-muted">{t('adminSettings.overview.recentEmpty')}</p>
-          ) : (
-            <ul className="divide-y divide-border-subtle">
-              {recentAudit.map((row) => (
-                <li key={row.id} className="p-4 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="material-symbols-outlined text-text-muted text-[18px]">history</span>
-                    <p className="font-label-sm text-text-secondary truncate">
-                      <span className="text-text-primary font-medium">{row.actorLabel}</span>{' '}
-                      · {actionText(t, row.action)}
-                    </p>
-                  </div>
-                  <span className="text-xs text-text-muted shrink-0">{relativeTime(t, row.createdAt)}</span>
+      <Section
+        title={t('adminSettings.overview.recentActivity')}
+        actions={
+          access.sections.includes('audit') ? (
+            <Link href="/admin/audit" className={buttonClass('ghost', 'sm')}>
+              {t('adminSettings.overview.action.auditTitle')}
+            </Link>
+          ) : null
+        }
+      >
+        {summary && summary.recent.length > 0 ? (
+          <ul className="divide-y divide-border-subtle">
+            {summary.recent.map((row) => {
+              const labelKey = auditActionLabelKey(row.action);
+              return (
+                <li key={row.id} className="flex items-baseline justify-between gap-4 py-2.5 text-sm">
+                  <p className="min-w-0 text-text-secondary">
+                    <span className="font-medium text-text-primary">
+                      {row.actor ?? t(row.hasActor ? 'adminSettings.overview.formerMember' : 'adminSettings.overview.system')}
+                    </span>
+                    {' · '}
+                    {labelKey ? t(labelKey) : row.action}
+                  </p>
+                  <time
+                    dateTime={row.createdAt.toISOString()}
+                    className="flex-none text-[0.8125rem] tabular-nums text-text-muted"
+                  >
+                    {relativeTime(row.createdAt, t.locale)}
+                  </time>
                 </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </section>
-
-      <section className="rounded-lg bg-surface-container-low border border-border-subtle p-4 flex gap-3">
-        <span className="material-symbols-outlined text-text-muted text-[20px] shrink-0">info</span>
-        <p className="text-xs text-text-muted leading-relaxed">{t('adminSettings.overview.footer')}</p>
-      </section>
-    </section>
+              );
+            })}
+          </ul>
+        ) : (
+          <EmptyState icon="history" title={t('adminSettings.overview.recentEmpty')} />
+        )}
+      </Section>
+    </SettingsShell>
   );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="space-y-1">
-      <p className="text-[10px] uppercase tracking-wider text-text-muted">{label}</p>
-      <p className="font-label-sm text-text-primary">{value}</p>
-    </div>
-  );
-}
-
-function QuickAction({
-  href,
-  icon,
-  title,
-  hint,
-}: {
-  href: string;
-  icon: string;
-  title: string;
-  hint: string;
-}) {
-  return (
-    <a
-      href={href}
-      className="flex flex-col items-start p-4 rounded-xl bg-surface-raised border border-border-subtle hover:bg-surface-container transition-colors text-left"
-    >
-      <span className="material-symbols-outlined text-primary mb-2">{icon}</span>
-      <span className="font-label-sm text-text-primary font-medium">{title}</span>
-      <span className="text-xs text-text-muted">{hint}</span>
-    </a>
-  );
-}
-
-/** An audit action as a phrase; unknown actions show their identifier. */
-function actionText(t: Translator, action: string): string {
-  const key = auditActionLabelKey(action);
-  return key ? t(key) : action;
-}
-
-function relativeTime(t: Translator, date: Date): string {
-  const ms = Date.now() - date.getTime();
-  const seconds = Math.floor(ms / 1000);
-  if (seconds < 60) return t('adminSettings.overview.ago.seconds', { count: seconds });
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return t('adminSettings.overview.ago.minutes', { count: minutes });
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return t('adminSettings.overview.ago.hours', { count: hours });
-  const days = Math.floor(hours / 24);
-  if (days < 7) return t('adminSettings.overview.ago.days', { count: days });
-  return date.toLocaleDateString(t.locale);
 }

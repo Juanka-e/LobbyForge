@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { LOBBYFORGE_REPO, formatStarCount, getRepoStats } from '@/lib/github-repo';
 import type { HubViewer } from '@/lib/hub-viewer';
+import { isOfficialDeployment } from '@/lib/deployment-mode';
 import { getTranslator } from '@/lib/i18n/server';
 import AccountMenu from './AccountMenu';
 import { HubLogo } from './HubLogo';
@@ -28,7 +29,10 @@ export default async function HubNav({ viewer }: { viewer: HubViewer | null }) {
   const t = await getTranslator();
   const signedIn = viewer !== null;
   const label = t('hub.nav.label');
-  const links: HubNavLink[] = signedIn
+  // A self-hosted instance has no hub home and no community directory:
+  // those addresses only redirect to its lobby.
+  const official = isOfficialDeployment();
+  const allLinks: HubNavLink[] = signedIn
     ? [
         { kind: 'internal', href: '/home', label: t('hub.nav.home') },
         { kind: 'internal', href: '/discover', label: t('hub.nav.communities') },
@@ -42,6 +46,7 @@ export default async function HubNav({ viewer }: { viewer: HubViewer | null }) {
         { kind: 'internal', href: '/download', label: t('hub.nav.download') },
         { kind: 'internal', href: '/developers', label: t('hub.nav.developers') },
       ];
+  const links = official ? allLinks : allLinks.filter((link) => link.href !== '/home' && link.href !== '/discover');
   const stats = signedIn ? null : await getRepoStats();
 
   return (
@@ -54,7 +59,7 @@ export default async function HubNav({ viewer }: { viewer: HubViewer | null }) {
       </a>
       <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 px-5 sm:px-8 lg:h-[76px] xl:px-16">
         <div className="flex min-w-0 items-center gap-10">
-          <HubLogo href={signedIn ? '/home' : '/landing'} />
+          <HubLogo href={!official ? '/lobby' : signedIn ? '/home' : '/landing'} />
           {signedIn ? <HubNavLinks links={links} label={label} variant="pill" className="hidden lg:block" /> : null}
         </div>
         {signedIn ? null : <HubNavLinks links={links} label={label} variant="plain" className="hidden lg:block" />}

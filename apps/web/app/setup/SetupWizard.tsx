@@ -4,8 +4,12 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { I18nProvider, useT } from '@/lib/i18n/client';
 import type { LocaleInfo, Messages } from '@/lib/i18n/core';
 import { serializeLocaleCookie } from '@/lib/i18n/locale-cookie';
-import { initialOf } from '@/lib/initial';
-import { rich } from '@/lib/i18n/rich';
+import AuthPanel from '@/components/AuthPanel';
+import { Button } from '@/components/ui/Button';
+import { Checkbox, Field, Radio, RadioMark, TextArea, TextInput, nextChoice } from '@/components/ui/Controls';
+import { Badge, Notice } from '@/components/ui/Page';
+import { FOCUS_RING, buttonClass, hintClass, labelClass, sectionTitleClass } from '@/components/ui/styles';
+import { reportFormValidity } from '@/components/captcha/form-validity';
 
 type Step = 'language' | 'name' | 'owner' | 'access' | 'seo' | 'review';
 
@@ -34,10 +38,6 @@ interface FormState {
   seoIndexingEnabled: boolean;
   seoTitle: string;
   seoDescription: string;
-  /** Register this instance in the official discovery directory. */
-  registerForDiscovery: boolean;
-  /** Short description for the discovery listing. */
-  discoveryDescription: string;
 }
 
 const ACCESS_OPTIONS: {
@@ -78,8 +78,6 @@ interface WizardProps {
   defaultInstanceName: string;
   defaultOwnerDisplayName: string;
   setupTokenRequired: boolean;
-  instanceId: string;
-  isOfficialHost: boolean;
 }
 
 /**
@@ -131,8 +129,6 @@ function WizardBody({
   defaultInstanceName,
   defaultOwnerDisplayName,
   setupTokenRequired,
-  instanceId,
-  isOfficialHost,
   languages,
   locale,
   onChooseLanguage,
@@ -155,13 +151,9 @@ function WizardBody({
     seoIndexingEnabled: false,
     seoTitle: '',
     seoDescription: '',
-    registerForDiscovery: false,
-    discoveryDescription: '',
   });
 
   const currentStep = STEPS[stepIndex]!;
-  // The discovery sentence carries a link in the middle; split the whole
-  // phrase around it so each language can place the link where it reads.
 
   const canAdvance = useMemo(() => {
     if (currentStep.id === 'name') {
@@ -179,8 +171,13 @@ function WizardBody({
     setForm((current) => ({ ...current, [key]: value }));
   }
 
-  function next() {
-    if (!canAdvance) return;
+  function next(formElement: HTMLFormElement | null) {
+    // The browser points at the field that is missing or too short.
+    if (formElement && !reportFormValidity(formElement)) return;
+    if (!canAdvance) {
+      setError(t('auth.setup.checkFields'));
+      return;
+    }
     setError(null);
     setStepIndex((i) => Math.min(STEPS.length - 1, i + 1));
   }
@@ -192,6 +189,11 @@ function WizardBody({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    // Enter in a field of an earlier step goes on; it must not finish setup.
+    if (stepIndex < STEPS.length - 1) {
+      next(event.currentTarget);
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
@@ -214,7 +216,9 @@ function WizardBody({
       });
       if (!res.ok) {
         const detail = await res.json().catch(() => ({}));
-        throw new Error(detail?.error ?? `HTTP ${res.status}`);
+        setError(typeof detail?.error === 'string' ? detail.error : t('auth.setup.failed'));
+        setSubmitting(false);
+        return;
       }
       // Upload the optional logo AFTER bootstrap (the endpoint needs the
       // owner session the setup response just set). Failure is non-fatal —
@@ -231,361 +235,295 @@ function WizardBody({
           // ignore — logo is cosmetic
         }
       }
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load: setup changed the cookies, language and name every layout was rendered with
       window.location.assign('/lobby');
-    } catch (err) {
-      setError((err as Error).message);
+    } catch {
+      setError(t('auth.setup.failed'));
       setSubmitting(false);
     }
   }
 
   return (
-    <section
-      lang={locale}
-      dir={dir}
-      className="w-full max-w-2xl rounded-lg border border-border-subtle bg-surface-raised shadow-lg overflow-hidden"
-    >
-      <header className="px-6 py-5 border-b border-border-subtle flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            {form.instanceLogoDataUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element -- data URL preview
-              <img
-                src={form.instanceLogoDataUrl}
-                alt=""
-                className="size-11 rounded-lg object-cover"
-              />
-            ) : (
-              <div className="size-11 rounded-lg bg-primary-container flex items-center justify-center font-bold text-on-primary-container">
-                {initialOf(form.instanceName, { locale: t.locale, fallback: 'L' })}
-              </div>
-            )}
-            <div className="min-w-0">
-              <p className="truncate text-xs uppercase tracking-wider text-text-muted">
-                {t('auth.setup.eyebrow')}
-              </p>
-              <h1 className="truncate text-balance text-lg font-semibold text-text-primary">
-                {form.instanceName || t('auth.setup.welcome')}
-              </h1>
+    <div lang={locale} dir={dir}>
+      <AuthPanel
+        wide
+        heading
+        eyebrow={t('auth.setup.eyebrow')}
+        name={form.instanceName.trim() || t('auth.setup.welcome')}
+        logoUrl={form.instanceLogoDataUrl}
+        locale={t.locale}
+      >
+        <form onSubmit={submit} noValidate className="grid gap-6">
+          <header>
+            <div className="mb-4 flex gap-1.5" aria-hidden>
+              {STEPS.map((step, index) => (
+                <span key={step.id} className={`h-1 flex-1 rounded-full ${index <= stepIndex ? 'bg-primary' : 'bg-surface-container-high'}`} />
+              ))}
             </div>
-          </div>
-          <p className="hidden sm:block text-xs text-text-muted font-label-xs">
-            {t('auth.setup.instanceIdLabel')}&nbsp;<span className="font-mono text-text-secondary">{instanceId}</span>
-          </p>
-        </div>
-        <ProgressBar stepIndex={stepIndex} />
-      </header>
+            <h2 className={sectionTitleClass}>
+              {t('auth.setup.stepHeading', {
+                current: stepIndex + 1,
+                total: STEPS.length,
+                label: t(currentStep.labelKey),
+              })}
+            </h2>
+            <p className="mt-0.5 text-sm leading-6 text-text-secondary">{t(currentStep.descriptionKey)}</p>
+          </header>
 
-      <form onSubmit={submit} className="px-6 py-6 flex flex-col gap-5">
-        <header className="flex flex-col gap-1">
-          <h2 className="text-base font-semibold text-text-primary">
-            {t('auth.setup.stepHeading', {
-              current: stepIndex + 1,
-              total: STEPS.length,
-              label: t(currentStep.labelKey),
-            })}
-          </h2>
-          <p className="text-sm text-text-secondary">{t(currentStep.descriptionKey)}</p>
-        </header>
+          {currentStep.id === 'language' ? (
+            <LanguageStep languages={languages} locale={locale} onChoose={onChooseLanguage} />
+          ) : null}
 
-        {currentStep.id === 'language' && (
-          <LanguageStep languages={languages} locale={locale} onChoose={onChooseLanguage} />
-        )}
-
-        {currentStep.id === 'name' && (
-          <div className="grid gap-4">
-          <Field label={t('auth.setup.instanceName.label')} hint={t('auth.setup.instanceName.hint')}>
-            <input
-              type="text"
-              required
-              minLength={2}
-              maxLength={80}
-              autoFocus
-              value={form.instanceName}
-              onChange={(e) => update('instanceName', e.target.value)}
-              className="w-full rounded-md border border-border-subtle bg-background px-3 py-2 text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
-              placeholder={t('auth.setup.instanceName.placeholder')}
-            />
-          </Field>
-          <Field
-            label={t('auth.setup.logo.label')}
-            hint={t('auth.setup.logo.hint')}
-          >
-            <div className="flex items-center gap-3">
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/gif,image/webp"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  if (file.size > 2 * 1024 * 1024) {
-                    setError(t('auth.setup.logo.tooLarge'));
-                    return;
-                  }
-                  const reader = new FileReader();
-                  reader.onload = () => update('instanceLogoDataUrl', String(reader.result));
-                  reader.onerror = () => setError(t('auth.setup.logo.readFailed'));
-                  reader.readAsDataURL(file);
+          {currentStep.id === 'name' ? (
+            <div className="grid gap-5">
+              <Field label={t('auth.setup.instanceName.label')} hint={t('auth.setup.instanceName.hint')}>
+                {(ids) => (
+                  <TextInput
+                    {...ids}
+                    large
+                    required
+                    minLength={2}
+                    maxLength={80}
+                    autoFocus
+                    value={form.instanceName}
+                    onChange={(event) => update('instanceName', event.target.value)}
+                  />
+                )}
+              </Field>
+              <LogoField
+                logo={form.instanceLogoDataUrl}
+                onChange={(logo) => {
+                  update('instanceLogoDataUrl', logo);
+                  setError(null);
                 }}
-                className="text-sm text-text-secondary file:mr-3 file:rounded-md file:border-0 file:bg-surface-container file:px-3 file:py-1.5 file:text-xs file:text-text-primary"
+                onError={setError}
               />
-              {form.instanceLogoDataUrl ? (
-                <button
-                  type="button"
-                  onClick={() => update('instanceLogoDataUrl', null)}
-                  className="text-xs text-text-muted underline"
-                >
-                  {t('auth.setup.logo.remove')}
-                </button>
+              {setupTokenRequired ? (
+                <Field label={t('auth.setup.token.label')} hint={t('auth.setup.token.hint')}>
+                  {(ids) => (
+                    <TextInput
+                      {...ids}
+                      large
+                      type="password"
+                      required
+                      minLength={16}
+                      maxLength={256}
+                      autoComplete="one-time-code"
+                      value={form.setupToken}
+                      onChange={(event) => update('setupToken', event.target.value)}
+                      className="font-mono"
+                    />
+                  )}
+                </Field>
               ) : null}
             </div>
-          </Field>
-          {setupTokenRequired ? (
-            <Field label={t('auth.setup.token.label')} hint={t('auth.setup.token.hint')}>
-              <input
-                type="password"
-                required
-                minLength={16}
-                maxLength={256}
-                autoComplete="one-time-code"
-                value={form.setupToken}
-                onChange={(e) => update('setupToken', e.target.value)}
-                className="w-full rounded-md border border-border-subtle bg-background px-3 py-2 font-mono text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
-                placeholder={t('auth.setup.token.placeholder')}
-              />
-            </Field>
           ) : null}
-          </div>
-        )}
 
-        {currentStep.id === 'owner' && (
-          <div className="grid gap-4">
-          <Field label={t('auth.setup.ownerName.label')} hint={t('auth.setup.ownerName.hint')}>
-            <input
-              type="text"
-              required
-              minLength={2}
-              maxLength={64}
-              autoFocus
-              value={form.ownerDisplayName}
-              onChange={(e) => update('ownerDisplayName', e.target.value)}
-              className="w-full rounded-md border border-border-subtle bg-background px-3 py-2 text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
-              placeholder="juanka"
-            />
-          </Field>
-          <Field label={t('auth.setup.ownerEmail.label')} hint={t('auth.setup.ownerEmail.hint')}>
-            <input
-              type="email"
-              required
-              maxLength={254}
-              autoComplete="email"
-              value={form.ownerEmail}
-              onChange={(e) => update('ownerEmail', e.target.value)}
-              className="w-full rounded-md border border-border-subtle bg-background px-3 py-2 text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
-              placeholder="owner@example.com"
-            />
-          </Field>
-          <Field label={t('auth.setup.ownerPassword.label')} hint={t('auth.setup.ownerPassword.hint')}>
-            <input
-              type="password"
-              required
-              minLength={12}
-              maxLength={128}
-              autoComplete="new-password"
-              value={form.ownerPassword}
-              onChange={(e) => update('ownerPassword', e.target.value)}
-              className="w-full rounded-md border border-border-subtle bg-background px-3 py-2 text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
-              placeholder={t('auth.setup.ownerPassword.placeholder')}
-            />
-          </Field>
-          </div>
-        )}
-
-        {currentStep.id === 'access' && (
-          <fieldset className="flex flex-col gap-3">
-            <legend className="text-sm font-medium text-text-primary">{t('auth.setup.access.legend')}</legend>
-            <div className="grid gap-2">
-              {ACCESS_OPTIONS.map((option) => {
-                const active = form.registrationMode === option.value;
-                return (
-                  <label
-                    key={option.value}
-                    className={`flex cursor-pointer flex-col gap-1 rounded-md border px-3 py-3 transition ${
-                      active
-                        ? 'border-primary bg-primary/10'
-                        : 'border-border-subtle bg-background hover:border-border-strong'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2 text-sm font-medium text-text-primary">
-                      <input
-                        type="radio"
-                        name="registrationMode"
-                        value={option.value}
-                        checked={active}
-                        onChange={() => update('registrationMode', option.value)}
-                        className="accent-primary"
-                      />
-                      {t(option.labelKey)}
-                    </span>
-                    <span className="pl-6 text-xs text-text-secondary">{t(option.descriptionKey)}</span>
-                  </label>
-                );
-              })}
-            </div>
-            <label className="mt-1 inline-flex items-center gap-2 text-sm text-text-secondary">
-              <input
-                type="checkbox"
-                checked={form.guestAccessEnabled}
-                disabled={form.registrationMode === 'closed'}
-                onChange={(e) => update('guestAccessEnabled', e.target.checked)}
-                className="accent-primary"
-              />
-              {t('auth.setup.access.allowGuests')}
-            </label>
-          </fieldset>
-        )}
-
-        {currentStep.id === 'seo' && (
-          <div className="flex flex-col gap-4">
-            {/* Privacy warning — prominently shown before the SEO toggle. */}
-            {!form.seoIndexingEnabled ? (
-              <div className="rounded-lg border border-success/30 bg-success/5 p-3 flex items-start gap-2">
-                <span className="material-symbols-outlined text-success text-[18px] mt-0.5">lock</span>
-                <div>
-                  <p className="text-sm font-medium text-success">{t('auth.setup.seo.blockedTitle')}</p>
-                  <p className="text-xs text-text-secondary mt-0.5">
-                    {t('auth.setup.seo.blockedBody')}
-                  </p>
-                </div>
-              </div>
-            ) : (
-              <div className="rounded-lg border border-tertiary/40 bg-tertiary/5 p-3 flex items-start gap-2">
-                <span className="material-symbols-outlined text-tertiary text-[18px] mt-0.5">warning</span>
-                <div>
-                  <p className="text-sm font-medium text-tertiary">{t('auth.setup.seo.onTitle')}</p>
-                  <p className="text-xs text-text-secondary mt-0.5">
-                    {t('auth.setup.seo.onBody')} <strong>{t('auth.setup.seo.onCacheWarning')}</strong>{' '}
-                    {t('auth.setup.seo.onScrapers')}
-                  </p>
-                </div>
-              </div>
-            )}
-            <label className="inline-flex items-center gap-2 text-sm text-text-primary">
-              <input
-                type="checkbox"
-                checked={form.seoIndexingEnabled}
-                onChange={(e) => update('seoIndexingEnabled', e.target.checked)}
-                className="accent-primary"
-              />
-              {t('auth.setup.seo.allowIndexing')}
-            </label>
-            <Field label={t('auth.setup.seo.titleLabel')} hint={t('auth.setup.seo.titleHint')}>
-              <input
-                type="text"
-                maxLength={70}
-                disabled={!form.seoIndexingEnabled}
-                value={form.seoTitle}
-                onChange={(e) => update('seoTitle', e.target.value)}
-                className="w-full rounded-md border border-border-subtle bg-background px-3 py-2 text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
-                placeholder={form.instanceName}
-              />
-            </Field>
-            <Field
-              label={t('auth.setup.seo.descriptionLabel')}
-              hint={t('auth.setup.seo.descriptionHint')}
-            >
-              <textarea
-                maxLength={160}
-                rows={3}
-                disabled={!form.seoIndexingEnabled}
-                value={form.seoDescription}
-                onChange={(e) => update('seoDescription', e.target.value)}
-                className="w-full rounded-md border border-border-subtle bg-background px-3 py-2 text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
-                placeholder={t('auth.setup.seo.descriptionPlaceholder')}
-              />
-            </Field>
-
-            {/* Discovery registration (official instance only) */}
-            {isOfficialHost ? (
-              <div className="mt-4 rounded-lg border border-border-subtle p-4 space-y-3">
-                <label className="flex items-start gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={form.registerForDiscovery}
-                    onChange={(e) => update('registerForDiscovery', e.target.checked)}
-                    className="accent-primary mt-0.5"
+          {currentStep.id === 'owner' ? (
+            <div className="grid gap-5">
+              <Field label={t('auth.setup.ownerName.label')} hint={t('auth.setup.ownerName.hint')}>
+                {(ids) => (
+                  <TextInput
+                    {...ids}
+                    large
+                    required
+                    minLength={2}
+                    maxLength={64}
+                    autoFocus
+                    autoComplete="nickname"
+                    value={form.ownerDisplayName}
+                    onChange={(event) => update('ownerDisplayName', event.target.value)}
                   />
-                  <div>
-                    <span className="text-sm font-medium text-text-primary">{t('auth.setup.discovery.optIn')}</span>
-                    <p className="text-xs text-text-secondary mt-0.5">
-                      {rich(t('auth.setup.discovery.body'), { link: <a href="/discover" className="text-primary hover:underline">{t('auth.setup.discovery.link')}</a> })}
-                    </p>
-                  </div>
-                </label>
-                {form.registerForDiscovery ? (
-                  <Field label={t('auth.setup.discovery.descriptionLabel')} hint={t('auth.setup.discovery.descriptionHint')}>
-                    <textarea
-                      maxLength={200}
-                      rows={2}
-                      value={form.discoveryDescription}
-                      onChange={(e) => update('discoveryDescription', e.target.value)}
-                      className="w-full rounded-md border border-border-subtle bg-background px-3 py-2 text-sm text-text-primary focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
-                      placeholder={t('auth.setup.discovery.descriptionPlaceholder')}
-                    />
-                  </Field>
-                ) : null}
+                )}
+              </Field>
+              <Field label={t('auth.setup.ownerEmail.label')} hint={t('auth.setup.ownerEmail.hint')}>
+                {(ids) => (
+                  <TextInput
+                    {...ids}
+                    large
+                    type="email"
+                    required
+                    maxLength={254}
+                    autoComplete="email"
+                    value={form.ownerEmail}
+                    onChange={(event) => update('ownerEmail', event.target.value)}
+                  />
+                )}
+              </Field>
+              <Field label={t('auth.setup.ownerPassword.label')} hint={t('auth.setup.ownerPassword.hint')}>
+                {(ids) => (
+                  <TextInput
+                    {...ids}
+                    large
+                    type="password"
+                    required
+                    minLength={12}
+                    maxLength={128}
+                    autoComplete="new-password"
+                    value={form.ownerPassword}
+                    onChange={(event) => update('ownerPassword', event.target.value)}
+                  />
+                )}
+              </Field>
+            </div>
+          ) : null}
+
+          {currentStep.id === 'access' ? (
+            <div className="grid gap-4">
+              <fieldset>
+                <legend className={labelClass}>{t('auth.setup.access.legend')}</legend>
+                {ACCESS_OPTIONS.map((option) => (
+                  <Radio
+                    key={option.value}
+                    name="registrationMode"
+                    value={option.value}
+                    checked={form.registrationMode === option.value}
+                    onSelect={() => update('registrationMode', option.value)}
+                    label={t(option.labelKey)}
+                    hint={t(option.descriptionKey)}
+                  />
+                ))}
+              </fieldset>
+              <div className="border-t border-border-subtle pt-3">
+                <Checkbox
+                  checked={form.guestAccessEnabled && form.registrationMode !== 'closed'}
+                  disabled={form.registrationMode === 'closed'}
+                  onChange={(checked) => update('guestAccessEnabled', checked)}
+                  label={t('auth.setup.access.allowGuests')}
+                  hint={t('auth.setup.access.allowGuestsHint')}
+                />
               </div>
-            ) : null}
-          </div>
-        )}
+            </div>
+          ) : null}
 
-        {currentStep.id === 'review' && (
-          <ReviewPanel form={form} languageName={languages.find((l) => l.info.code === locale)?.info.name ?? locale} />
-        )}
+          {currentStep.id === 'seo' ? (
+            <div className="grid gap-5">
+              <Checkbox
+                checked={form.seoIndexingEnabled}
+                onChange={(checked) => update('seoIndexingEnabled', checked)}
+                label={t('auth.setup.seo.allowIndexing')}
+                hint={form.seoIndexingEnabled ? undefined : t('auth.setup.seo.blockedBody')}
+              />
+              {form.seoIndexingEnabled ? (
+                <>
+                  <Notice tone="warning">{t('auth.setup.seo.onBody')}</Notice>
+                  <Field label={t('auth.setup.seo.titleLabel')} hint={t('auth.setup.seo.titleHint')}>
+                    {(ids) => (
+                      <TextInput
+                        {...ids}
+                        large
+                        maxLength={70}
+                        value={form.seoTitle}
+                        placeholder={form.instanceName}
+                        onChange={(event) => update('seoTitle', event.target.value)}
+                      />
+                    )}
+                  </Field>
+                  <Field label={t('auth.setup.seo.descriptionLabel')} hint={t('auth.setup.seo.descriptionHint')}>
+                    {(ids) => (
+                      <TextArea
+                        {...ids}
+                        maxLength={160}
+                        rows={3}
+                        value={form.seoDescription}
+                        onChange={(event) => update('seoDescription', event.target.value)}
+                      />
+                    )}
+                  </Field>
+                </>
+              ) : null}
+            </div>
+          ) : null}
 
-        {error && (
-          <p
-            role="alert"
-            className="rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger"
+          {currentStep.id === 'review' ? (
+            <ReviewPanel form={form} languageName={languages.find((l) => l.info.code === locale)?.info.name ?? locale} />
+          ) : null}
+
+          {error ? (
+            <Notice tone="danger" role="alert">
+              {error}
+            </Notice>
+          ) : null}
+
+          <footer className="flex items-center justify-between gap-3">
+            <Button variant="ghost" size="lg" onClick={back} disabled={submitting} className={stepIndex === 0 ? 'invisible' : ''}>
+              {t('auth.setup.back')}
+            </Button>
+            {/* Distinct keys: without them React reuses the Continue button as
+                the submit button, and in a real browser the click that opens
+                the review step turns into a submit before the review shows. */}
+            {stepIndex < STEPS.length - 1 ? (
+              <Button key="continue" variant="primary" size="lg" onClick={(event) => next(event.currentTarget.form)}>
+                {t('auth.setup.continue')}
+              </Button>
+            ) : (
+              <Button key="finish" type="submit" variant="primary" size="lg" disabled={submitting} aria-busy={submitting || undefined}>
+                {submitting ? t('auth.setup.finishing') : t('auth.setup.finish')}
+              </Button>
+            )}
+          </footer>
+        </form>
+      </AuthPanel>
+    </div>
+  );
+}
+
+const LOGO_MAX_BYTES = 2 * 1024 * 1024;
+
+function LogoField({
+  logo,
+  onChange,
+  onError,
+}: {
+  logo: string | null;
+  onChange: (logo: string | null) => void;
+  onError: (message: string) => void;
+}) {
+  const t = useT();
+  return (
+    <Field label={t('auth.setup.logo.label')} hint={t('auth.setup.logo.hint')}>
+      {(ids) => (
+        <div className="flex flex-wrap items-center gap-2">
+          {/* The input itself stays focusable; its label is the button. */}
+          <label
+            className={buttonClass(
+              'secondary',
+              'md',
+              'cursor-pointer focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-primary'
+            )}
           >
-            {error}
-          </p>
-        )}
-
-        <footer className="flex items-center justify-between gap-3 pt-2">
-          <button
-            type="button"
-            onClick={back}
-            disabled={stepIndex === 0 || submitting}
-            className="rounded-md px-3 py-2 text-sm text-text-secondary hover:bg-surface-variant/40 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            {t('auth.setup.back')}
-          </button>
-          {/* Distinct keys: without them React reuses the Continue button as
-              the submit button, and in a real browser the click that opens
-              the review step turns into a submit before the review shows. */}
-          {stepIndex < STEPS.length - 1 ? (
-            <button
-              key="continue"
-              type="button"
-              onClick={next}
-              disabled={!canAdvance}
-              className="rounded-md bg-primary-container px-4 py-2 text-sm font-semibold text-on-primary-container hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {t('auth.setup.continue')}
-            </button>
-          ) : (
-            <button
-              key="finish"
-              type="submit"
-              disabled={submitting}
-              className="rounded-md bg-primary-container px-4 py-2 text-sm font-semibold text-on-primary-container hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {submitting ? t('auth.setup.finishing') : t('auth.setup.finish')}
-            </button>
-          )}
-        </footer>
-      </form>
-    </section>
+            <span className="material-symbols-outlined text-[20px]" aria-hidden>
+              add_photo_alternate
+            </span>
+            {logo ? t('auth.setup.logo.replace') : t('auth.setup.logo.choose')}
+            <input
+              {...ids}
+              type="file"
+              accept="image/png,image/jpeg,image/gif,image/webp"
+              className="sr-only"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (!file) return;
+                if (file.size > LOGO_MAX_BYTES) {
+                  onError(t('auth.setup.logo.tooLarge'));
+                  return;
+                }
+                const reader = new FileReader();
+                reader.onload = () => onChange(String(reader.result));
+                reader.onerror = () => onError(t('auth.setup.logo.readFailed'));
+                reader.readAsDataURL(file);
+              }}
+            />
+          </label>
+          {logo ? (
+            <Button variant="ghost" onClick={() => onChange(null)}>
+              {t('auth.setup.logo.remove')}
+            </Button>
+          ) : null}
+        </div>
+      )}
+    </Field>
   );
 }
 
@@ -605,13 +543,9 @@ function LanguageStep({
 }) {
   const t = useT();
   return (
-    <div className="flex flex-col gap-2">
-      <div
-        role="radiogroup"
-        aria-label={t('auth.setup.language.legend')}
-        className="overflow-hidden rounded-md border border-border-subtle bg-background"
-      >
-        {languages.map(({ info }) => {
+    <div>
+      <div role="radiogroup" aria-label={t('auth.setup.language.legend')} className="grid gap-1 sm:grid-cols-2">
+        {languages.map(({ info }, index) => {
           const selected = info.code === locale;
           return (
             <button
@@ -619,104 +553,41 @@ function LanguageStep({
               type="button"
               role="radio"
               aria-checked={selected}
+              tabIndex={selected ? 0 : -1}
               lang={info.code}
               dir={info.dir}
               onClick={() => onChoose(info.code)}
-              className={`flex w-full items-center gap-3 border-b border-border-subtle px-4 py-2.5 text-left last:border-b-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${
-                selected ? 'bg-primary/10 text-text-primary' : 'text-text-secondary hover:bg-surface-container hover:text-text-primary'
-              }`}
+              onKeyDown={(event) => {
+                const next = nextChoice(event, index, languages.length);
+                if (next === null) return;
+                event.preventDefault();
+                onChoose(languages[next]!.info.code);
+                event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
+              }}
+              className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors duration-150 ${
+                selected ? 'bg-primary/10' : 'hover:bg-surface-container'
+              } ${FOCUS_RING}`}
             >
-              <span
-                aria-hidden
-                className={`grid size-4 flex-shrink-0 place-items-center rounded-full border ${
-                  selected ? 'border-primary' : 'border-border-subtle'
-                }`}
-              >
-                {selected ? <span className="size-2 rounded-full bg-primary" /> : null}
-              </span>
+              <RadioMark selected={selected} />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium">{info.name}</span>
+                <span className={`block truncate ${labelClass}`}>{info.name}</span>
                 {info.englishName && info.englishName !== info.name ? (
-                  <span className="block truncate text-xs text-text-muted" lang="en" dir="ltr">
+                  <span className={`block truncate ${hintClass}`} lang="en" dir="ltr">
                     {info.englishName}
                   </span>
                 ) : null}
               </span>
               {info.status === 'partial' ? (
-                <span
-                  className="flex-shrink-0 rounded border border-border-subtle px-1.5 py-0.5 text-[11px] text-text-muted"
-                  lang={locale}
-                >
-                  {t('auth.setup.language.partial')}
+                <span className="flex-none" lang={locale}>
+                  <Badge>{t('auth.setup.language.partial')}</Badge>
                 </span>
               ) : null}
             </button>
           );
         })}
       </div>
-      <p className="text-xs text-text-muted">{t('auth.setup.language.hint')}</p>
+      <p className={`mt-3 text-pretty ${hintClass}`}>{t('auth.setup.language.hint')}</p>
     </div>
-  );
-}
-
-function Field({
-  label,
-  hint,
-  children,
-}: {
-  label: string;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <label className="flex flex-col gap-1">
-      <span className="text-sm font-medium text-text-primary">{label}</span>
-      {children}
-      {hint && <span className="text-xs text-text-muted">{hint}</span>}
-    </label>
-  );
-}
-
-function ProgressBar({ stepIndex }: { stepIndex: number }) {
-  const t = useT();
-  return (
-    <ol className="flex items-center gap-2" aria-label={t('auth.setup.progressLabel')}>
-      {STEPS.map((step, index) => {
-        const state =
-          index < stepIndex ? 'done' : index === stepIndex ? 'current' : 'pending';
-        return (
-          <li key={step.id} className="flex flex-1 items-center gap-2 min-w-0">
-            <span
-              aria-hidden
-              className={`flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${
-                state === 'done'
-                  ? 'bg-success text-on-primary-container'
-                  : state === 'current'
-                    ? 'bg-primary-container text-on-primary-container'
-                    : 'border border-border-subtle bg-background text-text-muted'
-              }`}
-            >
-              {index + 1}
-            </span>
-            <span
-              className={`truncate text-xs ${
-                state === 'pending' ? 'text-text-muted' : 'text-text-secondary'
-              }`}
-            >
-              {t(step.labelKey)}
-            </span>
-            {index < STEPS.length - 1 && (
-              <span
-                aria-hidden
-                className={`mx-1 h-px flex-1 ${
-                  state === 'done' ? 'bg-success/60' : 'bg-border-subtle'
-                }`}
-              />
-            )}
-          </li>
-        );
-      })}
-    </ol>
   );
 }
 
@@ -741,16 +612,20 @@ function ReviewPanel({ form, languageName }: { form: FormState; languageName: st
       label: t('auth.setup.review.searchIndexing'),
       value: onOff(form.seoIndexingEnabled),
     },
-    { label: t('auth.setup.review.seoTitle'), value: form.seoTitle.trim() || '—' },
-    { label: t('auth.setup.review.seoDescription'), value: form.seoDescription.trim() || '—' },
+    ...(form.seoIndexingEnabled
+      ? [
+          { label: t('auth.setup.review.seoTitle'), value: form.seoTitle.trim() || form.instanceName.trim() },
+          { label: t('auth.setup.review.seoDescription'), value: form.seoDescription.trim() || '—' },
+        ]
+      : []),
   ];
 
   return (
-    <dl className="grid gap-2 rounded-md border border-border-subtle bg-background px-4 py-3">
+    <dl className="divide-y divide-border-subtle border-y border-border-subtle">
       {rows.map((row) => (
-        <div key={row.label} className="flex items-baseline justify-between gap-3">
-          <dt className="text-xs uppercase tracking-wider text-text-muted">{row.label}</dt>
-          <dd className="truncate text-sm text-text-primary">{row.value}</dd>
+        <div key={row.label} className="flex items-baseline justify-between gap-4 py-2.5">
+          <dt className="flex-none text-sm text-text-secondary">{row.label}</dt>
+          <dd className="min-w-0 break-words text-right text-sm font-medium text-text-primary">{row.value}</dd>
         </div>
       ))}
     </dl>

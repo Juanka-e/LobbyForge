@@ -8,7 +8,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { I18nProvider } from '@/lib/i18n/client';
 import { providerPropsFor } from '@/lib/i18n/catalogue';
-import ServerSettingsClient, { visibleTabs, type ServerSettingsViewer } from '../ServerSettingsClient';
+import ServerSettingsClient, {
+  policyNeedsApproval,
+  signUpOf,
+  visibleTabs,
+  withApproval,
+  withSignUp, type ServerSettingsViewer } from '../ServerSettingsClient';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ replace: vi.fn(), push: vi.fn() }) }));
 
@@ -30,12 +35,21 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
   const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
   if (url === `/api/servers/${SERVER}`) return json({ server: { id: SERVER, name: 'Night Owls', ownerUserId: OWNER } });
   if (url.endsWith('/channels')) return json({ channels: [{ id: 'c1', serverId: SERVER, name: 'general', type: 'text', position: 0, topic: null }] });
+  // Ids and roles come from /members, names from /lobby-members.
+  if (url.endsWith('/lobby-members'))
+    return json({
+      members: [
+        { id: OWNER, name: 'Olivia', avatarUrl: null },
+        { id: ME, name: 'Me', avatarUrl: null },
+        { id: ADA, name: 'Ada', avatarUrl: null },
+      ],
+    });
   if (url.endsWith('/members'))
     return json({
       members: [
-        { userId: OWNER, displayName: 'Olivia', isOwner: true, roleId: null },
-        { userId: ME, displayName: 'Me', isOwner: false, roleId: null },
-        { userId: ADA, displayName: 'Ada', isOwner: false, roleId: null },
+        { userId: OWNER, isOwner: true, roleId: null },
+        { userId: ME, isOwner: false, roleId: null },
+        { userId: ADA, isOwner: false, roleId: null },
       ],
     });
   if (url.endsWith('/roles')) return json({ roles: [] });
@@ -200,9 +214,9 @@ describe('roles', () => {
         if (url.endsWith('/members'))
           return json({
             members: [
-              { userId: OWNER, displayName: 'Olivia', isOwner: true, roleId: null, roleIds: [] },
-              { userId: ME, displayName: 'Me', isOwner: false, roleId: 'r-mod', roleIds: ['r-everyone', 'r-vip', 'r-mod'] },
-              { userId: ADA, displayName: 'Ada', isOwner: false, roleId: 'r-vip', roleIds: ['r-everyone', 'r-vip'] },
+              { userId: OWNER, isOwner: true, roleId: null, roleIds: [] },
+              { userId: ME, isOwner: false, roleId: 'r-mod', roleIds: ['r-everyone', 'r-vip', 'r-mod'] },
+              { userId: ADA, isOwner: false, roleId: 'r-vip', roleIds: ['r-everyone', 'r-vip'] },
             ],
           });
         if (url.endsWith('/roles'))
@@ -223,5 +237,40 @@ describe('roles', () => {
     expect(await countOf('Moderator')).toBe('1');
     expect(await countOf('VIP')).toBe('2');
     expect(await countOf('@everyone')).toBe('3');
+  });
+});
+
+describe('access policy', () => {
+  const open = {
+    joinPolicy: 'public_self_register',
+    externalIdentity: 'off',
+    localAccount: 'allow_local_email_password',
+    accountLinking: 'allow_link',
+    requireApprovalForFirstJoin: false,
+    updatedAt: null,
+  } as const;
+
+  it('reads what the server acts on out of the stored fields', () => {
+    expect(signUpOf(open)).toBe('open');
+    expect(signUpOf({ ...open, joinPolicy: 'guest_allowed' })).toBe('invite');
+    expect(signUpOf({ ...open, localAccount: 'guest_only_invites' })).toBe('closed');
+    expect(policyNeedsApproval(open)).toBe(false);
+    expect(policyNeedsApproval({ ...open, joinPolicy: 'public_with_approval' })).toBe(true);
+    expect(policyNeedsApproval({ ...open, accountLinking: 'require_admin_approval_first_join' })).toBe(true);
+  });
+
+  it('turns approval off in every field that asks for it', () => {
+    const all = { ...open, joinPolicy: 'public_with_approval', accountLinking: 'require_admin_approval_first_join', requireApprovalForFirstJoin: true } as const;
+    const off = withApproval(all, false);
+    expect(policyNeedsApproval(off)).toBe(false);
+    expect(signUpOf(off)).toBe('open');
+  });
+
+  it('keeps approval on when only the sign-up choice changes', () => {
+    const next = withSignUp({ ...open, joinPolicy: 'public_with_approval' }, 'invite');
+    expect(signUpOf(next)).toBe('invite');
+    expect(policyNeedsApproval(next)).toBe(true);
+    expect(signUpOf(withSignUp(next, 'closed'))).toBe('closed');
+    expect(signUpOf(withSignUp(withSignUp(next, 'closed'), 'open'))).toBe('open');
   });
 });

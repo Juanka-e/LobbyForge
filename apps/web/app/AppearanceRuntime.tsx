@@ -1,160 +1,80 @@
 'use client';
 
-import { useEffect } from 'react';
-import { deriveAccent } from '@/lib/accent';
-
-type ThemeChoice = 'dark' | 'dim' | 'light' | 'system';
-type Density = 'comfortable' | 'compact';
-
-type AppearanceExtra = {
-  accent: string;
-  density: Density;
-  compactMessageSpacing: boolean;
-  showAvatarsInChat: boolean;
-  hideEmptyChannels: boolean;
-};
-
-type SettingsResponse = {
-  settings?: {
-    theme?: string;
-  };
-};
-
-const APPEARANCE_STORAGE_KEY = 'lf-appearance';
-const DEFAULT_EXTRA: AppearanceExtra = {
-  accent: '#8FB8FF',
-  density: 'comfortable',
-  compactMessageSpacing: false,
-  showAvatarsInChat: true,
-  hideEmptyChannels: false,
-};
-
-function normalizeHex(value: unknown): string {
-  if (typeof value !== 'string') return DEFAULT_EXTRA.accent;
-  const trimmed = value.trim().toUpperCase().replace(/^#/, '');
-  return /^[0-9A-F]{6}$/.test(trimmed) ? `#${trimmed}` : DEFAULT_EXTRA.accent;
-}
-
-function coerceTheme(value: unknown): ThemeChoice {
-  if (value === 'dark' || value === 'dim' || value === 'light' || value === 'system') {
-    return value;
-  }
-  return 'dark';
-}
-
-function resolveTheme(theme: ThemeChoice): Exclude<ThemeChoice, 'system'> {
-  if (theme !== 'system') return theme;
-  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-}
-
-function loadExtra(): AppearanceExtra {
-  try {
-    const raw = window.localStorage.getItem(APPEARANCE_STORAGE_KEY);
-    if (!raw) return DEFAULT_EXTRA;
-    const parsed = JSON.parse(raw) as Partial<AppearanceExtra>;
-    return {
-      accent: normalizeHex(parsed.accent),
-      density: parsed.density === 'compact' ? 'compact' : 'comfortable',
-      compactMessageSpacing:
-        typeof parsed.compactMessageSpacing === 'boolean'
-          ? parsed.compactMessageSpacing
-          : DEFAULT_EXTRA.compactMessageSpacing,
-      showAvatarsInChat:
-        typeof parsed.showAvatarsInChat === 'boolean'
-          ? parsed.showAvatarsInChat
-          : DEFAULT_EXTRA.showAvatarsInChat,
-      hideEmptyChannels:
-        typeof parsed.hideEmptyChannels === 'boolean'
-          ? parsed.hideEmptyChannels
-          : DEFAULT_EXTRA.hideEmptyChannels,
-    };
-  } catch {
-    return DEFAULT_EXTRA;
-  }
-}
+import { useEffect, useLayoutEffect } from 'react';
+import { applyAccessibility, CONTRAST_QUERY, loadAccessibility, MOTION_QUERY } from '@/lib/accessibility-prefs';
+import {
+  applyAppearanceExtra,
+  applyAppearanceTheme,
+  coerceTheme,
+  loadAppearance,
+  loadRememberedTheme,
+  rememberTheme,
+} from '@/lib/appearance';
 
 /**
- * The accent the user PICKED, remembered so a theme switch can re-derive
- * from it rather than from the already-adapted value (which would
- * darken a little further on every switch).
+ * Applies the viewer's look on every page: the accent, density and
+ * accessibility choices this browser keeps, and the account's theme — at
+ * once from the last visit, then confirmed by the account. Signed out, the
+ * browser keeps the theme it had; a first-time visitor sees the dark one.
  */
-let preferredAccent = DEFAULT_EXTRA.accent;
-
-/**
- * Write the accent, adapted to the theme that is active right now.
- *
- * The accent is an inline custom property, so it beats every
- * `.lf-theme-*` rule — a light theme cannot declare its own. Rather
- * than fight the preference, honour it and make it readable: see
- * `deriveAccent`.
- */
-function applyAccent(): void {
-  const root = document.documentElement;
-  const theme = root.classList.contains('lf-theme-light')
-    ? 'light'
-    : root.classList.contains('lf-theme-dim')
-      ? 'dim'
-      : 'dark';
-  const { accent, onAccent } = deriveAccent(preferredAccent, theme);
-  root.style.setProperty('--lf-user-accent', accent);
-  root.style.setProperty('--lf-on-accent', onAccent);
-  root.style.setProperty('--lf-on-accent-container', onAccent);
-}
-
-export function applyAppearanceTheme(theme: ThemeChoice): void {
-  const root = document.documentElement;
-  const resolved = resolveTheme(theme);
-  root.classList.toggle('dark', resolved !== 'light');
-  root.classList.toggle('lf-theme-dark', resolved === 'dark');
-  root.classList.toggle('lf-theme-dim', resolved === 'dim');
-  root.classList.toggle('lf-theme-light', resolved === 'light');
-  root.dataset.lfTheme = theme;
-  // The accent depends on the theme, so it has to follow it.
-  applyAccent();
-}
-
-export function applyAppearanceExtra(extra: AppearanceExtra): void {
-  const root = document.documentElement;
-  preferredAccent = normalizeHex(extra.accent);
-  applyAccent();
-  root.classList.toggle('lf-density-compact', extra.density === 'compact');
-  root.classList.toggle('lf-chat-compact', extra.compactMessageSpacing);
-  root.classList.toggle('lf-chat-hide-avatars', !extra.showAvatarsInChat);
-  root.classList.toggle('lf-hide-empty-channels', extra.hideEmptyChannels);
-}
-
-export default function AppearanceRuntime() {
-  useEffect(() => {
-    applyAppearanceExtra(loadExtra());
-
-    let cancelled = false;
-    async function loadTheme() {
-      try {
-        const res = await fetch('/api/settings/me', {
-          credentials: 'same-origin',
-          cache: 'no-store',
-        });
-        if (!res.ok) return;
-        const data = (await res.json()) as SettingsResponse;
-        if (!cancelled) applyAppearanceTheme(coerceTheme(data.settings?.theme));
-      } catch {
-        /* Appearance sync is best-effort; unauthenticated pages keep default dark. */
-      }
+export default function AppearanceRuntime({
+  signedIn,
+  serverTheme = '',
+}: {
+  signedIn: boolean;
+  /** The theme classes the server put on <html>. */
+  serverTheme?: string;
+}) {
+  // Again when the server's classes change (a refresh after a theme
+  // switch): React then rewrites <html class>, and ours go with it.
+  useLayoutEffect(() => {
+    applyAppearanceExtra(loadAppearance());
+    applyAccessibility(loadAccessibility());
+    const remembered = loadRememberedTheme();
+    if (remembered) {
+      applyAppearanceTheme(remembered);
+      rememberTheme(remembered);
     }
+  }, [serverTheme]);
 
-    void loadTheme();
-    const media = window.matchMedia('(prefers-color-scheme: light)');
+  useEffect(() => {
     const onSystemTheme = () => {
-      if (document.documentElement.dataset.lfTheme === 'system') {
-        applyAppearanceTheme('system');
-      }
+      if (document.documentElement.dataset.lfTheme === 'system') applyAppearanceTheme('system');
     };
-    media.addEventListener('change', onSystemTheme);
+    const onSystemAccessibility = () => applyAccessibility(loadAccessibility());
+    const listeners: Array<[MediaQueryList, () => void]> = [
+      [window.matchMedia('(prefers-color-scheme: light)'), onSystemTheme],
+      [window.matchMedia(MOTION_QUERY), onSystemAccessibility],
+      [window.matchMedia(CONTRAST_QUERY), onSystemAccessibility],
+    ];
+    for (const [media, listener] of listeners) media.addEventListener('change', listener);
     return () => {
-      cancelled = true;
-      media.removeEventListener('change', onSystemTheme);
+      for (const [media, listener] of listeners) media.removeEventListener('change', listener);
     };
   }, []);
+
+  // The account's own theme — asked for only with a session, and again
+  // when someone signs in without a page load.
+  useEffect(() => {
+    if (!signedIn) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch('/api/settings/me', { credentials: 'same-origin', cache: 'no-store' });
+        if (!res.ok) return;
+        const data = (await res.json()) as { settings?: { theme?: string } };
+        if (cancelled) return;
+        const theme = coerceTheme(data.settings?.theme);
+        applyAppearanceTheme(theme);
+        rememberTheme(theme);
+      } catch {
+        // Best effort: the page keeps the look it started with.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [signedIn]);
 
   return null;
 }

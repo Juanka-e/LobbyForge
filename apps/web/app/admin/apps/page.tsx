@@ -5,6 +5,7 @@ import { getDb } from '@/lib/db';
 import { getTranslator } from '@/lib/i18n/server';
 import { listPluginSummaries } from '@/lib/plugin-registry';
 import SettingsShell from '@/app/SettingsShell';
+import NoCommunity from '@/app/admin/NoCommunity';
 import AppsClient, { type AppView } from './AppsClient';
 import { pluginName, pluginSummary } from '@/lib/plugin-catalog-text';
 
@@ -26,44 +27,33 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function AppsSettingsPage() {
   const access = await requireAdminSection('apps');
+  if (!access.server) return <NoCommunity titleKey="admin.apps.title" sections={access.sections} />;
   const t = await getTranslator();
-  const db = getDb();
-
-  let serverId: string | null = null;
-  let apps: AppView[] = [];
-  let loadError: string | null = null;
-
-  if (access.userId) {
-    try {
-      const firstServer = access.server;
-      if (firstServer) {
-        serverId = firstServer.id;
-        const installs = await listPluginInstallsForServer(db, firstServer.id);
-        const installById = new Map(installs.map((install) => [install.pluginId, install]));
-        apps = listPluginSummaries().map((plugin) => {
-          const install = installById.get(plugin.id);
-          return {
-            id: plugin.id,
-            name: pluginName(plugin.id, t.locale, plugin.name),
-            version: plugin.version,
-            type: plugin.type,
-            summary: pluginSummary(plugin.id, t.locale, plugin.catalog?.summary ?? null),
-            trustLevel: plugin.catalog?.trustLevel ?? null,
-            minPlayers: plugin.catalog?.playerConfig?.minPlayers ?? null,
-            maxPlayers: plugin.catalog?.playerConfig?.maxPlayers ?? null,
-            installed: Boolean(install),
-            enabled: install?.enabled ?? false,
-          } satisfies AppView;
-        });
-      }
-    } catch (err) {
-      loadError = (err as Error).message;
-    }
-  }
+  const apps = await load(access.server.id, t.locale).catch(() => null);
 
   return (
     <SettingsShell scope="community" sections={access.sections}>
-      <AppsClient serverId={serverId} initialApps={apps} loadError={loadError} />
+      <AppsClient serverId={access.server.id} initialApps={apps ?? []} loadFailed={apps === null} />
     </SettingsShell>
   );
+}
+
+async function load(serverId: string, locale: string): Promise<AppView[]> {
+  const installs = await listPluginInstallsForServer(getDb(), serverId);
+  const installById = new Map(installs.map((install) => [install.pluginId, install]));
+  return listPluginSummaries().map((plugin) => {
+    const install = installById.get(plugin.id);
+    return {
+      id: plugin.id,
+      name: pluginName(plugin.id, locale, plugin.name),
+      version: plugin.version,
+      type: plugin.type,
+      summary: pluginSummary(plugin.id, locale, plugin.catalog?.summary ?? null),
+      trustLevel: plugin.catalog?.trustLevel ?? null,
+      minPlayers: plugin.catalog?.playerConfig?.minPlayers ?? null,
+      maxPlayers: plugin.catalog?.playerConfig?.maxPlayers ?? null,
+      installed: Boolean(install),
+      enabled: install?.enabled ?? false,
+    };
+  });
 }

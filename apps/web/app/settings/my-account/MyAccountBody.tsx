@@ -1,9 +1,14 @@
 'use client';
 
-import { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useState } from 'react';
 import type { UserRowWithoutImages } from '@lobbyforge/db';
+import { Avatar } from '@/components/Avatar';
 import { ChangePasswordModal } from '@/components/modals/ChangePasswordModal';
+import { Button } from '@/components/ui/Button';
+import { Notice, PageHeader, Row, Rows, Section } from '@/components/ui/Page';
+import { buttonClass, linkClass } from '@/components/ui/styles';
 import { retryAfterMinutes } from '@/app/login/login-errors';
 import { useT } from '@/lib/i18n/client';
 import { rich } from '@/lib/i18n/rich';
@@ -23,9 +28,11 @@ const PASSWORD_REFUSAL_KEYS: Readonly<Record<string, string>> = {
 
 export default function MyAccountBody({
   user,
+  avatarUrl = null,
   signedIn,
 }: {
   user: UserRowWithoutImages | null;
+  avatarUrl?: string | null;
   signedIn: boolean;
 }) {
   const t = useT();
@@ -62,11 +69,8 @@ export default function MyAccountBody({
   async function signOut() {
     setSigningOut(true);
     setAccountError(null);
-    const response = await fetch('/api/auth/logout', {
-      method: 'POST',
-      credentials: 'same-origin',
-    });
-    if (!response.ok) {
+    const response = await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => null);
+    if (!response?.ok) {
       setAccountError(t('settings.account.session.signOutFailed'));
       setSigningOut(false);
       return;
@@ -76,193 +80,108 @@ export default function MyAccountBody({
   }
 
   if (!signedIn || !user) {
-    return (
-      <section className="max-w-3xl mx-auto">
-        <h1 className="text-2xl font-semibold text-text-primary">{t('settings.nav.user.account')}</h1>
-        <p className="mt-2 text-sm text-text-muted">{t('settings.account.signedOut')}</p>
-      </section>
-    );
+    return <PageHeader title={t('settings.nav.user.account')} description={t('settings.account.signedOut')} />;
   }
 
   return (
-    <section className="max-w-3xl mx-auto pb-32 space-y-8">
-        <header>
-          <h1 className="text-2xl font-semibold text-text-primary">{t('settings.nav.user.account')}</h1>
-          <p className="mt-1 text-sm text-text-secondary">{t('settings.account.description')}</p>
-        </header>
+    <>
+      <PageHeader title={t('settings.nav.user.account')} description={t('settings.account.description')} />
 
-        <Section title={t('settings.account.identity.title')}>
-          <Row label={t('settings.account.identity.displayName')} value={user.displayName} readOnly />
-          {user.isGuest ? (
-            <Row
-              label={t('settings.account.identity.email')}
-              value={user.email ?? t('settings.account.identity.emailNotSet')}
-              readOnly
-            />
-          ) : null}
-          <Row
-            label={t('settings.account.identity.type')}
-            value={t(user.isGuest ? 'settings.account.identity.guest' : 'settings.account.identity.local')}
-            readOnly
+      <Section title={t('settings.account.identity.title')}>
+        <div className="flex items-center gap-4 pb-1">
+          <Avatar
+            userId={user.id}
+            name={user.displayName}
+            avatarUrl={avatarUrl}
+            locale={t.locale}
+            size={56}
           />
-          <p className="text-xs text-text-muted italic pt-4 border-t border-border-subtle">
-            {t('settings.account.identity.note')}
-          </p>
-        </Section>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[0.9375rem] font-semibold text-text-primary">{user.displayName}</p>
+            <p className="truncate text-[0.8125rem] leading-5 text-text-muted">
+              {user.username ? `@${user.username} · ` : ''}
+              {t(user.isGuest ? 'settings.account.identity.guest' : 'settings.account.identity.local')}
+            </p>
+          </div>
+          <Link href="/settings/profile" className={buttonClass('secondary', 'sm')}>
+            {t('settings.account.identity.editProfile')}
+          </Link>
+        </div>
+        {user.isGuest ? <Notice className="mt-4">{t('settings.account.identity.guestNote')}</Notice> : null}
+      </Section>
 
-        {/* EMAIL.md §4.3: the address, its verification and "Change email".
-            `#email` is where every "Change email" link lands. */}
-        {user.isGuest ? null : (
-          <Section id="email" title={t('emailVerification.settings.title')}>
+      {/* EMAIL.md §4.3: the address, its verification and "Change email".
+          `#email` is where every "Change email" link lands. */}
+      {user.isGuest ? null : (
+        <Section id="email" title={t('settings.account.security.title')}>
+          <Rows>
             <AccountEmailSection email={user.email} />
-          </Section>
-        )}
-
-        <Section title={t('settings.account.security.title')}>
-          <Row
-            label={t('settings.account.security.password')}
-            value={t(user.isGuest ? 'settings.account.security.passwordGuest' : 'settings.account.security.passwordSet')}
-            action={user.isGuest ? undefined : t('settings.account.security.change')}
-            onAction={
-              user.isGuest
-                ? undefined
-                : () => {
+            <Row
+              label={t('settings.account.security.password')}
+              hint={t('settings.account.security.passwordHint')}
+              control={
+                <Button
+                  size="sm"
+                  aria-label={t('settings.account.security.changePassword')}
+                  onClick={() => {
                     setPasswordNotice(null);
                     setPasswordOpen(true);
-                  }
-            }
-            badge={user.isGuest ? t('settings.account.security.unavailable') : undefined}
-          />
-          {passwordNotice === 'changed' ? (
-            <p role="status" className="flex items-start gap-2 text-sm text-text-primary">
-              <span className="material-symbols-outlined text-[18px] text-success" aria-hidden>check_circle</span>
-              <span>{t('settings.account.security.changed')}</span>
-            </p>
-          ) : passwordNotice === 'sessionsNotRevoked' ? (
-            <p
-              role="alert"
-              className="flex items-start gap-2 rounded-lg border border-border-subtle bg-surface-container-low p-3 text-sm text-text-primary"
+                  }}
+                >
+                  {t('settings.account.security.change')}
+                </Button>
+              }
             >
-              <span className="material-symbols-outlined text-[18px] text-danger" aria-hidden>warning</span>
-              <span>
-                {rich(t('settings.account.security.changedSessionsNotRevoked'), {
-                  link: (
-                    <a
-                      href="/settings/active-sessions"
-                      className="font-medium text-primary underline underline-offset-2 hover:text-text-primary"
-                    >
-                      {t('settings.nav.user.sessions')}
-                    </a>
-                  ),
-                })}
-              </span>
-            </p>
-          ) : null}
+              {passwordNotice === 'changed' ? (
+                <Notice tone="success" className="mt-3">
+                  {t('settings.account.security.changed')}
+                </Notice>
+              ) : passwordNotice === 'sessionsNotRevoked' ? (
+                <Notice tone="warning" role="alert" className="mt-3">
+                  {rich(t('settings.account.security.changedSessionsNotRevoked'), {
+                    link: (
+                      <a href="/settings/active-sessions" className={linkClass}>
+                        {t('settings.nav.user.sessions')}
+                      </a>
+                    ),
+                  })}
+                </Notice>
+              ) : null}
+            </Row>
+          </Rows>
         </Section>
+      )}
 
-        <Section title={t('settings.account.session.title')}>
-          <div className="flex items-center gap-4">
-            <div className="w-10 h-10 rounded-full bg-surface-raised flex items-center justify-center border border-border-subtle">
-              <span className="material-symbols-outlined text-success">computer</span>
-            </div>
-            <div>
-              <h3 className="text-sm text-text-primary">{t('settings.account.session.currentDevice')}</h3>
-              <p className="text-xs text-text-muted">{t('settings.account.session.activeNow')}</p>
-            </div>
-          </div>
+      <Section title={t('settings.account.session.title')}>
+        <Rows>
           <Row
             label={t('settings.account.session.others')}
-            value={t('settings.account.session.othersHint')}
-            href="/settings/active-sessions"
-            action={t('settings.account.session.open')}
+            hint={t('settings.account.session.othersHint')}
+            control={
+              <Link href="/settings/active-sessions" className={buttonClass('secondary', 'sm')}>
+                {t('settings.account.session.open')}
+              </Link>
+            }
           />
           <Row
-            label={t('settings.account.session.current')}
-            value={t(signingOut ? 'settings.account.session.signingOut' : 'settings.account.session.signOutHint')}
-            action={t('settings.account.session.signOut')}
-            onAction={signingOut ? undefined : signOut}
-            last
-          />
-          {accountError ? <p role="alert" className="text-sm text-danger">{accountError}</p> : null}
-        </Section>
+            label={t('settings.account.session.signOut')}
+            hint={t(user.isGuest ? 'settings.account.session.signOutGuestHint' : 'settings.account.session.signOutHint')}
+            control={
+              <Button size="sm" variant="danger" disabled={signingOut} onClick={() => void signOut()}>
+                {t(signingOut ? 'settings.account.session.signingOut' : 'settings.account.session.signOut')}
+              </Button>
+            }
+          >
+            {accountError ? (
+              <Notice tone="danger" className="mt-3">
+                {accountError}
+              </Notice>
+            ) : null}
+          </Row>
+        </Rows>
+      </Section>
 
-        <ChangePasswordModal
-          open={passwordOpen}
-          onClose={() => setPasswordOpen(false)}
-          onSave={changePassword}
-        />
-      </section>
-  );
-}
-
-function Section({
-  id,
-  title,
-  children,
-}: {
-  id?: string;
-  title: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section id={id} className="scroll-mt-6 space-y-4">
-      <h2
-        className="text-xs uppercase tracking-wider border-b border-border-subtle pb-2 text-text-secondary"
-      >
-        {title}
-      </h2>
-      <div className="rounded-xl bg-surface border border-border-subtle p-6 space-y-6">{children}</div>
-    </section>
-  );
-}
-
-function Row({
-  label,
-  value,
-  readOnly = false,
-  action,
-  href,
-  onAction,
-  badge,
-  last = false,
-}: {
-  label: string;
-  value: string;
-  readOnly?: boolean;
-  action?: string;
-  href?: string;
-  onAction?: () => void;
-  badge?: string;
-  last?: boolean;
-}) {
-  const t = useT();
-  return (
-    <div
-      className={`flex justify-between items-center ${
-        last ? '' : 'border-b border-border-subtle pb-6'
-      }`}
-    >
-      <div>
-        <p className="text-[10px] uppercase tracking-wider text-text-muted mb-1">{label}</p>
-        {value ? <p className="text-sm text-text-primary">{value}</p> : null}
-      </div>
-      {readOnly ? (
-        <span className="px-2 py-1 rounded bg-surface-container-high text-text-muted text-[10px] uppercase tracking-wide">
-          {t('settings.account.readOnly')}
-        </span>
-      ) : badge ? (
-        <span className="px-2 py-1 rounded bg-surface-container-high text-text-muted text-[10px] uppercase tracking-wide">
-          {badge}
-        </span>
-      ) : action && onAction ? (
-        <button type="button" onClick={onAction} className="btn-secondary-sm">
-          {action}
-        </button>
-      ) : action && href ? (
-        <a href={href} className="btn-secondary-sm">
-          {action}
-        </a>
-      ) : null}
-    </div>
+      <ChangePasswordModal open={passwordOpen} onClose={() => setPasswordOpen(false)} onSave={changePassword} />
+    </>
   );
 }

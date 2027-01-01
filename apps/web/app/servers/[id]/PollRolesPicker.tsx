@@ -1,6 +1,9 @@
 'use client';
 
 import { useId, useState } from 'react';
+import { Checkbox } from '@/components/ui/Controls';
+import { Notice } from '@/components/ui/Page';
+import { hintClass, labelClass } from '@/components/ui/styles';
 import { useT } from '@/lib/i18n/client';
 import { timedOutRefusalKey } from '@/lib/profile-action-errors';
 
@@ -75,47 +78,42 @@ export function PollRolesPicker({
   }
 
   return (
-    <div role="group" aria-labelledby={titleId} className="mt-4 grid gap-2 border-t border-border-subtle pt-4">
-      <p id={titleId} className="text-sm font-medium text-text-primary">
+    <div role="group" aria-labelledby={titleId} className="mt-4">
+      <p id={titleId} className={labelClass}>
         {t('hub.servers.apps.pollRoles.title')}
       </p>
-      <p className="text-xs text-text-muted">{t('hub.servers.apps.pollRoles.hint')}</p>
-      {canManageRoles ? null : (
-        <p className="text-xs text-text-muted">{t('hub.servers.apps.pollRoles.needsManageRoles')}</p>
-      )}
+      <p className={`mt-0.5 max-w-2xl text-pretty ${hintClass}`}>{t('hub.servers.apps.pollRoles.hint')}</p>
+      {canManageRoles ? null : <p className={hintClass}>{t('hub.servers.apps.pollRoles.needsManageRoles')}</p>}
       {ordered.length === 0 ? (
-        <p className="text-xs text-text-muted">{t('hub.servers.apps.pollRoles.noRoles')}</p>
+        <p className={hintClass}>{t('hub.servers.apps.pollRoles.noRoles')}</p>
       ) : (
-        <ul className="flex flex-wrap gap-2">
+        <ul className="mt-1 grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
           {ordered.map((role) => {
             const admin = role.permissions.includes(ADMINISTRATOR);
-            const checked = admin || role.permissions.includes(CREATE_POLLS);
             return (
               <li key={role.id}>
-                <label
-                  className={`inline-flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs ${
-                    checked ? 'border-primary/60 text-text-primary' : 'border-border-subtle text-text-secondary'
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    disabled={!canManageRoles || admin || busyRoleId !== null}
-                    onChange={(event) => void toggle(role, event.target.checked)}
-                    className="accent-primary"
-                  />
-                  <span>{role.name}</span>
-                  {admin ? <span className="text-text-muted">{t('hub.servers.apps.pollRoles.admin')}</span> : null}
-                </label>
+                <Checkbox
+                  checked={admin || role.permissions.includes(CREATE_POLLS)}
+                  disabled={!canManageRoles || admin || busyRoleId !== null}
+                  onChange={(grant) => void toggle(role, grant)}
+                  label={
+                    <>
+                      {role.name}
+                      {admin ? (
+                        <span className="ml-1 font-normal text-text-muted">{t('hub.servers.apps.pollRoles.admin')}</span>
+                      ) : null}
+                    </>
+                  }
+                />
               </li>
             );
           })}
         </ul>
       )}
       {error ? (
-        <p role="alert" className="text-xs text-danger">
+        <Notice tone="danger" role="alert" className="mt-2">
           {error}
-        </p>
+        </Notice>
       ) : null}
     </div>
   );

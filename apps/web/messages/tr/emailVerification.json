@@ -109,7 +109,6 @@
   "emailVerification.restricted.action.publish": "Eklenti yayımlamak ya da topluluk listelemek için e-postanı doğrula.",
   "emailVerification.restricted.action.upload": "Dosya yüklemek için e-postanı doğrula.",
   "emailVerification.restricted.action.voice": "Sesli kanallara katılmak için e-postanı doğrula.",
-  "emailVerification.settings.title": "E-posta",
   "emailVerification.state.unverified": "Doğrulanmadı",
   "emailVerification.state.verified": "Doğrulandı"
 }

@@ -21,6 +21,7 @@ vi.mock('@lobbyforge/db', () => ({
   isServerMember,
   canMemberAccessChannel,
   listChannelsForServer,
+  getAllChannelRoleOverridesForServer: vi.fn().mockResolvedValue([]),
   createChannel,
   getChannelById,
   updateChannel,

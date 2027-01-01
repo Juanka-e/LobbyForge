@@ -34,3 +34,13 @@ export function mergeKeybindPreferences(value: unknown): KeybindPreferences {
     return acc;
   }, {} as KeybindPreferences);
 }
+
+/** Actions that share a key with another one: one of them would never run. */
+export function conflictingKeybinds(prefs: KeybindPreferences): Set<KeybindAction> {
+  const byCode = new Map<string, KeybindAction[]>();
+  for (const action of KNOWN_ACTIONS) {
+    const code = prefs[action].code;
+    byCode.set(code, [...(byCode.get(code) ?? []), action]);
+  }
+  return new Set([...byCode.values()].filter((actions) => actions.length > 1).flat());
+}
