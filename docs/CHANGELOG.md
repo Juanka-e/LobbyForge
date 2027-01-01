@@ -7,7 +7,7 @@ All notable changes to the LobbyForge monorepo skeleton.
 rc.11 plus every entry below down to "Handles, pronouns, profile colours, mentions and live members". Update with `lfctl update apply`. Migrations 0050 and 0051 are expand-only; posting pauses while 0051 builds its indexes, and the ws-gateway must restart with the web image (see "Upgrading" and the upgrade notes below).
 
 - **A new look** for the lobby, chat, calls, settings, community settings and sign-in, in dark, dim and light, down to a phone.
-- **Also in chat:** reactions, images, search across the community, a "Jump to" box (Ctrl/Cmd+K) and unread counts kept on the server.
+- **Chat:** reactions, images, search across the community, a "Jump to" box (Ctrl/Cmd+K) and unread counts kept on the server.
 - **Security:** Next.js 16.5.3, ws, zod 4, LiveKit and coturn without known advisories. Update soon: two of the Next.js ones let strangers run code.
 - **Maintenance mode** no longer locks the administrator out, and rate limits count per person instead of per household.
 - **Profiles:** a handle (`@name`), pronouns and a profile colour. The nickname is now set per community.
