@@ -2,6 +2,34 @@
 
 All notable changes to the LobbyForge monorepo skeleton.
 
+## [0.2.0-rc.12] - 2027-01-01
+
+rc.11 plus every entry below down to "Handles, pronouns, profile colours, mentions and live members". Update with `lfctl update apply`. Migrations 0050 and 0051 are expand-only; posting pauses while 0051 builds its indexes, and the ws-gateway must restart with the web image (see "Upgrading" and the upgrade notes below).
+
+- **A new look** for the lobby, chat, calls, settings, community settings and sign-in, in dark, dim and light, down to a phone.
+- **Chat:** reactions, images, search across the community, a "Jump to" box (Ctrl/Cmd+K) and unread counts kept on the server.
+- **Security:** Next.js 16.5.3, ws, zod 4, LiveKit and coturn without known advisories. Update soon: two of the Next.js ones let strangers run code.
+- **Maintenance mode** no longer locks the administrator out, and rate limits count per person instead of per household.
+- **Profiles:** a handle (`@name`), pronouns and a profile colour. The nickname is now set per community.
+- **Mentions know who they name:** they show as chips, a message that names you is highlighted, and the channel gets a badge plus a desktop notification. The `@` list finds handles.
+- **A live lobby:** joins, departures, kicks, bans, names, avatars and roles arrive without a reload, and so do new DMs, with an unread dot. Changes made just after a page opened, or while the connection was down, are caught up too.
+- **Moderation:**
+  - Bans can have a length, and the Members page lists them with "Lift ban".
+  - A timed-out moderator can no longer manage roles, channels, invites or join requests.
+- **Also in chat:**
+  - "Load older messages".
+  - Deleting asks first.
+  - The notification settings work.
+  - Refusals are said in your language.
+  - Picking a mention no longer moves the letters typed right after it.
+- **Fixes:**
+  - A malformed WebSocket frame could crash the realtime gateway before sign-in.
+  - Signed-out tabs reconnected every 500 ms.
+  - Paging skipped rows.
+  - Plus the rest of the three-review bug hunt below.
+- **Desktop:** the tray has "Switch instance…", and global shortcuts are opt-in.
+- **Ops:** backups include the installed marketplace bundles.
+
 ## [Unreleased] - Redesign - 2027-01-01
 
 Visual rules and the chat API contract: docs/superpowers/specs/2027-01-01-lobby-redesign-design.md.
@@ -72,6 +100,7 @@ against versions we ship. `pnpm audit --prod` is back to zero.
 - **zod 4.6.7.** zod 3 has no fix for its memory-exhaustion advisory. Ids are checked with `z.guid()`, which accepts exactly what zod 3 accepted. Bots and clients that read `issues` from a 400 will see zod 4's wording (docs/ZOD4_MIGRATION.md).
 - **livekit-client 2.26.3, livekit-server-sdk 2.21.0, LiveKit server 1.13.11, coturn 4.19.2, certbot 5.10.0**, and current digests for nginx, redis, postgres and node. The runtime image now takes Debian's security updates at build time instead of waiting for a new base image.
 - **Desktop:** Cargo.lock updated (Tauri 2.13.1); `cargo audit` reports no vulnerabilities.
+- **Development tools** (not in the image): vite 8.4.6, happy-dom 21.0.4, cross-spawn 7.1.2, minimatch 11 and postcss-selector-parser 7.2.1. `pnpm audit` without `--prod` is at zero too.
 
 ## [Unreleased] - Lobby polish - 2026-10-17
 
@@ -79,30 +108,6 @@ against versions we ship. `pnpm audit --prod` is back to zero.
 - **The profile preview no longer covers its own avatar.** In Settings → Profile the band is positioned, so it painted over the avatar's top half; with an opaque profile colour that looked like the colour spilling over the photo. The avatar row now stacks above it, and the colour ring sits inside the avatar's cut-out as on the card instead of outside, where it ran into the band.
 - **New channels and apps show up without a reload** (docs/REALTIME.md "Lobby structure"). Making, renaming, moving, restricting or deleting a channel, and enabling, disabling or removing an app, now publish a bare `channels-changed` / `apps-changed` on `members:{serverId}`; every open lobby renders again with its own channel visibility. That covers the owner's own lobby behind the settings window too. A renamed open channel shows its new name; a deleted one moves the chat to the first channel left. A change made just after a lobby opened, or while its connection was down, is caught up through a per-community counter (`GET /api/servers/{id}/lobby-version`); a reconnect with nothing new costs one small request, not a render. The language catalogue keeps its identity across such a render, so open chats are not resubscribed.
 - New `e2e/lobby-polish.spec.ts` covers all three against a compose stack.
-
-## [0.2.0-rc.12] - 2026-10-16
-
-rc.11 plus the two entries below: "Handles, pronouns, profile colours, mentions and live members" and "Fixes from the profile-fields e2e run". Update with `lfctl update apply`. Migration 0050 is expand-only, and the ws-gateway must restart with the web image (see the upgrade notes below).
-
-- **Profiles:** a handle (`@name`), pronouns and a profile colour. The nickname is now set per community.
-- **Mentions know who they name:** they show as chips, a message that names you is highlighted, and the channel gets a badge plus a desktop notification. The `@` list finds handles.
-- **A live lobby:** joins, departures, kicks, bans, names, avatars and roles arrive without a reload, and so do new DMs, with an unread dot. Changes made just after a page opened, or while the connection was down, are caught up too.
-- **Moderation:**
-  - Bans can have a length, and the Members page lists them with "Lift ban".
-  - A timed-out moderator can no longer manage roles, channels, invites or join requests.
-- **Chat:**
-  - "Load older messages".
-  - Deleting asks first.
-  - The notification settings work.
-  - Refusals are said in your language.
-  - Picking a mention no longer moves the letters typed right after it.
-- **Fixes:**
-  - A malformed WebSocket frame could crash the realtime gateway before sign-in.
-  - Signed-out tabs reconnected every 500 ms.
-  - Paging skipped rows.
-  - Plus the rest of the three-review bug hunt below.
-- **Desktop:** the tray has "Switch instance…", and global shortcuts are opt-in.
-- **Ops:** backups include the installed marketplace bundles.
 
 ## [Unreleased] - Fixes from the profile-fields e2e run - 2026-10-16
 
