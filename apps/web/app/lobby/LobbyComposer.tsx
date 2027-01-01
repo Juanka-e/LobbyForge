@@ -18,7 +18,7 @@ import { contentMentions } from '@/lib/mentions';
 import { composerRefusalMessage } from '@/lib/chat-refusals';
 import { MESSAGE_MAX_CHARS } from '@/lib/message-limits';
 import { setReplyTarget, useReplyTarget, type ReplyTarget } from '@/lib/chat/composer-link';
-import { readDraft, saveDraft } from '@/lib/chat/drafts';
+import { draftOwner, onMessageReturned, readDraft, returnedText, returnMessage, saveDraft, type ReturnedMessage } from '@/lib/chat/drafts';
 import type { UploadItem } from '@/lib/chat/uploads';
 import { AttachmentTray } from './chat/AttachmentTray';
 import { COMPOSER_AREA, ComposerBox } from './chat/ComposerBox';
@@ -66,6 +66,8 @@ interface Outgoing {
   mentions: Array<[string, string]>;
   uploads: UploadItem[];
   reply: ReplyTarget | null;
+  /** Whose message it is (`draftOwner`). */
+  sender: string | null;
 }
 
 function ChannelComposer({ channelName, serverId, channelId, live, members, channels = [], canCreatePolls = false }: LobbyComposerProps) {
@@ -245,7 +247,7 @@ function ChannelComposer({ channelName, serverId, channelId, live, members, chan
     if (uploading) return setError(t('chat.upload.wait'));
     if (uploadFailed) return setError(t('chat.upload.removeFailed'));
     // The field is free for the next message at once; a refusal puts this one back.
-    const outgoing: Outgoing = { text: value, mentions: [...pickedMentions.current], uploads: uploads.take(), reply };
+    const outgoing: Outgoing = { text: value, mentions: [...pickedMentions.current], uploads: uploads.take(), reply, sender: draftOwner() };
     setValue('');
     pickedMentions.current.clear();
     setReplyTarget(channelId, null);
@@ -298,23 +300,18 @@ function ChannelComposer({ channelName, serverId, channelId, live, members, chan
 
   /** A message that was not posted returns to the composer, above anything typed since. */
   function putBack(outgoing: Outgoing, reason: string | null) {
-    const join = (current: string) => (current.trim() ? `${outgoing.text}\n${current}` : outgoing.text);
-    if (!mountedRef.current) {
-      // The channel was left: back into its draft.
-      const kept = readDraft(channelId);
-      saveDraft(channelId, {
-        text: join(kept?.text ?? ''),
-        mentions: [...outgoing.mentions, ...(kept?.mentions ?? [])],
-        uploads: [...outgoing.uploads, ...(kept?.uploads ?? [])],
-      });
-      return;
-    }
-    setValue(join);
-    for (const [userId, label] of outgoing.mentions) pickedMentions.current.set(userId, label);
-    uploads.restore(outgoing.uploads);
-    if (outgoing.reply) setReplyTarget(channelId, outgoing.reply);
-    setError(reason);
+    returnMessage(channelId, { ...outgoing, reason }, outgoing.sender);
   }
+  const takeBack = (message: ReturnedMessage) => {
+    setValue((current) => returnedText(message.text, current));
+    for (const [userId, label] of message.mentions) pickedMentions.current.set(userId, label);
+    uploads.restore(message.uploads);
+    if (message.reply) setReplyTarget(channelId, message.reply);
+    setError(message.reason);
+  };
+  const takeBackRef = useRef(takeBack);
+  takeBackRef.current = takeBack;
+  useEffect(() => onMessageReturned(channelId, (message) => takeBackRef.current(message)), [channelId]);
 
   if (emailLock.restricted) {
     // The same footprint as the composer, so the transcript does not move.

@@ -17,6 +17,14 @@ import { completeLastMillisecond, inMillisecondOf } from './pagination.js';
 /** A search that takes longer is given up (Postgres error 57014). */
 const SEARCH_TIMEOUT_MS = 5_000;
 
+/**
+ * A word that is in most messages: the trigram index would collect every one
+ * of them only to keep the newest 25 (4 s in 600 000 messages). So the newest
+ * messages are tried first, this many over all channels together, and the
+ * whole history only when they do not fill a page.
+ */
+const RECENT_WINDOW = 20_000;
+
 const fold = (value: SQL) => sql`lower(translate(${value}, 'İIı', 'iii'))`;
 const foldedContent = fold(sql`${messages.content}`);
 
@@ -34,6 +42,8 @@ export interface SearchMessagesInput {
   excludeUserIds?: Iterable<string>;
   before?: Date;
   limit?: number;
+  /** For tests: how many of the newest messages are tried first. */
+  recentWindow?: number;
 }
 
 /** Newest first. A page is complete to the millisecond (./pagination.ts). */
@@ -77,7 +87,22 @@ export async function searchMessages(
         .orderBy(desc(messages.createdAt), desc(messages.id));
       return (take === undefined ? query : query.limit(take)) as unknown as Promise<MessageRow[]>;
     };
-    const rows = await select([...filters, ...(input.before ? [lt(messages.createdAt, input.before)] : [])], limit + 1);
+    const older = input.before ? [lt(messages.createdAt, input.before)] : [];
+    let rows: MessageRow[] = [];
+    // (Pins have their own small index.)
+    if (!input.pinned) {
+      // Back to where the first channel runs out of its share: from there on
+      // every channel is complete, so a full page is the right one.
+      const share = Math.max(Math.ceil((input.recentWindow ?? RECENT_WINDOW) / channelIds.length), 200);
+      const ids = sql.join(channelIds.map((id) => sql`(${id}::uuid)`), sql`, `);
+      const until = input.before ? sql`and m.created_at < ${input.before.toISOString()}::timestamptz` : sql``;
+      const since = sql`(select max(edge.created_at) from (values ${ids}) as c(id) cross join lateral (
+        select m.created_at from messages m where m.channel_id = c.id ${until}
+        order by m.created_at desc offset ${share} limit 1) edge)`;
+      const [edge] = (await tx.execute(sql`select ${since}::text as since`)) as unknown as Array<{ since: string | null }>;
+      if (edge?.since) rows = await select([...filters, ...older, sql`${messages.createdAt} > ${edge.since}::timestamptz`], limit + 1);
+    }
+    if (rows.length <= limit) rows = await select([...filters, ...older], limit + 1);
     if (rows.length <= limit) return { messages: rows, hasMore: false };
 
     const page = await completeLastMillisecond(rows.slice(0, limit), limit, (boundary, seenIds) =>

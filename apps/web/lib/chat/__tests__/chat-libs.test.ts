@@ -6,7 +6,9 @@ import { sameCounts, toggledReactions, withPublicCounts } from '../reactions';
 import { isEmojiOnly, quickReactions, recentEmoji, rememberEmoji } from '../emoji';
 import { EMOJI_CATEGORIES, emojiName, searchEmoji } from '../emoji-data';
 import { checkFile, canRetry, uploadErrorOf } from '../uploads';
-import { __resetDraftsForTests, claimDrafts, readDraft, saveDraft } from '../drafts';
+import { renderHook } from '@testing-library/react';
+import { setReplyTarget, useReplyTarget } from '../composer-link';
+import { __resetDraftsForTests, claimDrafts, draftOwner, readDraft, returnMessage, saveDraft } from '../drafts';
 import { normalizeReactionEmoji } from '@/lib/reaction-emoji';
 
 const at = (minute: number, extra: Partial<GroupableMessage> = {}): GroupableMessage => ({
@@ -132,6 +134,8 @@ describe('uploads', () => {
     expect(uploadErrorOf(403, 'timed_out')).toBe('timedOut');
     expect(uploadErrorOf(403, 'email_unverified')).toBe('email');
     expect(uploadErrorOf(429, 'rate_limited')).toBe('rate');
+    expect(uploadErrorOf(429, 'upload_budget_exceeded')).toBe('daily');
+    expect(uploadErrorOf(413, 'image_quota_exceeded')).toBe('quota');
     expect(uploadErrorOf(500, undefined)).toBe('failed');
     expect(canRetry('network')).toBe(true);
     expect(canRetry('type')).toBe(false);
@@ -146,6 +150,20 @@ describe('drafts', () => {
     claimDrafts('u1');
     expect(readDraft('c')?.text).toBe('secret');
     claimDrafts('u2');
+    expect(readDraft('c')).toBeNull();
+  });
+
+  it('a picked reply and a message still on its way do not pass to the next account', () => {
+    __resetDraftsForTests();
+    claimDrafts('u1');
+    setReplyTarget('c', { id: 'm1', author: 'Ada' });
+    const sender = draftOwner();
+    const back = { text: 'mine', mentions: [], uploads: [], reply: null, reason: null };
+    returnMessage('c', back, sender);
+    expect(readDraft('c')?.text).toBe('mine');
+    claimDrafts('u2');
+    expect(renderHook(() => useReplyTarget('c')).result.current).toBeNull();
+    returnMessage('c', back, sender);
     expect(readDraft('c')).toBeNull();
   });
 });

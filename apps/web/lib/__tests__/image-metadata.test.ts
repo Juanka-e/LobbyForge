@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { checkImageBytes, ATTACHMENT_LIMITS } from '../image-validation';
+import type { ImageFormat } from '../image-validation';
 import { stripImageMetadata } from '../image-metadata';
 
 const SECRET = 'GPS 41.0082N 28.9784E';
@@ -40,7 +41,7 @@ describe('JPEG', () => {
       segment(0xe2, `MPF\0${SECRET}`), segment(0xed, `Photoshop 3.0\0${SECRET}`), segment(0xfe, SECRET), SOF, SCAN, EOI,
       SOI, segment(0xe1, exif(1, order)), EOI, Buffer.from(SECRET),
     ]);
-    const clean = stripImageMetadata(photo, 'jpeg');
+    const clean = stripImageMetadata(photo, 'jpeg')!;
     expect(clean.sideways).toBe(true);
     expect(clean.bytes.includes(SECRET)).toBe(false);
     const turned = clean.bytes.subarray(SOI.length + JFIF.length, SOI.length + JFIF.length + 36);
@@ -56,7 +57,7 @@ describe('JPEG', () => {
   });
 
   it('drops metadata between the scans of a progressive picture', () => {
-    const clean = stripImageMetadata(Buffer.concat([SOI, SOF, SCAN, segment(0xfe, SECRET), SCAN, EOI]), 'jpeg');
+    const clean = stripImageMetadata(Buffer.concat([SOI, SOF, SCAN, segment(0xfe, SECRET), SCAN, EOI]), 'jpeg')!;
     expect(clean.bytes.equals(Buffer.concat([SOI, SOF, SCAN, SCAN, EOI]))).toBe(true);
   });
 
@@ -76,7 +77,7 @@ it('PNG: drops text, time and EXIF, and what follows the end', () => {
   const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const kept = [chunk('IHDR', 'x'.repeat(13)), chunk('acTL', '12345678'), chunk('IDAT', 'data'), chunk('IEND', '')];
   const dirty = [sig, kept[0]!, chunk('tEXt', SECRET), chunk('eXIf', SECRET), kept[1]!, chunk('iTXt', SECRET), kept[2]!, chunk('tIME', SECRET), kept[3]!, Buffer.from(SECRET)];
-  expect(stripImageMetadata(Buffer.concat(dirty), 'png').bytes.equals(Buffer.concat([sig, ...kept]))).toBe(true);
+  expect(stripImageMetadata(Buffer.concat(dirty), 'png')!.bytes.equals(Buffer.concat([sig, ...kept]))).toBe(true);
 });
 
 it('WebP: drops EXIF and XMP, and says so in the header', () => {
@@ -95,5 +96,26 @@ it('WebP: drops EXIF and XMP, and says so in the header', () => {
   const header = (flags: number) => chunk('VP8X', Buffer.from([flags, 0, 0, 0, 9, 0, 0, 9, 0, 0]));
   const picture = chunk('VP8 ', Buffer.from([1, 2, 3]));
   const dirty = file(header(0x10 | 0x0c), picture, chunk('EXIF', Buffer.from(SECRET)), chunk('XMP ', Buffer.from(SECRET)));
-  expect(stripImageMetadata(dirty, 'webp').bytes.equals(file(header(0x10), picture))).toBe(true);
+  expect(stripImageMetadata(dirty, 'webp')!.bytes.equals(file(header(0x10), picture))).toBe(true);
+});
+
+describe('a file built to keep the server busy', () => {
+  const fill = (head: Buffer, part: Buffer) => {
+    const file = Buffer.alloc(8 * 1024 * 1024);
+    head.copy(file);
+    file.fill(part, head.length);
+    return file;
+  };
+  it.each<[string, ImageFormat, Buffer]>([
+    ['millions of empty JPEG segments', 'jpeg', fill(Buffer.concat([SOI, SOF]), Buffer.from([0xff, 0xdb, 0, 2]))],
+    ['millions of empty PNG chunks', 'png', fill(Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), Buffer.from('\0\0\0\0abcd\0\0\0\0', 'latin1'))],
+    ['millions of empty WebP chunks', 'webp', fill(Buffer.from('RIFF\0\0\0\0WEBP', 'latin1'), Buffer.from('abcd\0\0\0\0', 'latin1'))],
+  ])('refuses %s', (_name, format, file) => {
+    expect(stripImageMetadata(file, format)).toBeNull();
+  });
+
+  it('reads compressed data made of literal FFs', () => {
+    const file = Buffer.concat([SOI, SOF, SCAN, Buffer.alloc(4 * 1024 * 1024, Buffer.from([0xff, 0x00])), EOI]);
+    expect(stripImageMetadata(file, 'jpeg')!.bytes.equals(file)).toBe(true);
+  });
 });

@@ -3,7 +3,7 @@
  * "Attachments"): what an upload may be called, how a message describes it,
  * and the clean-up of uploads nobody posted.
  */
-import { deleteExpiredUnpostedAttachments, type AttachmentRow } from '@lobbyforge/db';
+import { deleteAttachmentsOfDeletedMessages, deleteExpiredUnpostedAttachments, type AttachmentRow } from '@lobbyforge/db';
 import { getDb } from '@/lib/db';
 import type { MessageAttachment } from '@/lib/chat/types';
 import type { ImageFormat } from '@/lib/image-validation';
@@ -68,9 +68,12 @@ let lastSweep = 0;
  */
 export function sweepUnpostedAttachments(now: number = Date.now()): void {
   if (now - lastSweep < SWEEP_INTERVAL_MS) return;
+  const first = lastSweep === 0;
   lastSweep = now;
   void Promise.resolve()
     .then(() => deleteExpiredUnpostedAttachments(getDb()))
+    // What the previous version may have left behind, if this start follows a rollback.
+    .then(() => (first ? deleteAttachmentsOfDeletedMessages(getDb()) : 0))
     .catch((err: Error) => console.warn(`[attachments] sweep failed: ${err.message}`));
 }
 

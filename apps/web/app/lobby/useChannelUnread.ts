@@ -30,6 +30,8 @@ interface UnreadRow {
 export function useChannelUnread(serverId: string | null, activeChannelId: string | null): ChannelUnread {
   const [unread, setUnread] = useState<ReadonlySet<string>>(() => new Set());
   const [mentions, setMentions] = useState<ReadonlyMap<string, number>>(() => new Map());
+  /** Counts again soon; set while the feed below is on. */
+  const countAgain = useRef<(() => void) | null>(null);
   const activeRef = useRef(activeChannelId);
   activeRef.current = activeChannelId;
 
@@ -51,6 +53,9 @@ export function useChannelUnread(serverId: string | null, activeChannelId: strin
   // Opening a channel reads it: clear it here at once; the chat tells the server.
   useEffect(() => {
     if (activeChannelId) clear(activeChannelId);
+    // The channel just left may hold messages that came while its reader was
+    // further up: it was not counted while it was open.
+    countAgain.current?.();
   }, [activeChannelId, clear]);
 
   // The server has it as read now. Left just after it was read, a channel
@@ -97,6 +102,7 @@ export function useChannelUnread(serverId: string | null, activeChannelId: strin
     };
 
     void read();
+    countAgain.current = schedule;
     const unsubscribe = getRealtimeClient().subscribe(
       `members:${serverId}`,
       (data) => {
@@ -107,6 +113,7 @@ export function useChannelUnread(serverId: string | null, activeChannelId: strin
     document.addEventListener('visibilitychange', onVisible);
     return () => {
       cancelled = true;
+      countAgain.current = null;
       if (timer !== null) window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', onVisible);
       unsubscribe();

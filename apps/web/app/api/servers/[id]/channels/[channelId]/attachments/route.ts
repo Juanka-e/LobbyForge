@@ -69,12 +69,15 @@ async function handlePost(req: Request, ctx: { params: Promise<{ id: string; cha
       );
     }
 
-    const { bytes, sideways } = stripImageMetadata(sent, check.format);
-    const [width, height] = sideways ? [check.height, check.width] : [check.width, check.height];
-
     sweepUnpostedAttachments();
-    const quota = await checkChatImageQuota(uid, bytes.length);
+    // Before the file is taken apart: a refusal has to stay cheap.
+    const quota = await checkChatImageQuota(uid, sent.length);
     if (!quota.ok) return quotaExceededResponse(quota);
+
+    const clean = stripImageMetadata(sent, check.format);
+    if (!clean) return refuse(400, 'invalid_image', 'Invalid image');
+    const { bytes, sideways } = clean;
+    const [width, height] = sideways ? [check.height, check.width] : [check.width, check.height];
     // Last, so a refused upload uses up nothing of the day's budget.
     const overBudget = await consumeUploadBudget(req, bytes.length);
     if (overBudget) return overBudget;

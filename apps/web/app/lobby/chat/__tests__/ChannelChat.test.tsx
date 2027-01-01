@@ -16,10 +16,12 @@ import { LobbyLiveRoster, type JumpTarget } from '../../LobbyLiveRoster';
  */
 
 const subscribers = new Map<string, (envelope: unknown) => void>();
+const onLive = new Map<string, () => void>();
 vi.mock('@/lib/realtime-client', () => ({
   getRealtimeClient: () => ({
     subscribe: (topic: string, handler: (envelope: unknown) => void, options?: { onLive?: () => void }) => {
-      if (!options?.onLive) subscribers.set(topic, handler);
+      if (options?.onLive) onLive.set(topic, options.onLive);
+      else subscribers.set(topic, handler);
       return () => {
         if (!options?.onLive) subscribers.delete(topic);
       };
@@ -115,6 +117,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+const jumpHandled = vi.fn();
 function ui(jumpTo: JumpTarget | null = null, channelId = 'ch-1') {
   return (
     <I18nProvider {...providerPropsFor('en')}>
@@ -122,6 +125,7 @@ function ui(jumpTo: JumpTarget | null = null, channelId = 'ch-1') {
         <LobbyLiveRoster
           key={`r-${channelId}`}
           jumpTo={jumpTo}
+          onJumpHandled={jumpHandled}
           data={{
             serverId: 'srv-1',
             channelId,
@@ -206,6 +210,19 @@ describe('the list', () => {
 
 describe('going to a message', () => {
   const page = (from: number, count: number) => Array.from({ length: count }, (_, i) => msg(`p${from + i}`, -(from + i), `old ${from + i}`));
+
+  // The parent forgets it then: the chat is mounted again each time its
+  // channel is opened, and would jump to an old search result every time.
+  it('reports a jump as handled, once the history is in', async () => {
+    jumpHandled.mockClear();
+    let finish!: (answer: { body: unknown }) => void;
+    on('GET', (url) => url.startsWith(`${BASE}/messages?`), () => new Promise((resolve) => (finish = resolve)));
+    render(ui({ messageId: 'm1', createdAt: time(0), nonce: 1 }));
+    await act(async () => {});
+    expect(jumpHandled).not.toHaveBeenCalled();
+    await act(async () => finish({ body: { messages: history } }));
+    expect(jumpHandled).toHaveBeenCalledTimes(1);
+  });
 
   it('lights a loaded one', async () => {
     await open({ messageId: 'm1', createdAt: time(0), nonce: 1 });
@@ -324,6 +341,24 @@ describe('reactions', () => {
     expect(chip('m1')).toBeNull();
   });
 
+  it('keeps the newest tally: over an older event, and over a history that was on its way', async () => {
+    let finish!: (answer: { body: unknown }) => void;
+    const tally = (count: number, at: string) =>
+      emit({ type: 'reaction_update', message: { id: 'm1' }, reactions: [{ emoji: '👍', count }], actorId: 'u2', at });
+    history = [msg('m1', 0, 'first', { reactions: [{ emoji: '👍', count: 1, me: false }] })];
+    await open();
+    await tally(5, time(10));
+    await tally(4, time(9));
+    expect(within(row('m1')).getByRole('button', { name: '👍, 5 reactions' })).toBeInTheDocument();
+
+    // The channel is read again (a reconnect); a reaction comes in before the answer does.
+    on('GET', (url) => url.startsWith(`${BASE}/messages?`), () => new Promise((resolve) => (finish = resolve)));
+    await act(async () => onLive.get(TOPIC)!());
+    await tally(6, time(11));
+    await act(async () => finish({ body: { messages: history } }));
+    expect(within(row('m1')).getByRole('button', { name: '👍, 6 reactions' })).toBeInTheDocument();
+  });
+
   it('names who reacted on focus', async () => {
     history = [msg('m1', 0, 'first', { reactions: [{ emoji: '👍', count: 3, me: false }] })];
     on('GET', (url) => url.includes('/reactions/'), () => ({ body: { users: [{ id: 'u2', displayName: 'Ada' }, { id: 'u3', displayName: 'Bo' }] } }));
@@ -401,6 +436,27 @@ describe('the composer', () => {
     expect(sentTo('PATCH', '/m2')[0]!.body).toEqual({ content: 'mine!' });
     expect(row('m2')).toHaveTextContent('(edited)');
     expect(field()).toHaveFocus();
+  });
+
+  it('gives a refused message back to the composer on screen after a visit elsewhere', async () => {
+    let finish!: (answer: { status: number; body: unknown }) => void;
+    on('POST', `${BASE}/messages`, () => new Promise((resolve) => (finish = resolve)));
+    const { rerender } = await open();
+    fireEvent.change(field(), { target: { value: 'slow one' } });
+    fireEvent.keyDown(field(), { key: 'Enter' });
+    await act(async () => {});
+    rerender(ui(null, 'ch-2'));
+    rerender(ui());
+    expect(field()).toHaveValue('');
+    await act(async () => finish({ status: 500, body: {} }));
+    expect(field()).toHaveValue('slow one');
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    // And it survives the next visit too.
+    rerender(ui(null, 'ch-2'));
+    expect(field()).toHaveValue('');
+    rerender(ui());
+    expect(field()).toHaveValue('slow one');
+    await act(async () => {});
   });
 
   it('keeps a draft per channel', async () => {

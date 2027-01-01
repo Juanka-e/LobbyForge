@@ -15,6 +15,7 @@ import {
   createAttachment,
   createMessage,
   createMessageWithAttachments,
+  deleteAttachmentsOfDeletedMessages,
   deleteExpiredUnpostedAttachments,
   getAttachmentAccess,
   getAttachmentBytes,
@@ -213,6 +214,16 @@ describe.skipIf(!DB_URL)('chat completion (integration)', () => {
       expect(await getAttachmentAccess(db, fresh.id)).not.toBeNull();
       expect(await getAttachmentAccess(db, posted.id)).not.toBeNull();
     });
+
+    it('a message deleted by the previous version (a rollback) gives up its images later', async () => {
+      const [kept, orphan] = [await uploaded(), await uploaded()];
+      await createMessageWithAttachments(db, { channelId: general, userId: ada, content: '', attachmentIds: [kept.id] });
+      const { message } = await createMessageWithAttachments(db, { channelId: general, userId: ada, content: '', attachmentIds: [orphan.id] });
+      await sql`UPDATE messages SET deleted_at = now() WHERE id = ${message.id}`;
+      expect(await deleteAttachmentsOfDeletedMessages(db)).toBe(1);
+      expect(await getAttachmentBytes(db, orphan.id)).toBeNull();
+      expect(await getAttachmentAccess(db, kept.id)).not.toBeNull();
+    });
   });
 
   it('reply previews: nickname, 200 whole characters, deleted ones without words', async () => {
@@ -289,10 +300,27 @@ describe.skipIf(!DB_URL)('chat completion (integration)', () => {
       expect(new Set(seen).size).toBe(10);
     });
 
+    it('a page found among the newest messages alone misses nothing, in a busy and in a quiet channel', async () => {
+      await sql`INSERT INTO messages (channel_id, user_id, content, created_at)
+        SELECT ${general}, ${bora}, 'common ' || g, now() - g * interval '1 second' FROM generate_series(1, 1500) g`;
+      await sql`INSERT INTO messages (channel_id, user_id, content, created_at)
+        SELECT ${secret}, ${bora}, 'common old ' || g, now() - g * interval '1 hour' FROM generate_series(1, 40) g`;
+      const expected = await sql`SELECT id FROM messages WHERE content LIKE 'common%' ORDER BY created_at DESC, id DESC`;
+      const seen: string[] = [];
+      let before: Date | undefined;
+      for (let more = true; more; ) {
+        const page = await searchMessages(db, { channelIds: [general, secret], terms: ['common'], limit: 50, before, recentWindow: 500 });
+        seen.push(...page.messages.map((m) => m.id));
+        before = page.messages[page.messages.length - 1]!.createdAt;
+        more = page.hasMore;
+      }
+      expect(seen).toEqual(expected.map((r) => r.id));
+    });
+
     it('works, and can be migrated, without the trigram index', async () => {
       await post('no index needed');
       const migration = readFileSync(join(__dirname, '..', '..', 'drizzle', '0051_chat_completion.sql'), 'utf8');
-      const block = migration.slice(migration.lastIndexOf('DO $$'));
+      const block = migration.split('--> statement-breakpoint').find((part) => part.includes('pg_trgm;'))!;
       await sql.begin(async (tx) => {
         await tx`SELECT pg_advisory_xact_lock(51)`;
         await tx`DROP INDEX idx_messages_content_search`;

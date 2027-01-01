@@ -51,8 +51,8 @@ afterEach(() => {
 });
 
 describe('upload byte budget (memory store)', () => {
-  it('allows uploads up to 64 MiB per address per day, then refuses with 429', async () => {
-    expect(UPLOAD_BYTES_PER_ADDRESS).toBe(64 * 1024 * 1024);
+  it('allows uploads up to 256 MiB per address per day, then refuses with 429', async () => {
+    expect(UPLOAD_BYTES_PER_ADDRESS).toBe(256 * 1024 * 1024);
     expect(await reserveUploadBytes(req(), UPLOAD_BYTES_PER_ADDRESS - 100)).toMatchObject({ ok: true });
     expect(await reserveUploadBytes(req(), 100)).toMatchObject({ ok: true, usedBytes: UPLOAD_BYTES_PER_ADDRESS });
 

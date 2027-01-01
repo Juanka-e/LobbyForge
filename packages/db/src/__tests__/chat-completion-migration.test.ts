@@ -45,10 +45,19 @@ describe('0051_chat_completion', () => {
   });
 
   it('survives a database that refuses pg_trgm', () => {
-    const last = statements[statements.length - 1]!;
-    expect(last).toMatch(/^DO \$\$ BEGIN\s+CREATE EXTENSION IF NOT EXISTS pg_trgm;/);
-    expect(last).toContain('EXCEPTION WHEN OTHERS THEN');
-    expect(statements.slice(0, -1).join('\n')).not.toContain('trgm');
+    const search = statements.filter((statement) => statement.includes('trgm'));
+    expect(search).toHaveLength(1);
+    expect(search[0]).toMatch(/^DO \$\$ BEGIN\s+CREATE EXTENSION IF NOT EXISTS pg_trgm;/);
+    expect(search[0]).toContain('EXCEPTION WHEN OTHERS THEN');
+  });
+
+  // One transaction, run while the previous version serves: see the file's header.
+  it('builds the indexes on messages before any lock that stops readers', () => {
+    const slow = statements.flatMap((statement, index) => (statement.includes('ON "messages"') ? [index] : []));
+    const blocking = statements.flatMap((statement, index) => (/ALTER TABLE|REFERENCES|UPDATE "/.test(statement) ? [index] : []));
+    expect(slow).toHaveLength(2);
+    expect(Math.max(...slow)).toBeLessThan(Math.min(...blocking));
+    expect(statements[statements.length - 1]).toContain('ALTER TABLE "memberships"');
   });
 
   it('indexes exactly the expression the search compares', () => {

@@ -15,7 +15,7 @@ import { WebhookAvatar, WebhookBadge } from './WebhookIdentity';
 import { AppAvatar, AppBadge } from './AppIdentity';
 import { InteractionAnnouncer, InteractionHeader } from './slash/InteractionRows';
 import { useUserInteractionFeed } from './slash/useUserInteractionFeed';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { Avatar } from '@/components/Avatar';
 import { channelIcon, type ChannelKind } from './channel-kind';
 import { setChannelMuted, useMutedChannels } from './channel-mute';
@@ -155,15 +155,16 @@ function LobbyMainAreaLive({ data }: { data: LobbyData }) {
   // "Pinned" is about one channel; opening another closes it.
   useEffect(() => {
     setPanel((current) => (current === 'pinned' ? null : current));
+    // So does a jump the reader left before it landed.
+    setJump((current) => (current && current.channelId !== activeChannelId ? null : current));
   }, [activeChannelId]);
+  // Once: the chat is built anew whenever its channel is opened, and would jump again.
+  const jumpHandled = useCallback(() => setJump(null), []);
+  const jumpCount = useRef(0);
 
   function jumpTo(hit: SearchHit) {
-    setJump((current) => ({
-      channelId: hit.channelId,
-      messageId: hit.id,
-      createdAt: hit.createdAt,
-      nonce: (current?.nonce ?? 0) + 1,
-    }));
+    jumpCount.current += 1;
+    setJump({ channelId: hit.channelId, messageId: hit.id, createdAt: hit.createdAt, nonce: jumpCount.current });
     if (hit.channelId !== activeChannelId) {
       const target = data.textChannels.find((c) => c.id === hit.channelId);
       voice.setActiveTextChannel(hit.channelId, target?.name ?? hit.channelName);
@@ -249,6 +250,7 @@ function LobbyMainAreaLive({ data }: { data: LobbyData }) {
         activeChannelId={activeChannelId}
         channelName={channelName}
         jumpTo={jump && jump.channelId === activeChannelId ? jump : null}
+        onJumpHandled={jumpHandled}
       />
       <LobbyComposer
         channelName={channelName}
@@ -406,11 +408,13 @@ function MessagesArea({
   activeChannelId,
   channelName,
   jumpTo,
+  onJumpHandled,
 }: {
   data: LobbyData;
   activeChannelId: string | null;
   channelName: string;
   jumpTo: { messageId: string; createdAt: string; nonce: number } | null;
+  onJumpHandled?: () => void;
 }) {
   const liveMembers = useLiveMembers()?.members;
   const members = liveMembers ?? data.members;
@@ -443,6 +447,7 @@ function MessagesArea({
           canAddReactions: data.canAddReactions,
         }}
         jumpTo={jumpTo}
+        onJumpHandled={onJumpHandled}
       />
     );
   }

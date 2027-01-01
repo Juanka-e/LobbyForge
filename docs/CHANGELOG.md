@@ -32,6 +32,11 @@ Visual rules and the chat API contract: docs/superpowers/specs/2027-01-01-lobby-
 - **Saved voice and shortcut settings apply at once**; they needed a reload while the lobby was open behind Settings.
 - **Local stack on Windows:** `LIVEKIT_NODE_IP` picks the address LiveKit advertises. Windows refuses `127.0.0.1` from the sockets a browser uses once it may use the microphone, so voice on `localhost` failed (README, "Local only").
 
+### Upgrading
+
+- **Migration 0051 builds two indexes on `messages`.** Until it ends nobody can post; reading and voice go on. About 15 seconds for 600 000 messages on a desktop, nothing noticeable on a small server.
+- The daily image allowance per address is 256 MiB (was 64): images in chat count too, and a household shares one address.
+
 ## [Unreleased] - Dependency security - 2027-01-01
 
 The weekly security workflow had been red since November: new advisories

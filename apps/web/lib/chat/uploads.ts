@@ -6,7 +6,7 @@ export const MAX_ATTACHMENTS = 4;
 export const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
 export const ATTACHMENT_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'] as const;
 
-export type UploadError = 'type' | 'size' | 'dimensions' | 'empty' | 'guest' | 'forbidden' | 'timedOut' | 'quota' | 'rate' | 'email' | 'network' | 'failed';
+export type UploadError = 'type' | 'size' | 'dimensions' | 'empty' | 'guest' | 'forbidden' | 'timedOut' | 'quota' | 'daily' | 'rate' | 'email' | 'network' | 'failed';
 
 export interface UploadItem {
   key: string;
@@ -39,7 +39,9 @@ export function uploadErrorOf(status: number, code: unknown): UploadError {
   if (text === 'email_unverified') return 'email';
   if (text.includes('guest')) return 'guest';
   if (text === 'timed_out' || text === 'actor_timed_out') return 'timedOut';
-  if (text.includes('quota') || text.includes('budget') || status === 507) return 'quota';
+  // Deleting images makes room in the quota, not in the day's allowance.
+  if (text === 'upload_budget_exceeded') return 'daily';
+  if (text.includes('quota') || status === 507) return 'quota';
   if (status === 413) return 'size';
   if (text === 'image_dimensions') return 'dimensions';
   if (status === 415 || text.includes('type') || text.includes('image')) return 'type';

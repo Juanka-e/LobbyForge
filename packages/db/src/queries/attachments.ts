@@ -11,7 +11,7 @@
  * them: everything else here returns descriptions.
  */
 import { randomUUID } from 'node:crypto';
-import { and, asc, eq, gt, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import type { DbClient } from '../client.js';
 import { attachmentBlobs, attachments, messages } from '../schema.js';
 import { getUserChatImageBytes } from './uploadQuota.js';
@@ -214,5 +214,21 @@ export async function deleteExpiredUnpostedAttachments(
     // Checked again on the row itself: it may have been posted meanwhile.
     .where(and(inArray(attachments.id, expired), isNull(attachments.messageId)))
     .returning({ id: attachments.id });
+  return removed.length;
+}
+
+/**
+ * Remove the images of deleted messages. `softDeleteMessage` takes them along;
+ * the version before 0051 does not, so a message deleted during an app
+ * rollback leaves its images behind, unreadable and counted against their
+ * author. Reads every attachment row (not the bytes): once per start is enough.
+ */
+export async function deleteAttachmentsOfDeletedMessages(db: DbClient): Promise<number> {
+  const orphans = db
+    .select({ id: attachments.id })
+    .from(attachments)
+    .innerJoin(messages, eq(messages.id, attachments.messageId))
+    .where(isNotNull(messages.deletedAt));
+  const removed = await db.delete(attachments).where(inArray(attachments.id, orphans)).returning({ id: attachments.id });
   return removed.length;
 }

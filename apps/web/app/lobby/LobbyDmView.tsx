@@ -8,7 +8,7 @@ import EmailUnverifiedNotice, {
 } from '@/components/email-verification/EmailUnverifiedNotice';
 import { formatFullTimestamp, isSameDay } from '@/lib/chat-time';
 import { focusComposer, setReplyTarget, useReplyTarget, type ReplyTarget } from '@/lib/chat/composer-link';
-import { claimDrafts, readDraft, saveDraft } from '@/lib/chat/drafts';
+import { claimDrafts, draftOwner, onMessageReturned, readDraft, returnedText, returnMessage, saveDraft, type ReturnedMessage } from '@/lib/chat/drafts';
 import { startsGroup, type GroupableMessage } from '@/lib/chat/grouping';
 import type { ReplyPreview } from '@/lib/chat/types';
 import { useT } from '@/lib/i18n/client';
@@ -463,10 +463,12 @@ function DmComposer({
     setReplyTarget(conversationKey, null);
     setError(null);
     setSent(null);
-    queueRef.current = queueRef.current.then(() => post(value, reply));
+    const sender = draftOwner();
+    queueRef.current = queueRef.current.then(() => post(value, reply, sender));
   }
 
-  async function post(text: string, target: ReplyTarget | null) {
+  async function post(text: string, target: ReplyTarget | null, sender: string | null) {
+    const putBack = (reason: string | null) => returnMessage(conversationKey, { text, mentions: [], uploads: [], reply: target, reason }, sender);
     try {
       const res = await fetch(messagesUrl, {
         method: 'POST',
@@ -476,28 +478,26 @@ function DmComposer({
       });
       if (!res.ok) {
         // The composer locks (and keeps the draft) instead of a raw error.
-        if (handleEmailUnverified(res.status, await res.json().catch(() => null))) return putBack(text, target, null);
-        return putBack(text, target, t('lobbyMain.dm.sendFailed', { status: res.status }));
+        if (handleEmailUnverified(res.status, await res.json().catch(() => null))) return putBack(null);
+        return putBack(t('lobbyMain.dm.sendFailed', { status: res.status }));
       }
       const message = ((await res.json().catch(() => ({}))) as { message?: Omit<DmMessage, 'deletedAt'> }).message;
       if (!mountedRef.current) return;
       setSent(t('lobbyMain.composer.sent'));
       if (message?.id) onSent({ ...message, deletedAt: null, replyToId: message.replyToId ?? target?.id ?? null });
     } catch {
-      putBack(text, target, t('lobbyMain.chat.actionNetwork'));
+      putBack(t('lobbyMain.chat.actionNetwork'));
     }
   }
 
-  function putBack(text: string, target: ReplyTarget | null, reason: string | null) {
-    const join = (current: string) => (current.trim() ? `${text}\n${current}` : text);
-    if (!mountedRef.current) {
-      saveDraft(conversationKey, { text: join(readDraft(conversationKey)?.text ?? ''), mentions: [], uploads: [] });
-      return;
-    }
-    setValue(join);
-    if (target) setReplyTarget(conversationKey, target);
-    setError(reason);
-  }
+  const takeBack = (message: ReturnedMessage) => {
+    setValue((current) => returnedText(message.text, current));
+    if (message.reply) setReplyTarget(conversationKey, message.reply);
+    setError(message.reason);
+  };
+  const takeBackRef = useRef(takeBack);
+  takeBackRef.current = takeBack;
+  useEffect(() => onMessageReturned(conversationKey, (message) => takeBackRef.current(message)), [conversationKey]);
 
   if (emailLock.restricted) {
     return (

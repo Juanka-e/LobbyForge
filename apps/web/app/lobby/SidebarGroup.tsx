@@ -46,7 +46,7 @@ export function SidebarGroup({
   return (
     <section>
       <div className="mb-0.5 flex items-center justify-between pr-1">
-        <h3 className="min-w-0 flex-1">
+        <h3 className="min-w-0 flex-1 text-[12px]">
           <button
             type="button"
             onClick={toggle}

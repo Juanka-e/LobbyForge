@@ -66,8 +66,11 @@ test.describe('lobby shell', () => {
   async function openChannel(page: Page, name: string) {
     await page.goto(`/lobby?server=${serverId}`);
     await expect(page.locator('aside [data-user-popover-anchor]').first()).toBeVisible(LIVE);
-    await channelButton(page, name).click();
-    await expect(heading(page, name)).toBeVisible(LIVE);
+    // The list is rendered by the server; a click before React took over does nothing.
+    await expect(async () => {
+      await channelButton(page, name).click();
+      await expect(heading(page, name)).toBeVisible({ timeout: 1_500 });
+    }).toPass(LIVE);
   }
 
   async function post(person: Person, channelId: string, content: string) {

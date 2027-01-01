@@ -86,6 +86,22 @@ describe('unread channels', () => {
     expect(screen.getByTestId('channel-mention-badge')).toHaveTextContent('2');
   });
 
+  it('counts again when another channel opens: the one left may hold missed messages', async () => {
+    answers['/unread'] = { channels: [{ channelId: 'general', unread: 2, mentions: 0 }] };
+    const at = (id: string) => (
+      <I18nProvider {...providerPropsFor('en')}>
+        <LobbyVoiceContext.Provider value={makeVoice({ activeTextChannelId: id })}>
+          <LobbyTextChannels channels={TEXT} />
+        </LobbyVoiceContext.Provider>
+      </I18nProvider>
+    );
+    const view = render(at('general'));
+    await waitFor(() => expect(requests.filter((url) => url.includes('/unread'))).toHaveLength(1));
+    expect(row('general')).not.toHaveAttribute('data-unread');
+    view.rerender(at('news'));
+    await waitFor(() => expect(row('general')).toHaveAttribute('data-unread', 'true'), { timeout: 3_000 });
+  });
+
   it('a muted channel stays quiet, but a mention still shows', async () => {
     setChannelMuted('news', true);
     setChannelMuted('design', true);

@@ -32,6 +32,13 @@ export function setReplyTarget(key: string | null, target: ReplyTarget | null): 
   emit();
 }
 
+/** Another account took over this tab. */
+export function clearReplyTargets(): void {
+  if (replies.size === 0) return;
+  replies.clear();
+  emit();
+}
+
 export function useReplyTarget(key: string | null): ReplyTarget | null {
   return useSyncExternalStore(
     subscribe,

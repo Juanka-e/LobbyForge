@@ -319,8 +319,8 @@ node scripts/lfctl.mjs user reset-password --email owner@example.com --generate
   settings hide the upload controls with a short explanation. A guest costs
   nothing to create, so a per-account image quota did not bound the total.
   Removing a banner stored earlier stays allowed. Every image upload (all
-  users) also counts against a per-address daily budget of 64 MiB
-  (`lib/upload-budget.ts`; 512 MiB instance-wide when client addresses are
+  users) also counts against a per-address daily budget of 256 MiB
+  (`lib/upload-budget.ts`; 2 GiB instance-wide when client addresses are
   unknown), 429 `{ "code": "upload_budget_exceeded" }` past it.
 
 A user may need to register or join separately on different self-host

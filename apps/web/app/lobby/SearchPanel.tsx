@@ -13,6 +13,8 @@ import { formatRelativeStamp, highlightParts } from './search-text';
  */
 
 const MIN_QUERY = 2;
+/** The API refuses more. */
+const MAX_QUERY = 100;
 const DEBOUNCE_MS = 300;
 const PAGE_SIZE = 25;
 
@@ -148,7 +150,7 @@ export function SearchPanel({
               ref={inputRef}
               type="search"
               value={query}
-              maxLength={200}
+              maxLength={MAX_QUERY}
               onChange={(event) => setQuery(event.target.value)}
               aria-label={t('lobby.search.field')}
               placeholder={t('lobby.search.field')}

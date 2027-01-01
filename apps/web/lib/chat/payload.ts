@@ -79,6 +79,8 @@ export interface ReactionUpdate {
   messageId: string;
   reactions: Array<{ emoji: string; count: number }>;
   actorId: string | null;
+  /** When the tally was taken (ms); 0 when the event does not say. */
+  at: number;
 }
 
 /** The realtime `reaction_update` event; malformed ones are ignored. */
@@ -90,5 +92,6 @@ export function asReactionUpdate(value: unknown): ReactionUpdate | null {
     messageId: id,
     reactions: asReactions(raw.reactions),
     actorId: typeof raw.actorId === 'string' ? raw.actorId : null,
+    at: (typeof raw.at === 'string' && Date.parse(raw.at)) || 0,
   };
 }

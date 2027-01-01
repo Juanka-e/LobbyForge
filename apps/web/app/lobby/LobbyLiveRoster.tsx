@@ -118,7 +118,16 @@ function mergeByTime(a: TimelineRow[], b: TimelineRow[]): TimelineRow[] {
   return out;
 }
 
-export function LobbyLiveRoster({ data, jumpTo = null }: { data: LobbyLiveRosterData; jumpTo?: JumpTarget | null }) {
+export function LobbyLiveRoster({
+  data,
+  jumpTo = null,
+  onJumpHandled,
+}: {
+  data: LobbyLiveRosterData;
+  jumpTo?: JumpTarget | null;
+  /** The jump is under way; the parent forgets it, or reopening the channel would repeat it. */
+  onJumpHandled?: () => void;
+}) {
   const t = useT();
   const hydrated = useHydrated();
   const { serverId, channelId, channelName, currentUserId } = data;
@@ -235,6 +244,13 @@ export function LobbyLiveRoster({ data, jumpTo = null }: { data: LobbyLiveRoster
    */
   const reactingRef = useRef<Map<string, { pending: number; stale: boolean }>>(new Map());
   const reactingKeysRef = useRef<Set<string>>(new Set());
+  /**
+   * The last live tally of each message: `at` orders it among the events
+   * (docs/REALTIME.md), `heard` tells whether it came while an answer that
+   * may be older was on its way.
+   */
+  const talliesRef = useRef<Map<string, { at: number; heard: number }>>(new Map());
+  const newerTally = (messageId: string, since: number) => (talliesRef.current.get(messageId)?.heard ?? -1) >= since;
 
   // ---- History ----
 
@@ -253,6 +269,7 @@ export function LobbyLiveRoster({ data, jumpTo = null }: { data: LobbyLiveRoster
   useEffect(() => {
     let cancelled = false;
     async function loadMessages() {
+      const asked = performance.now();
       try {
         const res = await fetch(`${messagesUrl}?limit=${PAGE_SIZE}`, { credentials: 'same-origin', cache: 'no-store' });
         if (!res.ok) return;
@@ -281,7 +298,7 @@ export function LobbyLiveRoster({ data, jumpTo = null }: { data: LobbyLiveRoster
               const poll =
                 shown?.poll && m.poll && shown.poll.id === m.poll.id && shown.poll.version > m.poll.version ? shown.poll : m.poll;
               // A reaction on its way to the server is not in the answer yet.
-              const reactions = reactingRef.current.has(m.id) ? shown?.reactions : m.reactions;
+              const reactions = reactingRef.current.has(m.id) || (shown && newerTally(m.id, asked)) ? shown?.reactions : m.reactions;
               return { ...m, poll, reactions };
             });
           // Older pages the viewer loaded stay (a reconnect re-reads only
@@ -410,10 +427,13 @@ export function LobbyLiveRoster({ data, jumpTo = null }: { data: LobbyLiveRoster
   const jumpNonce = jumpTo?.nonce ?? null;
   const jumpToRef = useRef(jumpTo);
   jumpToRef.current = jumpTo;
+  const onJumpHandledRef = useRef(onJumpHandled);
+  onJumpHandledRef.current = onJumpHandled;
   useEffect(() => {
     const target = jumpToRef.current;
     if (jumpNonce === null || !target || !historyReady) return;
     void goTo(target.messageId, target.createdAt);
+    onJumpHandledRef.current?.();
   }, [jumpNonce, historyReady, goTo]);
 
   // An edit (or anything else that changed a message) arrived as an id:
@@ -421,6 +441,7 @@ export function LobbyLiveRoster({ data, jumpTo = null }: { data: LobbyLiveRoster
   // and projects a poll for this viewer. Gone (404) means drop it.
   const refreshMessage = useCallback(
     async (messageId: string) => {
+      const asked = performance.now();
       try {
         const res = await fetch(`${messagesUrl}/${encodeURIComponent(messageId)}`, { credentials: 'same-origin', cache: 'no-store' });
         if (res.status === 404) {
@@ -434,7 +455,7 @@ export function LobbyLiveRoster({ data, jumpTo = null }: { data: LobbyLiveRoster
         patchMessage(messageId, (x) => {
           if (x.blocked) return x;
           const parts = mutableParts(message, t);
-          if (reactingRef.current.has(messageId)) delete parts.reactions;
+          if (reactingRef.current.has(messageId) || newerTally(messageId, asked)) delete parts.reactions;
           return { ...x, ...parts, ...(message.poll !== undefined ? { poll: next.poll } : {}) };
         });
       } catch {
@@ -534,6 +555,8 @@ export function LobbyLiveRoster({ data, jumpTo = null }: { data: LobbyLiveRoster
         const update = asReactionUpdate(env);
         const shown = update && messagesRef.current.find((x) => x.id === update.messageId);
         if (!update || !shown || shown.blocked) return;
+        // Two changes at once can arrive the wrong way round.
+        if (update.at < (talliesRef.current.get(update.messageId)?.at ?? 0)) return;
         const reacting = reactingRef.current.get(update.messageId);
         if (reacting) {
           // Our own echo says nothing new; anybody else's is read afterwards.
@@ -546,6 +569,7 @@ export function LobbyLiveRoster({ data, jumpTo = null }: { data: LobbyLiveRoster
           if (!sameCounts(shown.reactions ?? [], update.reactions)) void refreshMessage(update.messageId);
           return;
         }
+        talliesRef.current.set(update.messageId, { at: update.at, heard: performance.now() });
         patchMessage(update.messageId, (x) => ({ ...x, reactions: withPublicCounts(x.reactions ?? [], update.reactions) }));
         return;
       }
