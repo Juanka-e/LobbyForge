@@ -33,7 +33,7 @@ const PatchChannelSchema = z.object({
    * channel. [] clears every override (visible to all members again).
    * Roles are validated to belong to this server.
    */
-  visibleToRoleIds: z.array(z.string().uuid()).max(64).optional(),
+  visibleToRoleIds: z.array(z.guid()).max(64).optional(),
 });
 
 function getSessionSecret(): string {

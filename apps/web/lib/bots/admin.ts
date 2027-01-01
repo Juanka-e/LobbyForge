@@ -211,12 +211,12 @@ export function auditBotAction(input: {
 }
 
 /** 400 with the zod issues flattened to readable strings. */
-export function invalidBody(issues: Array<{ path: (string | number)[]; message: string }>): NextResponse {
+export function invalidBody(issues: Array<{ path: PropertyKey[]; message: string }>): NextResponse {
   return NextResponse.json(
     {
       error: 'Invalid request body',
       code: 'invalid_request',
-      issues: issues.map((issue) => (issue.path.length ? `${issue.path.join('.')}: ${issue.message}` : issue.message)),
+      issues: issues.map((issue) => (issue.path.length ? `${issue.path.map(String).join('.')}: ${issue.message}` : issue.message)),
     },
     { status: 400 }
   );

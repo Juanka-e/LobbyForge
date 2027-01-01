@@ -24,7 +24,7 @@ const noStore = { headers: { 'Cache-Control': 'no-store' } };
 const NOT_FOUND = (what: string) => NextResponse.json({ error: `${what} not found`, code: 'not_found' }, { status: 404 });
 
 async function loadServerBot(serverId: string, botId: string): Promise<BotRow | null> {
-  if (!z.string().uuid().safeParse(botId).success) return null;
+  if (!z.guid().safeParse(botId).success) return null;
   const bot = await getBotById(getDb(), botId);
   return bot && bot.serverId === serverId ? bot : null;
 }

@@ -89,7 +89,7 @@ const PayloadSchema = z.object({
         keyPrefix: z.string().max(128).regex(HEX),
         keySignature: z.string().max(256).regex(HEX).optional(),
         expiresAt: z.number().int().positive().optional(),
-        data: z.record(z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
+        data: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
       })
       .passthrough(),
     signature: z.string().min(1).max(256).regex(HEX),

@@ -1,13 +1,12 @@
 # coturn/coturn image only.
 #
-# CVE-2026-13221 / CVE-2026-42496 / CVE-2026-8376 (perl-base,
-# Debian trixie base layer): CRITICAL with fixes released but the
-# coturn image's Debian base has not been rebuilt yet (checked
-# 2026-09-15). coturn is a native C++ TURN relay — the perl-base
-# package is a transitive base-layer artifact that coturn never
-# executes; no perl interpreter is invoked by the running service.
-# Revisit: drop when the coturn image's base carries
-# perl-base >= 5.40.1-6+deb13u1.
-CVE-2026-13221
-CVE-2026-42496
-CVE-2026-8376
+# CVE-2026-44172 / CVE-2026-49261 (MariaDB *server*: big5 SQL injection,
+# wsrep_notify_cmd execution): CRITICAL with Debian fixes released, but the
+# coturn image (4.19.2, the newest on 2027-01-01) has not been rebuilt on them.
+# The image ships only the client library (libmariadb3, mariadb-common),
+# which coturn links for its optional user database. No MariaDB server runs
+# in the container and turnserver.conf configures no database
+# (use-auth-secret), so neither code path exists here.
+# Revisit: drop when the coturn image carries libmariadb3 >= 1:11.8.8-1.
+CVE-2026-44172
+CVE-2026-49261

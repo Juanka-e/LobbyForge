@@ -38,7 +38,7 @@ const PatchMessageSchema = z.object({
   pinned: z.boolean().optional(),
   // docs/PROFILES.md "Mentions": members picked while editing. The edit
   // keeps the message's earlier mentions whose names are still in the text.
-  mentions: z.array(z.string().uuid()).max(MAX_MENTIONS).optional(),
+  mentions: z.array(z.guid()).max(MAX_MENTIONS).optional(),
 }).strict();
 
 function getSessionSecret(): string {

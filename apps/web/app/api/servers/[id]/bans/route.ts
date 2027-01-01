@@ -25,7 +25,7 @@ export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 const BanBodySchema = z.object({
-  userId: z.string().uuid(),
+  userId: z.guid(),
   reason: z.string().max(512).optional(),
   expiresAt: z.string().datetime().optional(),
 });

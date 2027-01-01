@@ -20,7 +20,7 @@ export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 const AssignRoleSchema = z.object({
-  roleIds: z.array(z.string().uuid()).max(64),
+  roleIds: z.array(z.guid()).max(64),
 });
 
 function getSessionSecret(): string {

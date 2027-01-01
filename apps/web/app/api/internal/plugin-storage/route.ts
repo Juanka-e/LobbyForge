@@ -28,11 +28,11 @@ export const runtime = 'nodejs';
 const KeySchema = z.string().regex(/^[a-zA-Z0-9._:-]{1,128}$/);
 
 const StorageOpSchema = z.discriminatedUnion('op', [
-  z.object({ op: z.literal('get'), serverId: z.string().uuid(), pluginId: z.string().min(2).max(128), key: KeySchema }),
-  z.object({ op: z.literal('set'), serverId: z.string().uuid(), pluginId: z.string().min(2).max(128), key: KeySchema, value: z.unknown() }),
-  z.object({ op: z.literal('delete'), serverId: z.string().uuid(), pluginId: z.string().min(2).max(128), key: KeySchema }),
-  z.object({ op: z.literal('list'), serverId: z.string().uuid(), pluginId: z.string().min(2).max(128) }),
-  z.object({ op: z.literal('clear'), serverId: z.string().uuid(), pluginId: z.string().min(2).max(128) }),
+  z.object({ op: z.literal('get'), serverId: z.guid(), pluginId: z.string().min(2).max(128), key: KeySchema }),
+  z.object({ op: z.literal('set'), serverId: z.guid(), pluginId: z.string().min(2).max(128), key: KeySchema, value: z.unknown().optional() }),
+  z.object({ op: z.literal('delete'), serverId: z.guid(), pluginId: z.string().min(2).max(128), key: KeySchema }),
+  z.object({ op: z.literal('list'), serverId: z.guid(), pluginId: z.string().min(2).max(128) }),
+  z.object({ op: z.literal('clear'), serverId: z.guid(), pluginId: z.string().min(2).max(128) }),
 ]);
 
 /** Verify a host-minted capability against the request's OWN scope. */

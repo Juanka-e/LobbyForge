@@ -40,8 +40,8 @@ const TokenRequestSchema = z.object({
   // Lower-cased so the room name, the voice-block key and the DB lookups
   // all agree on one spelling of the id (Postgres compares uuids
   // case-insensitively; Redis keys and room names do not).
-  serverId: z.string().uuid().transform((id) => id.toLowerCase()),
-  channelId: z.string().uuid().transform((id) => id.toLowerCase()),
+  serverId: z.guid().transform((id) => id.toLowerCase()),
+  channelId: z.guid().transform((id) => id.toLowerCase()),
   // beta-review: accepted for backward compatibility but IGNORED — the
   // participant name is resolved server-side (nickname → profile name) so
   // a member cannot appear under someone else's name in voice.

@@ -2,6 +2,16 @@
 
 All notable changes to the LobbyForge monorepo skeleton.
 
+## [Unreleased] - Dependency security - 2027-01-01
+
+The weekly security workflow had been red since November: new advisories
+against versions we ship. `pnpm audit --prod` is back to zero.
+
+- **Next.js 16.5.3** (two unauthenticated remote code execution advisories, one of them in the image optimizer, plus a denial of service and seven cache and disclosure issues), **ws 8.23.4** (five denial-of-service advisories reachable through the public gateway), **nodemailer 10.6.11**, **semver** forced to patched versions.
+- **zod 4.6.7.** zod 3 has no fix for its memory-exhaustion advisory. Ids are checked with `z.guid()`, which accepts exactly what zod 3 accepted. Bots and clients that read `issues` from a 400 will see zod 4's wording (docs/ZOD4_MIGRATION.md).
+- **livekit-client 2.26.3, livekit-server-sdk 2.21.0, LiveKit server 1.13.11, coturn 4.19.2, certbot 5.10.0**, and current digests for nginx, redis, postgres and node. The runtime image now takes Debian's security updates at build time instead of waiting for a new base image.
+- **Desktop:** Cargo.lock updated (Tauri 2.13.1); `cargo audit` reports no vulnerabilities.
+
 ## [Unreleased] - Lobby polish - 2026-10-17
 
 - **The members panel reads better.** Names were 16px and the group headings 16px capitals: the `font-label-*` classes name a font, not a size. Names are now 14px and headings 12px; a custom status shows under the name, a guest says so on the same line, someone in voice gets a speaker glyph, and the separator lines and the role-coloured ring around each avatar are gone (the name keeps the role colour). The sidebar's group headings follow the same scale (docs/PROFILES.md "The members panel").

@@ -26,7 +26,7 @@ async function handleGet(req: Request): Promise<NextResponse> {
   return NextResponse.json({ blocks }, { headers: { 'Cache-Control': 'no-store' } });
 }
 
-const BlockSchema = z.object({ userId: z.string().uuid() }).strict();
+const BlockSchema = z.object({ userId: z.guid() }).strict();
 
 async function handlePost(req: Request): Promise<NextResponse> {
   const session = requireMaterializedSession(req);

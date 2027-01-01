@@ -48,8 +48,8 @@ const MAX_BANDWIDTH_BYTES_PER_REPORT =
 const MAX_BANDWIDTH_BYTES_PER_USER_HOUR = MAX_CLIENT_BYTES_PER_SECOND * 3600;
 
 const PresenceSchema = z.object({
-  serverId: z.string().uuid(),
-  channelId: z.string().uuid(),
+  serverId: z.guid(),
+  channelId: z.guid(),
   status: z.enum(['online', 'idle', 'dnd', 'offline']).default('online'),
   activity: z
     .object({

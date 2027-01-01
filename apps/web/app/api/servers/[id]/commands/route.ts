@@ -43,7 +43,7 @@ async function handleGet(req: Request, ctx: RouteContext): Promise<NextResponse>
   const session = requireMaterializedSession(req);
   if (!session.ok) return session.response;
   const channelId = new URL(req.url).searchParams.get('channelId');
-  if (!channelId || !z.string().uuid().safeParse(channelId).success) {
+  if (!channelId || !z.guid().safeParse(channelId).success) {
     return NextResponse.json({ error: 'channelId is required', code: 'invalid_request' }, { status: 400 });
   }
   const uid = session.session.uid;

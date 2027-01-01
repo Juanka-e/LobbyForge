@@ -1,4 +1,4 @@
-FROM node:22-bookworm-slim@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5 AS builder
+FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS builder
 
 RUN corepack enable && corepack prepare pnpm@10.12.1 --activate
 WORKDIR /app
@@ -31,13 +31,13 @@ RUN pnpm --filter @lobbyforge/config build && \
     pnpm --filter @lobbyforge/ws-gateway build && \
     pnpm --filter @lobbyforge/plugin-worker build &&     pnpm --filter @lobbyforge/web build
 
-FROM node:22-bookworm-slim@sha256:83f487e0a63425e5b4d146fb5e5be574bcbe1b7b843d3ebafdd95eaf7767a7e5 AS runtime
+FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS runtime
 
 # PostgreSQL client tools for lfctl backup create/restore (pg_dump, pg_restore, psql).
-# libpcre2-8-0 is listed so apt upgrades it to the patched Debian build: the
-# base image lags behind Debian's pcre2 security fixes (CVE-2026-103111 and
-# earlier, fixed in 10.42-1+deb12u2).
-RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client libpcre2-8-0 && rm -rf /var/lib/apt/lists/*
+# The upgrade pulls in Debian's security builds: the pinned base image lags
+# behind them (glibc, util-linux, pam, zlib, apt, pcre2 …), and every lag
+# fails the CRITICAL/HIGH container gate.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends postgresql-client && rm -rf /var/lib/apt/lists/*
 
 RUN corepack enable && corepack prepare pnpm@10.12.1 --activate
 WORKDIR /app

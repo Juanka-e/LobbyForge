@@ -54,7 +54,7 @@ services:
     # The same pinned image as production, so dev and CI e2e run the Redis
     # we ship. Redis 8 upgrades a Redis 7 volume in place; Redis 7 cannot
     # read it back afterwards (RDB format), so there is no downgrade.
-    image: redis:8-alpine@sha256:3811787313eba226a2ef38658c6ccb91cd5e110edc89c37767de373120a0e5a0
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     container_name: lobbyforge-redis
     restart: unless-stopped
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-lobbyforge_dev}", "--appendonly", "yes"]
@@ -71,7 +71,7 @@ services:
   livekit:
     # beta-review: the same pinned server as production (was :latest, so the
     # CI voice E2E never exercised the version we actually ship).
-    image: livekit/livekit-server:v1.13.9@sha256:6fd3b7088874c4d119160dd688798dfec852bc014786d392caad15f6f63912a3
+    image: livekit/livekit-server:v1.13.11@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20
     container_name: lobbyforge-livekit
     restart: unless-stopped
     # Browser runs on the host in local development. Advertising the Docker

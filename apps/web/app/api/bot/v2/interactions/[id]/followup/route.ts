@@ -18,7 +18,7 @@ type RouteContext = { params: Promise<{ id: string }> };
  */
 async function handlePost(req: Request, ctx: RouteContext, bot: BotRow): Promise<NextResponse> {
   const { id } = await ctx.params;
-  if (!z.string().uuid().safeParse(id).success) return botError(404, 'not_found', 'Interaction not found');
+  if (!z.guid().safeParse(id).success) return botError(404, 'not_found', 'Interaction not found');
   const json = await readJsonBody(req);
   if (!json.ok) return json.response;
   const parsed = AnswerSchema.safeParse(json.body);

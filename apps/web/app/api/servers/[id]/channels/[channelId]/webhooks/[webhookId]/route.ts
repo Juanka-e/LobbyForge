@@ -22,7 +22,7 @@ const NOT_FOUND = () => NextResponse.json({ error: 'Webhook not found', code: 'n
 
 /** The webhook, only if it belongs to this channel (and so this server). */
 async function loadChannelWebhook(channelId: string, webhookId: string): Promise<ChannelWebhookRow | null> {
-  if (!z.string().uuid().safeParse(webhookId).success) return null;
+  if (!z.guid().safeParse(webhookId).success) return null;
   const row = await getChannelWebhookById(getDb(), webhookId);
   return row && row.channelId === channelId ? row : null;
 }

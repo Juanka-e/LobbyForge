@@ -61,13 +61,13 @@ const AdminCardPackActionSchema = z.discriminatedUnion('action', [
   z
     .object({
       action: z.literal('duplicate-pack'),
-      packId: z.string().uuid(),
+      packId: z.guid(),
     })
     .strict(),
   z
     .object({
       action: z.literal('add-card'),
-      packId: z.string().uuid(),
+      packId: z.guid(),
       word: z.string().trim().min(1).max(100),
       forbiddenWords: ForbiddenWordsSchema,
       difficulty: DifficultySchema,
@@ -80,7 +80,7 @@ const AdminCardPackActionSchema = z.discriminatedUnion('action', [
       // payload update would silently wipe the missing half (the DB
       // helper replaces the whole JSONB payload, it does not merge).
       action: z.literal('update-card'),
-      cardId: z.string().uuid(),
+      cardId: z.guid(),
       word: z.string().trim().min(1).max(100),
       forbiddenWords: ForbiddenWordsSchema,
       difficulty: DifficultySchema.optional(),
@@ -90,13 +90,13 @@ const AdminCardPackActionSchema = z.discriminatedUnion('action', [
   z
     .object({
       action: z.literal('delete-card'),
-      cardId: z.string().uuid(),
+      cardId: z.guid(),
     })
     .strict(),
   z
     .object({
       action: z.literal('delete-pack'),
-      packId: z.string().uuid(),
+      packId: z.guid(),
     })
     .strict(),
 ]);

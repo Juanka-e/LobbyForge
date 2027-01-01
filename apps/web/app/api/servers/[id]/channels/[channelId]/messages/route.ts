@@ -43,12 +43,12 @@ export const runtime = 'nodejs';
 // any other unknown field is a 400 too instead of being dropped silently.
 const CreateMessageSchema = z.object({
   content: MessageContentSchema,
-  replyToId: z.string().uuid().optional(),
+  replyToId: z.guid().optional(),
   // docs/PROFILES.md "Mentions": the members the composer's picker
   // inserted. Only a hint — the server keeps those that are members and
   // whose name is in the text, adds typed @handles, and stores the result
   // in `metadata.mentions` itself.
-  mentions: z.array(z.string().uuid()).max(MAX_MENTIONS).optional(),
+  mentions: z.array(z.guid()).max(MAX_MENTIONS).optional(),
 }).strict();
 
 function getSessionSecret(): string {

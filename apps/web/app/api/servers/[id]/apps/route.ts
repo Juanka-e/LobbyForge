@@ -32,8 +32,8 @@ export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 const AppSettingsSchema = z.object({
-  allowedChannelIds: z.array(z.string().uuid()).optional(),
-  allowedRoleIds: z.array(z.string().uuid()).optional(),
+  allowedChannelIds: z.array(z.guid()).optional(),
+  allowedRoleIds: z.array(z.guid()).optional(),
   defaultMaxPlayers: z.number().int().min(1).max(500).optional(),
   overflowPolicy: z.enum(['spectator', 'queue', 'split', 'reject']).optional(),
   /**
@@ -41,7 +41,7 @@ const AppSettingsSchema = z.object({
    * a text or announcement channel of this community. Absent or null: the
    * app posts nowhere.
    */
-  chatChannelId: z.string().uuid().nullable().optional(),
+  chatChannelId: z.guid().nullable().optional(),
 }).strict();
 
 const UpsertAppSchema = z.object({

@@ -18,7 +18,7 @@ type RouteContext = { params: Promise<{ id: string; botId: string }> };
 const NOT_FOUND = () => NextResponse.json({ error: 'Bot not found', code: 'not_found' }, { status: 404 });
 
 async function loadCustomBot(serverId: string, botId: string) {
-  if (!z.string().uuid().safeParse(botId).success) return { bot: null, builtIn: false };
+  if (!z.guid().safeParse(botId).success) return { bot: null, builtIn: false };
   const bot = await getBotById(getDb(), botId);
   if (!bot || bot.serverId !== serverId) return { bot: null, builtIn: false };
   return { bot, builtIn: bot.type !== CUSTOM_BOT_TYPE };

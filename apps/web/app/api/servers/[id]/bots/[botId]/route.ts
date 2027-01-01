@@ -36,7 +36,7 @@ const NOT_FOUND = () => NextResponse.json({ error: 'Bot not found', code: 'not_f
 
 /** The bot, only if it belongs to the server in the URL. */
 async function loadServerBot(serverId: string, botId: string) {
-  if (!z.string().uuid().safeParse(botId).success) return null;
+  if (!z.guid().safeParse(botId).success) return null;
   const bot = await getBotById(getDb(), botId);
   return bot && bot.serverId === serverId ? bot : null;
 }

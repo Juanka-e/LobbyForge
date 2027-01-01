@@ -67,7 +67,7 @@ async function handleGet(req: Request): Promise<NextResponse> {
 
 const PostSchema = z.object({
   action: z.literal('acknowledge-alert'),
-  serverId: z.string().uuid(),
+  serverId: z.guid(),
 });
 
 async function handlePost(req: Request): Promise<NextResponse> {

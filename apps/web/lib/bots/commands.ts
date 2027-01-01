@@ -106,7 +106,7 @@ export const CommandInputSchema = z
     name: NameSchema,
     description: z.string().trim().min(1).max(COMMAND_DESCRIPTION_MAX_LENGTH),
     options: z.array(OptionSchema).max(MAX_COMMAND_OPTIONS).optional(),
-    channelIds: z.array(z.string().uuid()).min(1).max(500).nullable().optional(),
+    channelIds: z.array(z.guid()).min(1).max(500).nullable().optional(),
     requiredPermission: z.enum(COMMAND_REQUIRABLE_PERMISSIONS).nullable().optional(),
   })
   .strict()
@@ -139,7 +139,7 @@ export const CommandListSchema = z.preprocess(
       ? (value as { commands: unknown }).commands
       : value,
   z
-    .array(CommandInputSchema, { invalid_type_error: 'expected an array of commands (or { "commands": [...] })' })
+    .array(CommandInputSchema, { error: 'expected an array of commands (or { "commands": [...] })' })
     .max(MAX_COMMANDS_PER_BOT, `a bot can register at most ${MAX_COMMANDS_PER_BOT} commands`)
     .superRefine((commands, ctx) => {
       const seen = new Set<string>();
@@ -215,7 +215,7 @@ export interface OptionValidation {
   channels: Array<{ option: string; id: string }>;
 }
 
-const UUID = z.string().uuid();
+const UUID = z.guid();
 
 /**
  * Check a member's option values against the command's schema. Unknown
