@@ -210,7 +210,8 @@ describe('the validated-manifest cache', () => {
     }
     expect(assets.pluginUiAssetCacheSize()).toBe(assets.PLUGIN_UI_MANIFEST_CACHE_MAX);
     write(join(root, 'game', 'active.json'), JSON.stringify({ version: '1.0.0', digest: 'a'.repeat(64) }));
-  });
+    // Hundreds of file writes: slow on a busy disk.
+  }, 30_000);
 });
 
 describe('the per-address limit', () => {

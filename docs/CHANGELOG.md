@@ -72,6 +72,7 @@ against versions we ship. `pnpm audit --prod` is back to zero.
 - **zod 4.6.7.** zod 3 has no fix for its memory-exhaustion advisory. Ids are checked with `z.guid()`, which accepts exactly what zod 3 accepted. Bots and clients that read `issues` from a 400 will see zod 4's wording (docs/ZOD4_MIGRATION.md).
 - **livekit-client 2.26.3, livekit-server-sdk 2.21.0, LiveKit server 1.13.11, coturn 4.19.2, certbot 5.10.0**, and current digests for nginx, redis, postgres and node. The runtime image now takes Debian's security updates at build time instead of waiting for a new base image.
 - **Desktop:** Cargo.lock updated (Tauri 2.13.1); `cargo audit` reports no vulnerabilities.
+- **Development tools** (not in the image): vite 8.4.6, happy-dom 21.0.4, cross-spawn 7.1.2, minimatch 11 and postcss-selector-parser 7.2.1. `pnpm audit` without `--prod` is at zero too.
 
 ## [Unreleased] - Lobby polish - 2026-10-17
 
