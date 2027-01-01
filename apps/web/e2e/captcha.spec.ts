@@ -453,7 +453,7 @@ test.describe('bot protection (CAPTCHA)', () => {
     for (let i = 1; i <= 3; i += 1) {
       const res = await form.attempt(`wrong-password-${i}`);
       expect(res.status(), `wrong password #${i}`).toBe(401);
-      await expect(page.getByText('Invalid email or password.')).toBeVisible();
+      await expect(page.getByText("That email and password don't match an account.")).toBeVisible();
       // Adaptive: nothing to solve yet.
       await expect(page.locator('altcha-widget')).toHaveCount(0);
     }
@@ -517,7 +517,7 @@ test.describe('bot protection (CAPTCHA)', () => {
     const before = logins.length;
     await page.goto('/login');
     expect((await form.attempt('device-wrong')).status()).toBe(401);
-    await expect(page.getByText('Invalid email or password.')).toBeVisible();
+    await expect(page.getByText("That email and password don't match an account.")).toBeVisible();
     await expect(page.locator('altcha-widget')).toHaveCount(0);
     expect((await form.attempt(PASSWORD)).status()).toBe(200);
     await expect(page).toHaveURL(/\/lobby(\?|$)/, { timeout: 20_000 });
