@@ -313,8 +313,9 @@ export function LobbyActivityView({
 
       <div className="flex-1 overflow-y-auto">
         {resumeHere ? <VoiceResumeStrip placement="activity" /> : null}
-        {resolving ? (
-          <p className="px-4 md:px-6 py-8 text-sm text-text-muted">{t('lobbyMain.activities.resolving')}</p>
+        {resolving || (sessionId && !detail) ? (
+          // Never the picker while a game is known to run: starting one would be refused.
+          <p role="status" className="px-4 md:px-6 py-8 text-sm text-text-muted">{error ?? t('lobbyMain.activities.resolving')}</p>
         ) : sessionId && detail ? (
           <section className="flex flex-col">
             {/* Status rail — what is running, where it is, who is in. */}

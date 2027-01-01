@@ -824,7 +824,16 @@ async function handlePost(
       );
     }
     return NextResponse.json(
-      { activity: { id: row.id, state: viewerState, status: row.status, timersDueAt: timersDueAtJson(outcome.timers) } },
+      {
+        activity: {
+          id: row.id,
+          state: viewerState,
+          status: outcome.row.status,
+          // Orders this answer among the live events (app/room/useActivitySession.ts).
+          revision: outcome.row.revision,
+          timersDueAt: timersDueAtJson(outcome.timers),
+        },
+      },
       { headers: { 'Cache-Control': 'no-store' } }
     );
   } catch {

@@ -92,17 +92,17 @@ async function inVoice(p: Player): Promise<void> {
   await expect(footerStatus(p.page)).toHaveText('Voice Connected', { timeout: 30_000 });
 }
 
-/** The activities view of the voice channel, from the chat header (in voice) or the sidebar. */
+/** The activities view of the voice channel, from the chat header or the call view. */
 async function openHub(p: Player): Promise<void> {
   const close = p.page.getByRole('button', { name: 'Close activities', exact: true });
   const header = p.page.getByTitle('Start a game or activity in this voice room');
-  const sidebar = p.page.getByTitle(`Open activities in ${voiceName}`);
+  const call = p.page.getByRole('button', { name: 'Activities in this room', exact: true });
   // Right after a navigation the lobby may still reopen the view this tab
   // had open (lf.view.v1): let the page settle on one or the other first.
-  await expect(close.or(header).or(sidebar).first()).toBeVisible(SYNC);
+  await expect(close.or(header).or(call).first()).toBeVisible(SYNC);
   for (let attempt = 0; attempt < 3; attempt += 1) {
     if (await close.isVisible().catch(() => false)) return;
-    const entry = (await header.isVisible().catch(() => false)) ? header : sidebar;
+    const entry = (await header.isVisible().catch(() => false)) ? header : call;
     await entry.click({ timeout: 5_000 }).catch(() => undefined);
     if (await close.waitFor({ state: 'visible', timeout: 3_000 }).then(() => true, () => false)) return;
     await p.page.waitForTimeout(500);

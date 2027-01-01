@@ -71,9 +71,9 @@ async function joinVoice(page: Page, serverId: string) {
   await expect(page.getByText('Voice Connected')).toBeVisible({ timeout: 30_000 });
 }
 
-/** The activities hub for the voice channel, from the sidebar. */
+/** The activities hub for the voice channel, from the chat header. */
 async function openActivities(page: Page) {
-  await page.getByTitle(/^Open activities in /).click();
+  await page.getByTitle('Start a game or activity in this voice room').click();
 }
 
 /** Hushle's panel (the UI kit shell it renders into). */

@@ -183,6 +183,8 @@ async function handleGet(
           pluginId: row.pluginId,
           status: stateRow.status,
           state: projectedState,
+          // Orders this answer among the live events (app/room/useActivitySession.ts).
+          revision: (stateRow as { revision?: number }).revision,
           publicSummary: row.publicSummary,
           // The host (the session's creator until hosting moves).
           createdBy: hostUserId,

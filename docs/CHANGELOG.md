@@ -32,6 +32,11 @@ Visual rules and the chat API contract: docs/superpowers/specs/2027-01-01-lobby-
 - **Saved voice and shortcut settings apply at once**; they needed a reload while the lobby was open behind Settings.
 - **Local stack on Windows:** `LIVEKIT_NODE_IP` picks the address LiveKit advertises. Windows refuses `127.0.0.1` from the sockets a browser uses once it may use the microphone, so voice on `localhost` failed (README, "Local only").
 
+### Activities
+
+- **A slow answer no longer puts an old round back.** A panel re-reading the session could overwrite a live change that arrived meanwhile: a player stayed on "waiting for the host" while the quiz ran. Answers carry the session's revision now, and the state only moves forward.
+- **A session that could not be read is tried again**, and the panel says so instead of offering to start another game.
+
 ### Upgrading
 
 - **Migration 0051 builds two indexes on `messages`.** Until it ends nobody can post; reading and voice go on. About 15 seconds for 600 000 messages on a desktop, nothing noticeable on a small server.

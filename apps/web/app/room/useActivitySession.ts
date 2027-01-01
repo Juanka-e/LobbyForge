@@ -40,6 +40,10 @@ import { useT } from '@/lib/i18n/client';
  *    keeps no backlog), so the state is re-read whenever the socket
  *    reconnects, the network comes back, or the tab is shown again after
  *    a while in the background (a phone may have frozen the page).
+ *  - An answer can be older than what is on screen: a read started before
+ *    somebody's move may come back after the live event of that move. Every
+ *    answer and event carries the session's revision, and the state only
+ *    ever moves forward (`isCurrent`).
  *  - Hosting moves and plugin timers fire LAZILY on the server, when
  *    somebody touches the session. The panel re-reads once at the earliest
  *    due moment (`nextActivityCheck`), counted on the server's clock.
@@ -57,6 +61,8 @@ export interface ActivityDetail {
   host?: ActivityHostState | null;
   /** When the plugin's pending timers fall due (ISO, earliest first); never what they do. */
   timersDueAt?: string[];
+  /** Counts the session's changes; absent from an older server. */
+  revision?: number;
 }
 
 /** A session GET body's `activity`, with `host` and `timersDueAt` read defensively. */
@@ -67,6 +73,9 @@ function toDetail(raw: ActivityDetail & { host?: unknown; timersDueAt?: unknown 
 const POLL_INTERVAL_MS = 5_000;
 const TRANSPORT_CHECK_MS = 5_000;
 const TRANSPORT_FIRST_CHECK_MS = 1_500;
+/** A failed read is tried again after this long, doubled up to the second. */
+const READ_RETRY_MS = 2_000;
+const READ_RETRY_MAX_MS = 30_000;
 /** Hidden at least this long: re-read when the tab is shown again. */
 const HIDDEN_REREAD_MS = 5_000;
 
@@ -106,6 +115,30 @@ export function useActivitySession({
   const checkHistoryRef = useRef<CheckHistory | null>(null);
   // The server's clock minus this device's, from the last GET's `now`.
   const clockOffsetRef = useRef(0);
+  // The highest session revision on screen, and the order of the reads.
+  const shownRevisionRef = useRef<number | null>(null);
+  const readsRef = useRef({ started: 0, applied: 0 });
+
+  /** False for state older than what is on screen. */
+  const isCurrent = useCallback((revision: unknown): boolean => {
+    if (typeof revision !== 'number') return true;
+    if (shownRevisionRef.current !== null && revision < shownRevisionRef.current) return false;
+    shownRevisionRef.current = revision;
+    return true;
+  }, []);
+
+  /** Show a read of the whole session; `read` is its place among the reads. */
+  const applyRead = useCallback((raw: ActivityDetail & { now?: unknown }, read: number) => {
+    if (read < readsRef.current.applied) return;
+    readsRef.current.applied = read;
+    clockOffsetRef.current = serverClockOffset(raw.now, Date.now());
+    const next = toDetail(raw);
+    const current = isCurrent(raw.revision);
+    // Late: its players and host are still the latest known, its state is not.
+    setDetail((prev) =>
+      current || !prev ? next : { ...next, state: prev.state, status: prev.status, timersDueAt: prev.timersDueAt, revision: prev.revision }
+    );
+  }, [isCurrent]);
 
   /**
    * A refusal as a sentence in the reader's language (never the server's
@@ -127,8 +160,23 @@ export function useActivitySession({
     let pollTimer: ReturnType<typeof setInterval> | null = null;
     let pollFallback = false;
     let unsubscribe: (() => void) | null = null;
+    shownRevisionRef.current = null;
+
+    // The live feed only says what changes next: a read that failed (a
+    // deploy, a rate limit) has to be made up for, or the panel never opens.
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let retryDelay = READ_RETRY_MS;
+    const retryLater = () => {
+      if (cancelled || retryTimer) return;
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        void fetchOnce();
+      }, retryDelay);
+      retryDelay = Math.min(retryDelay * 2, READ_RETRY_MAX_MS);
+    };
 
     const fetchOnce = async () => {
+      const read = ++readsRef.current.started;
       try {
         const res = await fetch(`/api/servers/${serverId}/activities/${sessionId}`, {
           credentials: 'same-origin',
@@ -145,34 +193,28 @@ export function useActivitySession({
         }
         if (!res.ok) {
           if (!cancelled) setError(tRef.current('room.activity.error.load', { status: res.status }));
+          retryLater();
           return;
         }
         const data = (await res.json()) as { activity: ActivityDetail & { now?: unknown } };
         if (!cancelled) {
-          clockOffsetRef.current = serverClockOffset(data.activity.now, Date.now());
-          setDetail(toDetail(data.activity));
+          applyRead(data.activity, read);
           setError(null);
+          retryDelay = READ_RETRY_MS;
         }
       } catch {
         if (!cancelled) setError(tRef.current('room.activity.error.network'));
+        retryLater();
       }
     };
     refreshRef.current = fetchOnce;
     // Another session: its due times start with no re-reads behind them.
     checkHistoryRef.current = null;
 
-    // The highest session revision a realtime frame has shown. The gateway
-    // sends each frame with the revision of the row it projected; a frame
-    // that arrives late with an older one would put stale state back.
-    let shownRevision: number | null = null;
-
     const handleEvent = (raw: unknown) => {
       if (cancelled || !raw || typeof raw !== 'object') return;
-      const revision = (raw as { revision?: unknown }).revision;
-      if (typeof revision === 'number') {
-        if (shownRevision !== null && revision < shownRevision) return;
-        shownRevision = revision;
-      }
+      // The gateway sends each frame with the revision of the row it projected.
+      if (!isCurrent((raw as { revision?: unknown }).revision)) return;
       const event = raw as Partial<ActivityDetail> & { type?: string; host?: unknown };
       if (event.type === 'snapshot' || event.id) {
         setDetail((prev) => ({
@@ -273,11 +315,12 @@ export function useActivitySession({
       unsubscribe?.();
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisibility);
+      if (retryTimer) clearTimeout(retryTimer);
       clearTimeout(firstCheck);
       clearInterval(transportTimer);
       if (pollTimer) clearInterval(pollTimer);
     };
-  }, [serverId, sessionId, setError]);
+  }, [serverId, sessionId, setError, isCurrent, applyRead]);
 
   // Hosting moves (and a session becomes abandoned) and plugin timers fire
   // lazily, when somebody touches the session. Re-read once at the earliest
@@ -317,14 +360,14 @@ export function useActivitySession({
         if (result.kind === 'duplicate') {
           // The action was already committed by an earlier attempt; there
           // is no response replay, so re-read instead of showing an error.
+          const read = ++readsRef.current.started;
           const current = await fetch(`/api/servers/${serverId}/activities/${sessionId}`, {
             credentials: 'same-origin',
             cache: 'no-store',
           });
           if (current.ok) {
             const data = (await current.json()) as { activity: ActivityDetail & { now?: unknown } };
-            clockOffsetRef.current = serverClockOffset(data.activity.now, Date.now());
-            setDetail(toDetail(data.activity));
+            applyRead(data.activity, read);
           }
           return true;
         }
@@ -334,7 +377,9 @@ export function useActivitySession({
           else refuse(result.status, result.code);
           return false;
         }
-        const data = result.data as { activity: { state: Record<string, unknown>; status: string; timersDueAt?: unknown } };
+        const data = result.data as { activity: { state: Record<string, unknown>; status: string; timersDueAt?: unknown; revision?: unknown } };
+        // Somebody else's later move may be on screen already.
+        if (!isCurrent(data.activity.revision)) return true;
         setDetail((prev) =>
           prev
             ? {
@@ -355,7 +400,7 @@ export function useActivitySession({
         setBusy(false);
       }
     },
-    [serverId, sessionId, t, refuse, setError]
+    [serverId, sessionId, t, refuse, setError, isCurrent, applyRead]
   );
 
   const end = useCallback(async (): Promise<boolean> => {
