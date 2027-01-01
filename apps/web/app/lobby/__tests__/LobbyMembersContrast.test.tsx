@@ -119,7 +119,9 @@ describe('the text token the panel uses', () => {
   const css = readFileSync(join(process.cwd(), 'app', 'globals.css'), 'utf8');
 
   function block(selector: string): string {
-    const start = css.indexOf(`${selector} {`);
+    // The dark tokens are shared: `:root, .lf-theme-dark {`.
+    const start = css.indexOf(selector === ':root' ? ':root,\n  .lf-theme-dark {' : `${selector} {`);
+    if (start < 0) throw new Error(`${selector} missing`);
     return css.slice(start, css.indexOf('}', start));
   }
   function token(body: string, name: string): string {

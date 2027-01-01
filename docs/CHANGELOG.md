@@ -2,6 +2,36 @@
 
 All notable changes to the LobbyForge monorepo skeleton.
 
+## [Unreleased] - Redesign - 2027-01-01
+
+Visual rules and the chat API contract: docs/superpowers/specs/2027-01-01-lobby-redesign-design.md.
+
+### Lobby shell
+
+- **Sidebar.** Text channels, voice channels, activities and direct messages fold away, and the browser remembers it. Channels show their kind (announcements, game table), unread channels stand out, and a muted channel says so.
+- **Live now.** Who is in voice and which game is open sit at the top of the sidebar with one button to join (`GET /api/servers/{id}/activities`, visible channels only).
+- **Jump to (Ctrl/Cmd+K).** Channels, people and settings pages from one field.
+- **Search and pins** open in a side panel and cover the whole community, not only the messages already loaded.
+- **Members panel** can be hidden; on a phone it opens over the chat.
+- **The call panel** appears during a call only. "Voice Ready" is gone.
+
+### Chat
+
+- **Replies** show who and what they answer, bots and webhooks included. Deleted messages and blocked authors stay hidden.
+- **Reactions** with any Unicode emoji, up to 20 different ones per message, and who reacted. The new **Add Reactions** permission is in the roles screen; roles that can send messages get it on upgrade.
+- **Images:** up to four per message (PNG, JPEG, GIF, WebP, 8 MB each). GPS position, camera and other metadata are removed from photos before they are stored. Each member may keep 100 MiB (`LOBBYFORGE_CHAT_IMAGE_QUOTA_MB`); deleting a message frees its images, and uploads never posted go after 24 hours.
+- **Search** covers every message you may read in a community, and a channel's pins can be listed.
+- **Unread and mention counts** live on the server, so they are the same on every device after a reload.
+- **Fixed:** fetching a single message no longer returns the words of someone you blocked.
+- **Operators:** migration `0051` creates the `pg_trgm` extension where allowed (search works without it). The bundled nginx now lets 8 MB through on `/api/servers/*/channels/*/attachments`; another reverse proxy has to do the same.
+
+### Voice
+
+- **A join can be cancelled.** While connecting, the leave button was disabled; a join that hung left the person stuck.
+- **Voice errors are sentences in the person's language.** LiveKit's "could not establish pc connection" and English server texts used to appear as they were. A full room, a missing permission and too many attempts each say so.
+- **Saved voice and shortcut settings apply at once**; they needed a reload while the lobby was open behind Settings.
+- **Local stack on Windows:** `LIVEKIT_NODE_IP` picks the address LiveKit advertises. Windows refuses `127.0.0.1` from the sockets a browser uses once it may use the microphone, so voice on `localhost` failed (README, "Local only").
+
 ## [Unreleased] - Dependency security - 2027-01-01
 
 The weekly security workflow had been red since November: new advisories

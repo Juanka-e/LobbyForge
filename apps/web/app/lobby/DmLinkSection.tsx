@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '@/lib/i18n/client';
-import { initialOf } from '@/lib/initial';
+import { Avatar } from '@/components/Avatar';
 import { getRealtimeClient } from '@/lib/realtime-client';
 import { useLobbyVoice } from './LobbyVoiceProvider';
+import { SidebarGroup } from './SidebarGroup';
 
 interface DmChannelSummary {
   id: string;
@@ -155,62 +156,58 @@ export default function DmLinkSection({ currentUserId }: { currentUserId: string
 
   if (!currentUserId) return null;
 
+  // Nothing to fold or list before the first read.
+  if (loading) return null;
+
   return (
-    <div className="pt-2 mt-1 border-t border-border-subtle/50">
-      <div className="flex items-center gap-1.5 px-2 py-1 text-[10px] uppercase tracking-wider text-text-muted font-semibold">
-        <span className="material-symbols-outlined text-[14px]" aria-hidden>forum</span>
-        {t('lobby.dm.title')}
-      </div>
-      {loading ? null : channels.length === 0 ? (
-        <p className="px-2 py-1 text-xs text-text-muted">{t('lobby.dm.empty')}</p>
-      ) : (
-        <div className="space-y-0.5">
-          {channels.slice(0, MAX_ROWS).map((ch) => {
-            const active = openChannelId === ch.id;
-            const isUnread = !active && unread.has(ch.id);
-            return (
-              <button
-                key={ch.id}
-                type="button"
-                data-mobile-nav-close
-                data-dm-row={ch.id}
-                data-unread={isUnread || undefined}
-                aria-current={active ? 'page' : undefined}
-                onClick={() =>
-                  voice.openDm({
-                    channelId: ch.id,
-                    name: ch.otherUserDisplayName,
-                    avatarUrl: ch.otherUserAvatarUrl,
-                    otherUserId: ch.otherUserId,
-                  })
-                }
-                className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
-                  active
-                    ? 'bg-surface-container text-text-primary'
-                    : isUnread
-                      ? 'font-semibold text-text-primary hover:bg-surface-container'
-                      : 'text-text-secondary hover:bg-surface-container hover:text-text-primary'
-                }`}
-              >
-                <div className="w-5 h-5 rounded-full bg-secondary-container flex items-center justify-center text-[10px] font-bold text-text-primary flex-shrink-0 overflow-hidden">
-                  {ch.otherUserAvatarUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element -- user avatar, may be a data URL
-                    <img src={ch.otherUserAvatarUrl} alt="" className="w-full h-full object-cover" />
-                  ) : (
-                    initialOf(ch.otherUserDisplayName, { locale: t.locale })
-                  )}
-                </div>
-                <span className="min-w-0 flex-1 truncate">{ch.otherUserDisplayName}</span>
-                {isUnread ? (
-                  <span className="flex-none size-2 rounded-full bg-primary" data-testid="dm-unread-dot">
-                    <span className="sr-only">{t('lobby.dm.unread')}</span>
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
+    <SidebarGroup id="dms" title={t('lobby.dm.title')}>
+      {(collapsed) =>
+        channels.length === 0 ? (
+          collapsed ? null : <p className="px-2 py-1 text-[12px] text-text-secondary">{t('lobby.dm.empty')}</p>
+        ) : (
+          <ul className="space-y-px">
+            {channels.slice(0, MAX_ROWS).map((ch) => {
+              const active = openChannelId === ch.id;
+              const isUnread = !active && unread.has(ch.id);
+              if (collapsed && !active && !isUnread) return null;
+              return (
+                <li key={ch.id}>
+                  <button
+                    type="button"
+                    data-mobile-nav-close
+                    data-dm-row={ch.id}
+                    data-unread={isUnread || undefined}
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() =>
+                      voice.openDm({
+                        channelId: ch.id,
+                        name: ch.otherUserDisplayName,
+                        avatarUrl: ch.otherUserAvatarUrl,
+                        otherUserId: ch.otherUserId,
+                      })
+                    }
+                    className={`flex min-h-9 w-full items-center gap-2 rounded-md px-2 py-1 text-left text-[14px] leading-5 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary [.lf-density-compact_&]:min-h-7 [.lf-density-compact_&]:py-0.5 ${
+                      active
+                        ? 'bg-surface-container-high font-medium text-text-primary'
+                        : isUnread
+                          ? 'font-semibold text-text-primary hover:bg-surface-container'
+                          : 'font-medium text-text-secondary hover:bg-surface-container hover:text-text-primary'
+                    }`}
+                  >
+                    <Avatar userId={ch.otherUserId} name={ch.otherUserDisplayName} avatarUrl={ch.otherUserAvatarUrl} locale={t.locale} size={24} />
+                    <span className="min-w-0 flex-1 truncate">{ch.otherUserDisplayName}</span>
+                    {isUnread ? (
+                      <span className="size-2 flex-none rounded-full bg-ember" data-testid="dm-unread-dot">
+                        <span className="sr-only">{t('lobby.dm.unread')}</span>
+                      </span>
+                    ) : null}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )
+      }
+    </SidebarGroup>
   );
 }

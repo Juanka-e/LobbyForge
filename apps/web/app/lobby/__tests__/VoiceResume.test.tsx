@@ -154,7 +154,7 @@ describe('the way back to voice after a reload', () => {
 
     // The join failed for a reason that may pass (503): the offer comes
     // back, with the reason in it.
-    await waitFor(() => expect(screen.getByTestId('voice-resume-strip')).toHaveTextContent('token stub'));
+    await waitFor(() => expect(screen.getByTestId('voice-resume-strip')).toHaveTextContent('Could not join the voice channel (503).'));
     expect(stored()).not.toBeNull();
   });
 

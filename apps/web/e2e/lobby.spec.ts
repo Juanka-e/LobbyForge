@@ -62,7 +62,7 @@ test.describe('Lobby experience', () => {
 
     await page.waitForTimeout(3000);
     // Composer input should be visible
-    const composer = page.locator('input[placeholder*="Message"]').first();
+    const composer = page.locator('[data-composer-input]').first();
     await expect(composer).toBeVisible({ timeout: 15000 });
   });
 
@@ -71,7 +71,7 @@ test.describe('Lobby experience', () => {
     if (!resp || resp.url().includes('/login')) test.skip();
 
     await page.waitForTimeout(3000);
-    const composer = page.locator('input[placeholder*="Message"]').first();
+    const composer = page.locator('[data-composer-input]').first();
     await expect(composer).toBeVisible({ timeout: 15000 });
     await composer.fill('Test message');
     await expect(composer).toHaveValue('Test message');

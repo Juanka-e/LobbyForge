@@ -69,7 +69,7 @@ function makeVoice(overrides: Partial<LobbyVoiceContextValue> = {}): LobbyVoiceC
  */
 function renderFooter(
   voice: LobbyVoiceContextValue,
-  props = { serverName: 'Community', hasUser: true },
+  props: React.ComponentProps<typeof LobbyVoiceFooter> = { serverName: 'Community', hasUser: true },
   locale = 'en'
 ) {
   render(
@@ -83,13 +83,24 @@ function renderFooter(
 }
 
 describe('LobbyVoiceFooter', () => {
-  it('renders the "Voice Ready" label and disables controls when disconnected', () => {
+  it('draws no call controls while there is no call', () => {
     renderFooter(makeVoice());
-    expect(screen.getByText('Voice Ready')).toBeInTheDocument();
-    // The disconnect, mic, and camera buttons are disabled when not connected.
-    const buttons = screen.getAllByRole('button');
-    // Every control button except the server name button (no type) is disabled.
-    expect(buttons.some((b) => b.hasAttribute('disabled'))).toBe(true);
+    expect(screen.queryByTestId('voice-panel')).toBeNull();
+    for (const name of ['Disconnect from voice', 'Unmute microphone', 'Deafen audio', 'Turn on camera', 'Share your screen']) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
+    // Nothing on screen that does nothing.
+    for (const button of screen.getAllByRole('button')) expect(button).not.toBeDisabled();
+  });
+
+  it('names the voice channel, not the community, while in one', () => {
+    renderFooter(makeVoice({ connectionState: ConnectionState.Connected, activeChannelId: 'ch-1' }), {
+      serverName: 'Community',
+      hasUser: true,
+      channelNames: { 'ch-1': 'Late Night' },
+    });
+    expect(screen.getByText('Late Night')).toBeInTheDocument();
+    expect(screen.queryByText('Community')).toBeNull();
   });
 
   it('renders "Voice Connected" and enables controls when connected', () => {
@@ -106,8 +117,12 @@ describe('LobbyVoiceFooter', () => {
   });
 
   it('renders "Connecting..." while connecting', () => {
-    renderFooter(makeVoice({ connecting: true }));
+    const disconnect = vi.fn();
+    renderFooter(makeVoice({ connecting: true, disconnect }));
     expect(screen.getByText('Connecting...')).toBeInTheDocument();
+    // A join that hangs can be given up.
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect from voice' }));
+    expect(disconnect).toHaveBeenCalled();
   });
 
   it('shows the mic_off icon and "Mute" title when mic is enabled', () => {
@@ -155,8 +170,11 @@ describe('LobbyVoiceFooter', () => {
   });
 
   it('renders its chrome in the active language', () => {
-    renderFooter(makeVoice(), { serverName: 'Community', hasUser: true }, 'tr');
-    expect(screen.getByText('Ses Hazır')).toBeInTheDocument();
+    renderFooter(
+      makeVoice({ connectionState: ConnectionState.Connected, activeChannelId: 'ch-1' }),
+      { serverName: 'Community', hasUser: true },
+      'tr'
+    );
     expect(screen.getByTitle('Bağlantıyı kes')).toBeInTheDocument();
   });
 
@@ -240,7 +258,7 @@ describe('LobbyVoiceFooter', () => {
   // A dropped network: LiveKit first resumes the signal connection
   // (SignalReconnecting), and only falls back to a full Reconnecting when
   // that fails. The person is still in the room the whole time (up to two
-  // minutes) and must be told so — not shown "Voice Ready" as if they had
+  // minutes) and must be told so — not shown an empty footer as if they had
   // left — and must be able to give up and leave.
   it.each([ConnectionState.SignalReconnecting, ConnectionState.Reconnecting])(
     'says "Reconnecting..." and keeps Disconnect usable while LiveKit is %s',
@@ -248,7 +266,6 @@ describe('LobbyVoiceFooter', () => {
       const disconnect = vi.fn();
       renderFooter(makeVoice({ connectionState: state, activeChannelId: 'ch-1', disconnect }));
       expect(screen.getByText('Reconnecting...')).toBeInTheDocument();
-      expect(screen.queryByText('Voice Ready')).not.toBeInTheDocument();
       const leave = screen.getByRole('button', { name: 'Disconnect from voice' });
       expect(leave).not.toBeDisabled();
       fireEvent.click(leave);
@@ -263,12 +280,11 @@ describe('LobbyVoiceFooter', () => {
       'tr'
     );
     expect(screen.getByText('Yeniden bağlanılıyor...')).toBeInTheDocument();
-    expect(screen.queryByText('Ses Hazır')).not.toBeInTheDocument();
   });
 
   it('a reconnect state left over after leaving the channel is not "Reconnecting..."', () => {
     renderFooter(makeVoice({ connectionState: ConnectionState.SignalReconnecting, activeChannelId: null }));
-    expect(screen.getByText('Voice Ready')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Disconnect from voice' })).toBeDisabled();
+    expect(screen.queryByText('Reconnecting...')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Disconnect from voice' })).toBeNull();
   });
 });

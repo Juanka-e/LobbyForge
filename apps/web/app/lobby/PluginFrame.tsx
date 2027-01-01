@@ -415,10 +415,10 @@ export function PluginFrame({
           <span className="material-symbols-outlined text-[32px] text-text-muted" aria-hidden>
             error
           </span>
-          <h2 className="mt-3 font-body-lg font-semibold text-text-primary">
+          <h2 className="mt-3 text-[15px] font-semibold text-text-primary">
             {t('lobbyMain.activities.frameErrorTitle')}
           </h2>
-          <p className="mx-auto mt-1 max-w-sm font-body-md text-text-secondary">
+          <p className="mx-auto mt-1 max-w-sm text-[14px] text-text-secondary">
             {t('lobbyMain.activities.frameErrorBody', { name: appName })}
           </p>
           <button

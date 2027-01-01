@@ -71,7 +71,8 @@ function shot(testInfo: { outputPath: (name: string) => string }, name: string) 
   return (theme: 'dark' | 'light') => (SHOT_DIR ? join(SHOT_DIR, `${name}-${theme}.png`) : testInfo.outputPath(`${name}-${theme}.png`));
 }
 
-const footerStatus = (page: Page) => page.getByText(/^(Voice Connected|Voice Ready|Connecting\.\.\.|Reconnecting\.\.\.)$/).first();
+/** The call panel's state line; there is none while out of voice. */
+const footerStatus = (page: Page) => page.getByText(/^(Voice Connected|Connecting\.\.\.|Reconnecting\.\.\.)$/).first();
 
 let browser: Browser;
 let owner: Player;
@@ -379,7 +380,7 @@ test('Quiz: the host leaves voice — after the 60 s grace a player hosts; the o
 
   // The host leaves the voice room (on purpose: no way back offered).
   await owner.page.getByTitle('Disconnect', { exact: true }).click();
-  await expect(footerStatus(owner.page)).toHaveText('Voice Ready');
+  await expect(footerStatus(owner.page)).toHaveCount(0);
   const left = Date.now();
   for (const p of [ann, bea]) {
     await expect(p.page.getByText('The host left the voice channel. Someone here takes over in a moment.')).toBeVisible({ timeout: 45_000 });

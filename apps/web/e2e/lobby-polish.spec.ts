@@ -238,20 +238,20 @@ test.describe('lobby polish', () => {
 
     // Omar opens it; the owner renames it: the list and the open chat follow.
     await channelButton(omar.page, TEXT_CHANNEL).click();
-    await expect(omar.page.getByRole('textbox', { name: `Message #${TEXT_CHANNEL}` })).toBeVisible();
+    await expect(omar.page.getByRole('combobox', { name: `Message #${TEXT_CHANNEL}` })).toBeVisible();
     const renamed = await send(() =>
       owner.api.patch(`/api/servers/${serverId}/channels/${textId}`, { headers: ORIGIN, data: { name: RENAMED } })
     );
     expect(renamed.status(), await renamed.text()).toBe(200);
     await expect(channelButton(omar.page, RENAMED)).toBeVisible({ timeout: 15_000 });
     await expect(channelButton(omar.page, TEXT_CHANNEL)).toHaveCount(0);
-    await expect(omar.page.getByRole('textbox', { name: `Message #${RENAMED}` })).toBeVisible({ timeout: 15_000 });
+    await expect(omar.page.getByRole('combobox', { name: `Message #${RENAMED}` })).toBeVisible({ timeout: 15_000 });
 
     // Deleted while open: it leaves the list and the chat moves to the first channel.
     await deleteChannel(owner.api, serverId, textId);
     channelIds.splice(channelIds.indexOf(textId), 1);
     await expect(channelButton(omar.page, RENAMED)).toHaveCount(0, { timeout: 15_000 });
-    await expect(omar.page.getByRole('textbox', { name: 'Message #general' })).toBeVisible({ timeout: 15_000 });
+    await expect(omar.page.getByRole('combobox', { name: 'Message #general' })).toBeVisible({ timeout: 15_000 });
     expect(await stillSamePage(omar.page)).toBe(true);
   });
 

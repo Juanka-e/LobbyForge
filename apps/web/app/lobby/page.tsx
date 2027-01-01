@@ -1,4 +1,4 @@
-﻿import type { Metadata } from 'next';
+import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { getDb } from '@/lib/db';
 import { getActiveSession } from '@/lib/active-session';
@@ -42,6 +42,9 @@ import { getUserPresenceInChannel, getUserPresenceInServer, setUserPresence } fr
 import { readLobbyVersion } from '@/lib/member-bus';
 import { LobbyVoiceProvider } from './LobbyVoiceProvider';
 import { LobbyVoiceChannels } from './LobbyVoiceChannels';
+import { Avatar } from '@/components/Avatar';
+import { LobbyLiveStrip } from './LobbyLiveStrip';
+import { QuickSwitcher } from './QuickSwitcher';
 import { VoiceStatusIcon } from './VoiceStatusIcon';
 import { LobbyVoiceFooter } from './LobbyVoiceFooter';
 import { VoiceResumeStrip } from './VoiceResumeStrip';
@@ -82,6 +85,7 @@ import { botDisplayName } from '@/lib/bots/bot-i18n';
 import { readMessageApp, readMessageInteraction, readMessageWebhook } from '@/lib/bots/interaction-meta';
 import { isPollChannelType, type ChatPollView } from '@/lib/chat-polls';
 import { loadPollViewsForMessages } from '@/lib/chat-polls-server';
+import { loadMessageExtras, type MessageExtras } from '@/lib/chat-message-view';
 import { botTrustLevel, isBuiltInType } from '@/lib/bots/catalog';
 import { adminSectionsForServer, getAdminAccess, type AdminAccess } from '@/lib/admin-access';
 import { buildLobbyAdminLinks, NO_LOBBY_ADMIN_LINKS, type LobbyAdminLinks } from '@/lib/admin-sections';
@@ -104,6 +108,8 @@ interface Channel {
   id: string;
   name: string;
   category: ChannelCategory;
+  /** What the channel is, for its icon (channel-kind.ts). */
+  kind?: ChannelType;
   /** A text or announcement channel: polls can be posted here (docs/CHAT_POLLS.md). */
   pollable?: boolean;
   /** The channel's topic, as an admin set it; null = none (the header shows nothing). */
@@ -116,7 +122,8 @@ interface VoiceUser {
   muted?: boolean;
 }
 type Member = LobbyMember;
-interface ChatMessage {
+/** With the reply, reactions and images of `lib/chat-message-view.ts`. */
+interface ChatMessage extends Partial<MessageExtras> {
   id: string;
   authorId: string | null;
   author: string;
@@ -167,6 +174,7 @@ interface LobbyData {
   /** True when this view is backed by live DB/Redis data. */
   isLive: boolean;
   canManageMessages: boolean;
+  canAddReactions: boolean;
   /** MUTE_MEMBERS: show the moderator server-mute control in the voice roster. */
   canMuteMembers: boolean;
   /** With MUTE_MEMBERS: members this viewer outranks, offered "Disconnect from voice". */
@@ -507,6 +515,7 @@ async function loadLiveData(
       id: c.id,
       name: c.name,
       category: cat,
+      kind: c.type,
       pollable: isPollChannelType(c.type),
       topic: c.topic && c.topic.trim() ? c.topic : null,
     };
@@ -613,7 +622,16 @@ async function loadLiveData(
   // hydration when the roster re-renders them.
   // Polls on the first paint: ONE query for the window, projected for this viewer.
   const pollViews = await loadPollViewsForMessages(messageRows, currentUserId).catch(() => new Map<string, ChatPollView>());
-  const messages = buildMessages(messageRows, authorMap, currentUserId, blockedIds, t, pollViews);
+  // Replies, reactions and images: one query each, by the rules of GET .../messages.
+  const messageExtras = currentUserId
+    ? await loadMessageExtras(messageRows, { serverId, userId: currentUserId, blockedIds, translator: async () => t }).catch(
+        () => new Map<string, MessageExtras>()
+      )
+    : new Map<string, MessageExtras>();
+  const messages = buildMessages(messageRows, authorMap, currentUserId, blockedIds, t, pollViews).map((message) => ({
+    ...message,
+    ...messageExtras.get(message.id),
+  }));
   const canManageMessages = hasPermission(view.permissions, CorePermission.MANAGE_MESSAGES);
   const canCreatePolls =
     hasPermission(view.permissions, CorePermission.CREATE_POLLS) &&
@@ -692,6 +710,7 @@ async function loadLiveData(
     currentDisplayName,
     isLive: true,
     canManageMessages,
+    canAddReactions: hasPermission(view.permissions, CorePermission.ADD_REACTIONS),
     canMuteMembers,
     voiceModerationTargetIds,
     adminLinks,
@@ -874,6 +893,7 @@ export default async function LobbyPage({
     currentDisplayName: t('common.guest'),
     isLive: false,
     canManageMessages: false,
+    canAddReactions: false,
     canMuteMembers: false,
     voiceModerationTargetIds: [],
     adminLinks: NO_LOBBY_ADMIN_LINKS,
@@ -1165,11 +1185,11 @@ async function ServerRail({
 }) {
   const t = await getTranslator();
   return (
-    <nav className="w-[72px] h-full bg-background border-r border-border-subtle flex flex-col items-center py-3 flex-shrink-0 z-50 animate-fade-in-right">
+    <nav className="z-30 flex h-full w-[72px] flex-shrink-0 flex-col items-center border-r border-border-subtle bg-page-bg py-3">
       <div className="mb-4">
         <a
           href="/"
-          className="w-12 h-12 rounded-2xl bg-surface-container flex items-center justify-center font-bold text-primary hover:rounded-xl hover:scale-105 hover:shadow-[0_0_15px_rgba(143,184,255,0.3)] transition-all duration-300"
+          className="w-12 h-12 rounded-2xl bg-surface-container flex items-center justify-center font-bold text-primary hover:bg-surface-container-high transition-colors"
           title={t('lobby.rail.home')}
         >
           LF
@@ -1187,10 +1207,10 @@ async function ServerRail({
                 ) : null}
                 <a
                   href={`/lobby?server=${encodeURIComponent(s.id)}`}
-                  className={`w-12 h-12 rounded-xl flex items-center justify-center transition-all duration-300 ${
+                  className={`w-12 h-12 rounded-xl flex items-center justify-center transition-colors ${
                     active
-                      ? 'bg-primary text-on-primary hover:scale-105'
-                      : 'bg-surface-container text-text-secondary hover:bg-surface-container-high hover:text-text-primary hover:rounded-2xl'
+                      ? 'bg-primary text-on-primary'
+                      : 'bg-surface-container text-text-secondary hover:bg-surface-container-high hover:text-text-primary'
                   }`}
                   title={s.name}
                 >
@@ -1209,7 +1229,7 @@ async function ServerRail({
           <div className="relative group">
             <div className="absolute -left-1 top-1 w-1 h-10 bg-text-primary rounded-r-full" />
             <button
-              className="w-12 h-12 rounded-xl flex items-center justify-center bg-primary text-on-primary hover:scale-105 transition-all duration-300"
+              className="w-12 h-12 rounded-xl flex items-center justify-center bg-primary text-on-primary transition-colors"
               title={serverName}
             >
               <span className="text-sm font-bold">
@@ -1225,7 +1245,7 @@ async function ServerRail({
           <div className="relative group">
             <a
               href="/instances/new"
-              className="w-12 h-12 rounded-full flex items-center justify-center text-success border border-dashed border-border-subtle hover:bg-success/10 hover:border-success hover:scale-105 transition-all duration-300"
+              className="w-12 h-12 rounded-full flex items-center justify-center text-success border border-dashed border-border-subtle hover:bg-success/10 hover:border-success transition-colors"
               title={t('lobby.server.addCommunity')}
             >
               <span className="material-symbols-outlined">add</span>
@@ -1241,14 +1261,14 @@ async function ServerRail({
           <>
             <Link
               href="/discover"
-              className="w-12 h-12 rounded-full flex items-center justify-center text-text-secondary hover:bg-surface-container hover:text-text-primary transition-all duration-300"
+              className="w-12 h-12 rounded-full flex items-center justify-center text-text-secondary hover:bg-surface-container hover:text-text-primary transition-colors"
               title={t('lobby.server.discover')}
             >
               <span className="material-symbols-outlined">explore</span>
             </Link>
             <Link
               href="/marketplace"
-              className="w-12 h-12 rounded-full flex items-center justify-center text-text-secondary hover:bg-surface-container hover:text-text-primary transition-all duration-300"
+              className="w-12 h-12 rounded-full flex items-center justify-center text-text-secondary hover:bg-surface-container hover:text-text-primary transition-colors"
               title={t('lobby.rail.marketplace')}
             >
               <span className="material-symbols-outlined">extension</span>
@@ -1257,7 +1277,7 @@ async function ServerRail({
         ) : null}
         <Link
           href="/settings"
-          className="w-12 h-12 rounded-full flex items-center justify-center text-text-secondary hover:bg-surface-container hover:text-text-primary transition-all duration-300"
+          className="w-12 h-12 rounded-full flex items-center justify-center text-text-secondary hover:bg-surface-container hover:text-text-primary transition-colors"
           title={t('lobby.server.userSettings')}
         >
           <span className="material-symbols-outlined">settings</span>
@@ -1291,11 +1311,11 @@ async function Sidebar({
     // (it was `hidden md:flex`, which left the phone drawer empty).
     <nav
       aria-label={t('lobby.nav.label')}
-      className="flex w-[240px] lg:w-[260px] flex-shrink-0 bg-surface border-r border-border-subtle flex-col h-full z-20 animate-fade-in-right"
+      className="z-20 flex h-full w-[260px] flex-shrink-0 flex-col border-r border-border-subtle bg-surface"
     >
       {/* Server header — community name with optional host banner.
           beta-review: no `overflow-hidden` here. It used to clip the
-          dropdown (absolutely positioned below the 64px header), which
+          dropdown (absolutely positioned below the header), which
           made the community menu unreachable. */}
       <div className="relative border-b border-border-subtle">
         {data.serverBannerUrl ? (
@@ -1317,7 +1337,7 @@ async function Sidebar({
           <div className="px-4 pb-3 pt-1 border-t border-border-subtle/60">
             <a
               href="/instances/new"
-              className="flex items-center gap-2 w-full text-left px-2 py-1.5 rounded-md text-primary bg-primary/10 hover:bg-primary/15 border border-primary/20 transition-colors font-label-xs text-label-xs"
+              className="flex items-center gap-2 w-full text-left px-2 py-1.5 rounded-md text-primary bg-primary/10 hover:bg-primary/15 border border-primary/20 transition-colors text-[13px] font-medium"
             >
               <span
                 className="material-symbols-outlined text-[16px]"
@@ -1332,24 +1352,29 @@ async function Sidebar({
         </div>
       </div>
 
-      {/* Scrollable channels list */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-6">
-        <div className="animate-fade-in-up stagger-1">
-          {voiceProvider ? (
-            <LobbyTextChannels
-              channels={data.textChannels}
-              channelSettingsHref={data.adminLinks.channelSettings}
-            />
-          ) : (
-            <ChannelGroup
-              title={t('lobbyMain.text.heading')}
-              channels={data.textChannels}
-              iconName="tag"
-            />
-          )}
+      {voiceProvider ? (
+        <div className="flex-none px-2 pt-2">
+          <QuickSwitcher
+            textChannels={data.textChannels}
+            voiceChannels={data.voiceChannels}
+            adminMenu={data.adminLinks.menu}
+          />
         </div>
-        <div className="animate-fade-in-up stagger-2">
-          {voiceProvider ? (
+      ) : null}
+
+      <div className="flex-1 space-y-3 overflow-y-auto px-2 pb-4 pt-3">
+        {voiceProvider ? (
+          <>
+            <LobbyLiveStrip
+              serverId={data.serverId!}
+              rooms={data.voiceChannels}
+              initialOccupants={Object.fromEntries(
+                Object.entries(data.voiceUsersByChannel).map(([id, users]) => [id, users.map((user) => user.id)])
+              )}
+              apps={data.installedApps}
+              knownNames={buildKnownNames(data)}
+            />
+            <LobbyTextChannels channels={data.textChannels} channelSettingsHref={data.adminLinks.channelSettings} />
             <LobbyVoiceChannels
               channels={data.voiceChannels}
               initialVoiceUsers={data.voiceUsers}
@@ -1361,18 +1386,6 @@ async function Sidebar({
               knownNames={buildKnownNames(data)}
               channelSettingsHref={data.adminLinks.channelSettings}
             />
-          ) : (
-            <ChannelGroup
-              title={t('lobbyMain.voice.heading')}
-              channels={data.voiceChannels}
-              iconName="volume_up"
-              activeChannelId={activeVoiceId}
-              voiceUsers={data.voiceUsers}
-            />
-          )}
-        </div>
-        {voiceProvider ? (
-          <div className="animate-fade-in-up stagger-3">
             <LobbyAppsSection
               apps={data.installedApps}
               serverId={data.serverId}
@@ -1380,44 +1393,54 @@ async function Sidebar({
               voiceChannelName={activityChannel?.name ?? t('lobbyMain.channel.thisRoom')}
               appSettingsHref={data.adminLinks.appSettings}
             />
-          </div>
-        ) : null}
+            {/* Conversations open in the centre column, so the list needs the
+                provider's view state; the demo lobby has neither. */}
+            {hasUser ? <DmLinkSection currentUserId={data.currentUserId} /> : null}
+            {isOfficial ? (
+              <div className="space-y-px">
+                <SidebarLink href="/discover" icon="explore" label={t('lobby.sidebar.discover')} />
+                <SidebarLink href="/marketplace" icon="extension" label={t('lobby.sidebar.marketplace')} />
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <ChannelGroup title={t('lobbyMain.text.heading')} channels={data.textChannels} iconName="tag" />
+            <ChannelGroup
+              title={t('lobbyMain.voice.heading')}
+              channels={data.voiceChannels}
+              iconName="volume_up"
+              activeChannelId={activeVoiceId}
+              voiceUsers={data.voiceUsers}
+            />
+          </>
+        )}
       </div>
-
-      {/* Direct Messages + Discover (authenticated users; DMs on all instances).
-          Gated on the voice provider: the DM list opens conversations in
-          the centre column, so it needs the provider's view state. */}
-      {voiceProvider && hasUser ? (
-        <div className="border-t border-border-subtle p-3 space-y-1">
-          {isOfficial ? (
-            <>
-              <a
-                href="/discover"
-                className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-text-secondary hover:bg-surface-container hover:text-text-primary transition-colors"
-              >
-                <span className="material-symbols-outlined text-[18px]">explore</span>
-                {t('lobby.sidebar.discover')}
-              </a>
-              <a
-                href="/marketplace"
-                className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-text-secondary hover:bg-surface-container hover:text-text-primary transition-colors"
-              >
-                <span className="material-symbols-outlined text-[18px]">extension</span>
-                {t('lobby.sidebar.marketplace')}
-              </a>
-            </>
-          ) : null}
-          <DmLinkSection currentUserId={data.currentUserId} />
-        </div>
-      ) : null}
 
       {/* Voice control + user status footer */}
       {voiceProvider ? (
-        <LobbyVoiceFooter serverName={serverName} hasUser={hasUser} displayName={data.currentDisplayName} />
+        <LobbyVoiceFooter
+          serverName={serverName}
+          channelNames={Object.fromEntries(data.voiceChannels.map((c) => [c.id, c.name]))}
+          hasUser={hasUser}
+          displayName={data.currentDisplayName}
+        />
       ) : (
-        <VoiceControlFooter serverName={serverName} hasUser={hasUser} />
+        <DemoUserFooter hasUser={hasUser} />
       )}
     </nav>
+  );
+}
+
+function SidebarLink({ href, icon, label }: { href: string; icon: string; label: string }) {
+  return (
+    <Link
+      href={href}
+      className="flex min-h-8 items-center gap-2 rounded-md px-2 py-1 text-[14px] font-medium leading-5 text-text-secondary transition-colors hover:bg-surface-container hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+    >
+      <span className="material-symbols-outlined text-[20px] text-text-muted" aria-hidden>{icon}</span>
+      {label}
+    </Link>
   );
 }
 
@@ -1454,78 +1477,28 @@ async function ChannelGroup({
 }) {
   if (channels.length === 0) return null;
   const t = await getTranslator();
+  // The demo lobby is a picture of the real one: rows, not controls.
   return (
-    <div>
-      <div className="flex items-center justify-between mb-2 group cursor-pointer">
-        <h3 className="text-[12px] font-semibold uppercase leading-4 tracking-[0.04em] group-hover:text-text-primary transition-colors text-text-secondary">
-          {title}
-        </h3>
-        <span className="material-symbols-outlined text-[16px] opacity-0 group-hover:opacity-100 transition-opacity text-text-secondary">
-          add
-        </span>
-      </div>
-      <ul className="space-y-[2px]">
+    <section>
+      <h3 className="mb-0.5 flex h-7 items-center px-2 text-[12px] font-semibold text-text-secondary">{title}</h3>
+      <ul className="space-y-px">
         {channels.map((c) => {
           const active = c.id === activeChannelId;
           return (
             <li key={c.id}>
-              <button
-                className={
-                  active
-                    ? 'w-full flex items-center justify-between px-2 py-1.5 rounded-md text-text-primary bg-surface-container-high transition-colors group'
-                    : 'w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:text-text-secondary hover:bg-surface-container transition-colors group text-text-secondary'
-                }
-              >
-                <div className="flex items-center gap-2">
-                  <span
-                    className={
-                      active
-                        ? 'material-symbols-outlined text-[18px] text-primary'
-                        : 'material-symbols-outlined text-[18px] opacity-70'
-                    }
-                  >
-                    {iconName}
-                  </span>
-                  <span className="font-label-sm font-medium">{c.name}</span>
-                </div>
-                {active ? (
-                  <span className="material-symbols-outlined text-[16px] opacity-0 group-hover:opacity-100 transition-opacity text-text-secondary">
-                    settings
-                  </span>
-                ) : null}
-              </button>
+              <div className={`flex min-h-8 items-center gap-2 rounded-md px-2 py-1 ${active ? 'bg-surface-container-high text-text-primary' : 'text-text-secondary'}`}>
+                <span className={`material-symbols-outlined text-[20px] ${active ? 'text-primary' : 'text-text-muted'}`} aria-hidden>{iconName}</span>
+                <span className="truncate text-[14px] font-medium leading-5">{c.name}</span>
+              </div>
               {active && voiceUsers ? (
-                <ul className="ml-6 mt-1 space-y-1 pb-2">
+                <ul className="mb-1 ml-6 mt-0.5 space-y-px">
                   {voiceUsers.length === 0 ? (
-                    <li className="px-2 py-1 text-label-xs text-text-muted italic">
-                      {t('lobby.sidebar.voiceEmpty')}
-                    </li>
+                    <li className="px-2 py-1 text-[12px] text-text-secondary">{t('lobby.sidebar.voiceEmpty')}</li>
                   ) : null}
                   {voiceUsers.map((u) => (
-                    <li
-                      key={u.id}
-                      className="flex items-center gap-2 px-2 py-1 rounded-md hover:bg-surface-container/50 cursor-pointer group"
-                    >
-                      <div
-                        className={
-                          u.speaking
-                            ? 'w-6 h-6 rounded-full bg-secondary-container relative border-2 border-primary is-speaking'
-                            : 'w-6 h-6 rounded-full bg-secondary-container relative'
-                        }
-                      >
-                        <span className="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-text-primary">
-                          {initialOf(u.name, { locale: t.locale })}
-                        </span>
-                      </div>
-                      <span
-                        className={
-                          u.speaking
-                            ? 'font-label-sm text-text-primary flex-1 truncate'
-                            : 'font-label-sm text-text-secondary flex-1 truncate'
-                        }
-                      >
-                        {u.name}
-                      </span>
+                    <li key={u.id} className="flex items-center gap-2 px-2 py-1">
+                      <Avatar userId={u.id} name={u.name} locale={t.locale} size={24} className={u.speaking ? 'ring-2 ring-success' : ''} />
+                      <span className="flex-1 truncate text-[13px] text-text-secondary">{u.name}</span>
                       {u.muted ? (
                         <VoiceStatusIcon icon="mic_off" label={t('lobby.voice.muted')} className="text-[14px] text-danger" />
                       ) : null}
@@ -1537,73 +1510,23 @@ async function ChannelGroup({
           );
         })}
       </ul>
-    </div>
+    </section>
   );
 }
 
-async function VoiceControlFooter({ serverName, hasUser }: { serverName: string; hasUser: boolean }) {
+async function DemoUserFooter({ hasUser }: { hasUser: boolean }) {
   const t = await getTranslator();
+  const name = hasUser ? t('lobby.presence.you') : t('common.guest');
   return (
-    <div className="mt-auto border-t border-border-subtle bg-surface-raised flex flex-col">
-      <div className="bg-surface-container-lowest p-3 border-b border-border-subtle">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex flex-col min-w-0">
-            <div className="flex items-center gap-1.5">
-              <div className="w-2 h-2 rounded-full bg-success" />
-              <span className="text-[11px] text-success font-bold uppercase tracking-tight">
-                {hasUser ? t('lobby.voice.connected') : t('lobby.voice.ready')}
-              </span>
-            </div>
-            <button className="text-[13px] text-text-secondary hover:text-text-primary transition-colors truncate text-left">
-              {serverName}
-            </button>
-          </div>
-          <div className="flex items-center gap-0.5">
-            <button className="p-1.5 rounded hover:bg-surface-container text-text-secondary hover:text-text-primary transition-colors">
-              <span className="material-symbols-outlined text-[18px]">videocam</span>
-            </button>
-            <button className="p-1.5 rounded hover:bg-surface-container text-text-secondary hover:text-text-primary transition-colors">
-              <span className="material-symbols-outlined text-[18px]">screen_share</span>
-            </button>
-            <button className="p-1.5 rounded hover:bg-surface-container text-danger transition-colors">
-              <span className="material-symbols-outlined text-[18px]">call_end</span>
-            </button>
-          </div>
-        </div>
-      </div>
-      <div className="p-3 bg-surface-raised">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-full bg-secondary-container relative flex-shrink-0">
-              <span className="absolute inset-0 flex items-center justify-center text-label-sm font-bold text-text-primary">
-                {hasUser ? 'J' : '?'}
-              </span>
-              <div className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-success border-2 border-surface-raised" />
-            </div>
-            <div className="flex flex-col min-w-0">
-              <span className="text-[13px] text-text-primary font-medium truncate">
-                {hasUser ? t('lobby.presence.you') : t('common.guest')}
-              </span>
-              <span className="text-[11px] text-text-secondary">{t('lobby.presence.online.label')}</span>
-            </div>
-          </div>
-          <div className="flex items-center gap-0.5">
-            <button className="p-1.5 rounded hover:bg-surface-container text-text-secondary hover:text-text-primary transition-colors">
-              <span className="material-symbols-outlined text-[18px]">mic</span>
-            </button>
-            <button className="p-1.5 rounded hover:bg-surface-container text-text-secondary hover:text-text-primary transition-colors">
-              <span className="material-symbols-outlined text-[18px]">headphones</span>
-            </button>
-            <button className="p-1.5 rounded hover:bg-surface-container text-text-secondary hover:text-text-primary transition-colors">
-              <span className="material-symbols-outlined text-[18px]">settings</span>
-            </button>
-          </div>
-        </div>
-      </div>
+    <div className="mt-auto flex h-14 flex-none items-center gap-2 border-t border-border-subtle bg-surface-dim px-3">
+      <Avatar name={name} locale={t.locale} size={32} />
+      <span className="min-w-0">
+        <span className="block truncate text-[13px] font-medium text-text-primary">{name}</span>
+        <span className="block text-[12px] text-text-secondary">{t('lobby.presence.online.label')}</span>
+      </span>
     </div>
   );
 }
-
 
 async function MembersPanel({ data }: { data: LobbyData }) {
   const t = await getTranslator();
@@ -1612,7 +1535,7 @@ async function MembersPanel({ data }: { data: LobbyData }) {
 
   return (
     <aside
-      className="w-[200px] lg:w-[240px] flex-shrink-0 bg-surface-dim border-l border-border-subtle hidden lg:flex flex-col h-full z-20 overflow-y-auto px-2 py-4 animate-fade-in-left"
+      className="w-[200px] lg:w-[240px] flex-shrink-0 bg-surface-dim border-l border-border-subtle hidden lg:flex flex-col h-full z-20 overflow-y-auto px-2 py-4"
     >
       {data.members.length === 0 ? (
         <p className="px-2 text-[12px] text-text-secondary italic">{t('lobby.roster.empty')}</p>
@@ -1642,7 +1565,7 @@ function MemberSection({
   // only, so the name keeps text-secondary's 4.5:1+ in every theme.
   return (
     <section>
-      <h3 className="mb-1 truncate px-2 text-[12px] font-semibold uppercase leading-4 tracking-[0.04em] text-text-secondary">{label}</h3>
+      <h3 className="mb-1 truncate px-2 text-[12px] font-semibold leading-4 text-text-secondary">{label}</h3>
       <ul className="space-y-px">
         {members.map((m) => (
           <li key={m.id}>

@@ -120,3 +120,9 @@ export function formatFullTimestamp(value: string | Date, t: Translator): string
     minute: '2-digit',
   });
 }
+
+/** The clock alone, for the gutter beside a message that shares its header with the one above. */
+export function formatGutterTime(value: string | Date, t: Translator): string {
+  const date = toDate(value);
+  return date ? time(date, intlLocale(t)).replace(/\s?([AP])\.?M\.?$/i, '') : '';
+}

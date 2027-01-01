@@ -284,18 +284,18 @@ export function LobbyActivityView({
   const showJoinBar = requiresVoice && !inVoiceRoom && !resumeHere;
 
   return (
-    <main className="flex-1 flex flex-col bg-background min-w-0 relative text-[14px] animate-fade-in-up">
-      <header className="h-16 pl-16 pr-6 md:pl-6 flex items-center justify-between border-b border-border-subtle bg-surface-dim/80 backdrop-blur-md z-10 sticky top-0 shadow-sm">
+    <main className="relative flex min-w-0 flex-1 flex-col bg-background text-[14px]">
+      <header className="sticky top-0 z-10 flex h-14 flex-none items-center justify-between border-b border-border-subtle bg-background pl-14 pr-3 md:pl-4">
         <div className="flex items-center gap-3 min-w-0">
-          <span className="material-symbols-outlined text-[24px] text-text-secondary">stadia_controller</span>
-          <h2 className="font-body-lg font-bold text-text-primary truncate">
+          <span className="material-symbols-outlined text-[22px] text-text-muted" aria-hidden>stadia_controller</span>
+          <h2 className="truncate text-[15px] font-semibold text-text-primary">
             {t('lobbyMain.activities.title')}
           </h2>
           <div className="h-4 w-[1px] bg-border-subtle mx-1" />
           {/* One phrase, one key: Turkish puts the channel name first
               and the postposition after it, so "in" cannot be a span of
               its own with the name emphasised inside it. */}
-          <p className="font-label-sm hidden md:block text-text-secondary truncate">
+          <p className="hidden truncate text-[13px] text-text-secondary md:block">
             {t('lobbyMain.activities.inChannel', { name: channelName })}
           </p>
         </div>
@@ -314,11 +314,11 @@ export function LobbyActivityView({
       <div className="flex-1 overflow-y-auto">
         {resumeHere ? <VoiceResumeStrip placement="activity" /> : null}
         {resolving ? (
-          <p className="px-6 py-8 text-sm text-text-muted">{t('lobbyMain.activities.resolving')}</p>
+          <p className="px-4 md:px-6 py-8 text-sm text-text-muted">{t('lobbyMain.activities.resolving')}</p>
         ) : sessionId && detail ? (
           <section className="flex flex-col">
             {/* Status rail — what is running, where it is, who is in. */}
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border-subtle bg-surface-dim/40 px-6 py-3">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border-subtle bg-surface-raised px-4 md:px-6 py-3">
               <span className="flex items-center gap-2 min-w-0">
                 <span
                   className="h-2 w-2 flex-shrink-0 rounded-full bg-success animate-pulse-soft"
@@ -327,16 +327,16 @@ export function LobbyActivityView({
                 <span className={`material-symbols-outlined text-[20px] ${accentFor(detail.pluginId).glyph}`}>
                   {accentFor(detail.pluginId).icon}
                 </span>
-                <span className="font-label-sm font-semibold text-text-primary truncate">{appName}</span>
+                <span className="text-[14px] font-semibold text-text-primary truncate">{appName}</span>
                 <span className="sr-only">{t('lobbyMain.activities.live')}</span>
               </span>
-              <span className="flex items-center gap-1.5 font-label-xs text-[11px] text-text-secondary">
+              <span className="flex items-center gap-1.5 text-[12px] text-text-secondary">
                 <span className="material-symbols-outlined text-[14px]">group</span>
                 {t('lobbyMain.activities.playerCount', { count: panelPlayers.length })}
               </span>
               <div className="ml-auto flex items-center gap-2">
                 {isHost ? (
-                  <span className="rounded-full bg-primary/15 px-2.5 py-0.5 font-label-xs text-[11px] font-medium text-primary">
+                  <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-[12px] font-medium text-primary">
                     {t('lobbyMain.activities.host')}
                   </span>
                 ) : null}
@@ -357,7 +357,7 @@ export function LobbyActivityView({
                 <p
                   role="status"
                   data-testid="activity-host-note"
-                  className="flex w-full items-start gap-1.5 font-label-xs text-[12px] text-text-secondary"
+                  className="flex w-full items-start gap-1.5 text-[12px] text-text-secondary"
                 >
                   <span className="material-symbols-outlined text-[16px] text-ember" aria-hidden>
                     person_off
@@ -371,7 +371,7 @@ export function LobbyActivityView({
               <div
                 role="status"
                 data-testid="activity-voice-join"
-                className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-primary/25 bg-primary/10 px-6 py-2.5"
+                className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-primary/25 bg-primary/10 px-4 md:px-6 py-2.5"
               >
                 <span className="material-symbols-outlined text-[20px] text-primary" aria-hidden>
                   headset_mic
@@ -381,7 +381,7 @@ export function LobbyActivityView({
               </div>
             ) : null}
 
-            <div className="px-6 py-6">
+            <div className="px-4 md:px-6 py-6">
               {pluginClient ? (
                 <PluginSurface
                   pluginId={detail.pluginId}
@@ -426,25 +426,25 @@ export function LobbyActivityView({
             </div>
           </section>
         ) : (
-          <section className="px-6 py-8">
+          <section className="px-4 md:px-6 py-8">
             <div className="mb-6">
-              <h1 className="font-section-h2-mobile text-text-primary">
+              <h1 className="text-xl font-semibold text-text-primary">
                 {t('lobbyMain.activities.heading')}
               </h1>
-              <p className="mt-1 max-w-xl font-body-md text-text-secondary">
+              <p className="mt-1 max-w-xl text-[14px] text-text-secondary">
                 {t('lobbyMain.activities.intro', { name: channelName })}
               </p>
             </div>
 
             {apps.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-border-subtle bg-surface/40 px-6 py-12 text-center">
+              <div className="rounded-xl border border-dashed border-border-subtle bg-surface/40 px-4 md:px-6 py-12 text-center">
                 <span className="material-symbols-outlined text-[40px] text-text-muted" aria-hidden>
                   extension_off
                 </span>
-                <h2 className="mt-3 font-body-lg font-semibold text-text-primary">
+                <h2 className="mt-3 text-[15px] font-semibold text-text-primary">
                   {t('lobbyMain.activities.emptyTitle')}
                 </h2>
-                <p className="mx-auto mt-1 max-w-sm font-body-md text-text-secondary">
+                <p className="mx-auto mt-1 max-w-sm text-[14px] text-text-secondary">
                   {appSettingsHref
                     ? t('lobbyMain.activities.emptyManage')
                     : t('lobbyMain.activities.emptyMember')}
@@ -480,14 +480,14 @@ export function LobbyActivityView({
                             <span className={`material-symbols-outlined text-[22px] ${accent.glyph}`}>
                               {accent.icon}
                             </span>
-                            <span className="font-body-lg font-semibold text-text-primary truncate">
+                            <span className="text-[15px] font-semibold text-text-primary truncate">
                               {app.name}
                             </span>
                           </span>
                           {app.summary ? (
-                            <span className="font-body-md text-text-secondary line-clamp-2">{app.summary}</span>
+                            <span className="text-[14px] text-text-secondary line-clamp-2">{app.summary}</span>
                           ) : null}
-                          <span className="flex flex-wrap items-center gap-2 font-label-xs text-[11px] text-text-muted">
+                          <span className="flex flex-wrap items-center gap-2 text-[12px] text-text-muted">
                             {app.sandboxed ? (
                               <MarketplaceBadge />
                             ) : app.trustLevel ? (
@@ -497,7 +497,7 @@ export function LobbyActivityView({
                             ) : null}
                             {playerRange(t, app) ? <span>{playerRange(t, app)}</span> : null}
                           </span>
-                          <span className="mt-auto flex items-center gap-2 pt-2 font-label-xs text-[11px] text-primary">
+                          <span className="mt-auto flex items-center gap-2 pt-2 text-[12px] text-primary">
                             <span className="material-symbols-outlined text-[16px]">
                               {isLaunching ? 'progress_activity' : 'play_arrow'}
                             </span>
@@ -620,14 +620,14 @@ function MarketplaceBadge() {
 function NoPlayerSurface({ pluginId }: { pluginId: string }) {
   const t = useT();
   return (
-    <div className="rounded-xl border border-dashed border-border-subtle bg-surface/40 px-6 py-10 text-center">
+    <div className="rounded-xl border border-dashed border-border-subtle bg-surface/40 px-4 md:px-6 py-10 text-center">
       <span className="material-symbols-outlined text-[32px] text-text-muted" aria-hidden>
         construction
       </span>
-      <h2 className="mt-3 font-body-lg font-semibold text-text-primary">
+      <h2 className="mt-3 text-[15px] font-semibold text-text-primary">
         {t('lobbyMain.activities.noSurfaceTitle')}
       </h2>
-      <p className="mx-auto mt-1 max-w-sm font-body-md text-text-secondary">
+      <p className="mx-auto mt-1 max-w-sm text-[14px] text-text-secondary">
         {t('lobbyMain.activities.noSurfaceBody', { name: pluginId })}
       </p>
     </div>

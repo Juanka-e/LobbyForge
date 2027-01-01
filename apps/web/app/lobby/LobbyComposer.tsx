@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { useT } from '@/lib/i18n/client';
 import { commandsInDisplayOrder, filterCommands, type ChannelCommand } from '@/lib/bots/command-options';
 import { interactionStore } from '@/lib/bots/interaction-store';
 import type { InvokedInteraction } from '@/lib/bots/client-api';
-import { MentionInput, type MentionUser } from './MentionInput';
+import { type MentionUser } from './MentionInput';
 import { SlashCommandPicker, commandOptionId } from './slash/SlashCommandPicker';
 import { SlashCommandForm, type ComposerChannel } from './slash/SlashCommandForm';
 import { useChannelCommands } from './slash/useChannelCommands';
@@ -16,27 +16,31 @@ import EmailUnverifiedNotice, {
 } from '@/components/email-verification/EmailUnverifiedNotice';
 import { contentMentions } from '@/lib/mentions';
 import { composerRefusalMessage } from '@/lib/chat-refusals';
+import { MESSAGE_MAX_CHARS } from '@/lib/message-limits';
+import { setReplyTarget, useReplyTarget, type ReplyTarget } from '@/lib/chat/composer-link';
+import { readDraft, saveDraft } from '@/lib/chat/drafts';
+import type { UploadItem } from '@/lib/chat/uploads';
+import { AttachmentTray } from './chat/AttachmentTray';
+import { COMPOSER_AREA, ComposerBox } from './chat/ComposerBox';
+import { releaseUploads, useUploads } from './chat/useUploads';
+import { useFileDrop } from './chat/useFileDrop';
 
 /**
- * The lobby's message composer. Plain text posts to the channel; typing
- * `/` at the start opens the slash command picker (BOT_API_V2 §7): a
+ * The lobby's message composer. Plain text and images post to the channel;
+ * typing `/` at the start opens the slash command picker (BOT_API_V2 §7): a
  * combobox over the commands this member may run here, grouped by bot.
  * Picking one swaps the input for that command's option fields; running
  * it calls the invoke route and leaves a pending row ("<bot> is
  * thinking…") that only this member sees.
+ *
+ * What is being written belongs to its channel: switching away keeps it
+ * for the session (lib/chat/drafts.ts).
  */
 
 const SLASH_QUERY = /^\/(\S*)$/;
+const TYPING_INTERVAL_MS = 3_000;
 
-export function LobbyComposer({
-  channelName,
-  serverId,
-  channelId,
-  live,
-  members,
-  channels = [],
-  canCreatePolls = false,
-}: {
+export interface LobbyComposerProps {
   channelName: string;
   serverId: string | null;
   channelId: string | null;
@@ -50,44 +54,66 @@ export function LobbyComposer({
    * route enforces the same rules.
    */
   canCreatePolls?: boolean;
-}) {
+}
+
+export function LobbyComposer(props: LobbyComposerProps) {
+  return <ChannelComposer key={props.channelId ?? 'none'} {...props} />;
+}
+
+/** A message taken out of the composer and on its way. */
+interface Outgoing {
+  text: string;
+  mentions: Array<[string, string]>;
+  uploads: UploadItem[];
+  reply: ReplyTarget | null;
+}
+
+function ChannelComposer({ channelName, serverId, channelId, live, members, channels = [], canCreatePolls = false }: LobbyComposerProps) {
   const t = useT();
   const listboxId = useId();
   const hintId = useId();
-  const [value, setValue] = useState('');
+  const [draft] = useState(() => readDraft(channelId));
+  const [value, setValue] = useState(draft?.text ?? '');
+  const valueRef = useRef(value);
+  valueRef.current = value;
   /** Members picked from the @ list since the last post: id → the name inserted. */
-  const pickedMentions = useRef(new Map<string, string>());
-  const [status, setStatus] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
+  const pickedMentions = useRef(new Map<string, string>(draft?.mentions));
+  const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
   const [pickerDismissed, setPickerDismissed] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
-  // The picked command belongs to the channel it was picked in: switching
-  // channels drops it (the text draft stays, as before).
-  const [picked, setPicked] = useState<{ channelId: string | null; command: ChannelCommand } | null>(null);
-  const command = picked && picked.channelId === channelId ? picked.command : null;
-  if (picked && picked.channelId !== channelId) setPicked(null);
-  const lastTypingRef = useRef<number>(0);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const menuId = useId();
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [command, setCommand] = useState<ChannelCommand | null>(null);
+  const lastTypingRef = useRef(0);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const [pollDialogOpen, setPollDialogOpen] = useState(false);
-  const menuButtonRef = useRef<HTMLButtonElement | null>(null);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  const pollsHere = canCreatePolls && live && Boolean(serverId && channelId);
+  const canPost = live && Boolean(serverId && channelId);
+  const pollsHere = canCreatePolls && canPost;
+  const channelUrl = `/api/servers/${serverId}/channels/${channelId}`;
+  const uploads = useUploads(canPost ? `${channelUrl}/attachments` : null, draft?.uploads ?? []);
+  const reply = useReplyTarget(channelId);
 
-  // The menu: focus its first item when it opens; Escape or a click outside closes it.
+  // EMAIL.md §4.2: a restricted account reads but does not post. Only a
+  // live channel asks (the demo lobby has no account behind it).
+  const emailLock = useEmailRestriction({ enabled: live });
+
+  const areaRef = useRef<HTMLDivElement | null>(null);
+  const dropOverlay = useFileDrop(areaRef, canPost && !emailLock.restricted && !command, (files) => {
+    uploads.add(files);
+    inputRef.current?.focus();
+  });
+
+  // Kept for the session; read back when the channel is opened again.
+  const mountedRef = useRef(true);
+  const uploadsRef = uploads.itemsRef;
   useEffect(() => {
-    if (!menuOpen) return;
-    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-    function onPointer(event: MouseEvent) {
-      const target = event.target as Node | null;
-      if (menuRef.current?.contains(target) || menuButtonRef.current?.contains(target)) return;
-      setMenuOpen(false);
-    }
-    document.addEventListener('mousedown', onPointer);
-    return () => document.removeEventListener('mousedown', onPointer);
-  }, [menuOpen]);
+    mountedRef.current = true;
+    const mentions = pickedMentions.current;
+    return () => {
+      mountedRef.current = false;
+      saveDraft(channelId, { text: valueRef.current, mentions: [...mentions], uploads: uploadsRef.current });
+    };
+  }, [channelId, uploadsRef]);
 
   function onPollCreated(created: CreatedPoll) {
     window.dispatchEvent(
@@ -95,14 +121,10 @@ export function LobbyComposer({
         detail: { channelId, message: created.message, poll: created.poll },
       })
     );
-    setStatus(t('lobbyMain.poll.posted'));
+    setSent(t('lobbyMain.poll.posted'));
   }
-  // EMAIL.md §4.2: a restricted account reads but does not post. Only a
-  // live channel asks (the demo lobby has no account behind it).
-  const emailLock = useEmailRestriction({ enabled: live });
 
-  const canRunCommands = live && Boolean(serverId && channelId);
-  const slashMatch = canRunCommands && !command ? SLASH_QUERY.exec(value) : null;
+  const slashMatch = canPost && !command ? SLASH_QUERY.exec(value) : null;
   const query = slashMatch ? (slashMatch[1] ?? '') : null;
   const commandsState = useChannelCommands(serverId, channelId, query !== null);
   const pickerOpen = query !== null && focused && !pickerDismissed;
@@ -117,25 +139,30 @@ export function LobbyComposer({
 
   // Typing indicator: send a heartbeat every 3s while the user types.
   function handleTyping() {
-    if (!live || !serverId || !channelId) return;
+    if (!canPost) return;
     const now = Date.now();
-    if (now - lastTypingRef.current < 3000) return;
+    if (now - lastTypingRef.current < TYPING_INTERVAL_MS) return;
     lastTypingRef.current = now;
-    void fetch(`/api/servers/${serverId}/channels/${channelId}/typing`, {
-      method: 'POST',
-      credentials: 'same-origin',
-    }).catch(() => {});
+    void fetch(`${channelUrl}/typing`, { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+  }
+
+  function onChange(next: string) {
+    setValue(next);
+    setPickerDismissed(false);
+    setSent(null);
+    if (next.trim() && !next.startsWith('/')) handleTyping();
   }
 
   function pick(next: ChannelCommand) {
-    setPicked({ channelId, command: next });
+    setCommand(next);
     setValue('');
-    setStatus(null);
+    setError(null);
+    setSent(null);
     setActiveId(null);
   }
 
   function cancelCommand() {
-    setPicked(null);
+    setCommand(null);
     setPickerDismissed(false);
     focusInput();
   }
@@ -151,11 +178,11 @@ export function LobbyComposer({
       commandName: command.name,
       expiresAt: interaction.expiresAt,
     });
-    setPicked(null);
+    setCommand(null);
     focusInput();
   }
 
-  function onPickerKey(event: KeyboardEvent<HTMLInputElement>): boolean {
+  function onPickerKey(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
     if (!pickerOpen) return false;
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -191,57 +218,109 @@ export function LobbyComposer({
     return false;
   }
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
+  function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const files = Array.from(event.clipboardData?.files ?? []);
+    // A copied cell or paragraph brings a picture of itself along: its text wins.
+    if (!canPost || files.length === 0 || event.clipboardData.getData('text/plain')) return;
     event.preventDefault();
-    const content = value.trim();
-    if (!content || sending) return;
-    if (!live || !serverId || !channelId) {
-      setStatus(t('lobbyMain.composer.demo'));
+    uploads.add(files);
+  }
+
+  // ---- Sending ----
+
+  const trimmed = value.trim();
+  const uploading = uploads.items.some((item) => item.status === 'queued' || item.status === 'uploading');
+  const uploadFailed = uploads.items.some((item) => item.status === 'error');
+  const canSend = (trimmed.length > 0 || uploads.items.length > 0) && trimmed.length <= MESSAGE_MAX_CHARS && !uploading && !uploadFailed;
+  /** One post at a time, so they arrive in the order they were written. */
+  const queueRef = useRef<Promise<void>>(Promise.resolve());
+
+  function send() {
+    if (!trimmed && uploads.items.length === 0) return;
+    if (!canPost) {
+      setError(t('lobbyMain.composer.demo'));
       return;
     }
-    setSending(true);
-    setStatus(null);
+    if (trimmed.length > MESSAGE_MAX_CHARS) return setError(t('chat.limit.tooLong', { max: MESSAGE_MAX_CHARS }));
+    if (uploading) return setError(t('chat.upload.wait'));
+    if (uploadFailed) return setError(t('chat.upload.removeFailed'));
+    // The field is free for the next message at once; a refusal puts this one back.
+    const outgoing: Outgoing = { text: value, mentions: [...pickedMentions.current], uploads: uploads.take(), reply };
+    setValue('');
+    pickedMentions.current.clear();
+    setReplyTarget(channelId, null);
+    setError(null);
+    setSent(null);
+    lastTypingRef.current = 0;
+    queueRef.current = queueRef.current.then(() => post(outgoing));
+  }
+
+  async function post(outgoing: Outgoing) {
+    const content = outgoing.text.trim();
+    // docs/PROFILES.md "Mentions": the members picked from the list whose
+    // name is still in the text. The server checks them again.
+    const mentions = outgoing.mentions.filter(([, label]) => contentMentions(content, label)).map(([userId]) => userId);
+    const attachmentIds = outgoing.uploads.flatMap((item) => (item.attachment ? [item.attachment.id] : []));
     try {
-      // docs/PROFILES.md "Mentions": the members picked from the list whose
-      // name is still in the text. The server checks them again.
-      const mentions = [...pickedMentions.current].filter(([, label]) => contentMentions(content, label)).map(([userId]) => userId);
-      const res = await fetch(`/api/servers/${serverId}/channels/${channelId}/messages`, {
+      const res = await fetch(`${channelUrl}/messages`, {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(mentions.length > 0 ? { content, mentions } : { content }),
+        body: JSON.stringify({
+          content,
+          ...(mentions.length > 0 ? { mentions } : {}),
+          ...(outgoing.reply ? { replyToId: outgoing.reply.id } : {}),
+          ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
+        }),
       });
       if (!res.ok) {
-        const detail = (await res.json().catch(() => ({}))) as { error?: string; code?: string; rule?: string; until?: string };
+        const detail = (await res.json().catch(() => ({}))) as { code?: string; rule?: string; until?: string };
+        // The original was deleted meanwhile: the text can still be sent, on its own.
+        if (detail.code === 'invalid_reply') return putBack({ ...outgoing, reply: null }, t('chat.reply.gone'));
+        if (detail.code === 'invalid_attachment') {
+          const again = outgoing.uploads.map<UploadItem>((item) => ({ ...item, status: 'queued', progress: 0, attachment: undefined }));
+          return putBack({ ...outgoing, uploads: again }, t('chat.upload.expired'));
+        }
         // The status was stale: the composer locks now, keeping the draft.
-        if (handleEmailUnverified(res.status, detail)) return;
-        throw new Error(composerRefusalMessage(t, res.status, detail));
+        if (handleEmailUnverified(res.status, detail)) return putBack(outgoing, null);
+        return putBack(outgoing, composerRefusalMessage(t, res.status, detail));
       }
-      const created = (await res.json()) as {
-        message?: { id: string; content: string; userId: string | null; createdAt: string; metadata?: Record<string, unknown> };
-      };
-      pickedMentions.current.clear();
-      setValue('');
-      setStatus(t('lobbyMain.composer.sent'));
+      releaseUploads(outgoing.uploads);
+      const created = (await res.json()) as { message?: { id: string } };
+      if (mountedRef.current) setSent(t('lobbyMain.composer.sent'));
       if (created.message) {
-        window.dispatchEvent(
-          new CustomEvent('lf-message-sent', {
-            detail: { channelId, message: created.message },
-          })
-        );
+        window.dispatchEvent(new CustomEvent('lf-message-sent', { detail: { channelId, message: created.message } }));
       }
-    } catch (err) {
-      setStatus(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSending(false);
+    } catch {
+      putBack(outgoing, t('lobbyMain.chat.actionNetwork'));
     }
+  }
+
+  /** A message that was not posted returns to the composer, above anything typed since. */
+  function putBack(outgoing: Outgoing, reason: string | null) {
+    const join = (current: string) => (current.trim() ? `${outgoing.text}\n${current}` : outgoing.text);
+    if (!mountedRef.current) {
+      // The channel was left: back into its draft.
+      const kept = readDraft(channelId);
+      saveDraft(channelId, {
+        text: join(kept?.text ?? ''),
+        mentions: [...outgoing.mentions, ...(kept?.mentions ?? [])],
+        uploads: [...outgoing.uploads, ...(kept?.uploads ?? [])],
+      });
+      return;
+    }
+    setValue(join);
+    for (const [userId, label] of outgoing.mentions) pickedMentions.current.set(userId, label);
+    uploads.restore(outgoing.uploads);
+    if (outgoing.reply) setReplyTarget(channelId, outgoing.reply);
+    setError(reason);
   }
 
   if (emailLock.restricted) {
     // The same footprint as the composer, so the transcript does not move.
     return (
-      <div className="px-4 pb-6 pt-2 bg-background z-10 sm:px-6">
-        <EmailUnverifiedNotice action="message" className="min-h-[50px] px-4" />
+      <div className={COMPOSER_AREA}>
+        <EmailUnverifiedNotice action="message" className="min-h-[46px] rounded-xl px-4" />
       </div>
     );
   }
@@ -262,144 +341,144 @@ export function LobbyComposer({
   }
 
   return (
-    <>
-    <form onSubmit={submit} className="px-4 pb-6 pt-2 bg-background z-10 sm:px-6">
-      <div
-        className="relative bg-surface-container-low border border-border-subtle rounded-lg flex items-center px-4 py-2 focus-within:ring-1 focus-within:ring-primary focus-within:border-primary transition-all shadow-sm"
-        onFocus={() => setFocused(true)}
-        onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
-        }}
-      >
-        {pickerOpen ? (
-          <SlashCommandPicker
-            listboxId={listboxId}
-            commands={visible}
-            activeId={active?.id ?? null}
-            status={commandsState.status}
-            query={query ?? ''}
-            onSelect={pick}
-            onHover={(c) => setActiveId(c.id)}
-            onRetry={commandsState.reload}
-          />
-        ) : null}
-        {pollsHere ? (
-          <div className="relative mr-2">
-            <button
-              ref={menuButtonRef}
-              type="button"
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-              aria-controls={menuOpen ? menuId : undefined}
-              aria-label={t('lobbyMain.composer.moreActions')}
-              title={t('lobbyMain.composer.moreActions')}
-              data-composer-menu-button
-              onClick={() => setMenuOpen((open) => !open)}
-              className="w-8 h-8 rounded-full flex items-center justify-center text-text-secondary hover:text-text-primary hover:bg-surface-container transition-colors"
-            >
-              <span className="material-symbols-outlined text-[20px]" aria-hidden>add_circle</span>
-            </button>
-            {menuOpen ? (
-              <div
-                ref={menuRef}
-                id={menuId}
-                role="menu"
-                aria-label={t('lobbyMain.composer.moreActions')}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape' || event.key === 'Tab') {
-                    if (event.key === 'Escape') event.preventDefault();
-                    setMenuOpen(false);
-                    menuButtonRef.current?.focus();
-                  }
-                }}
-                className="absolute bottom-full left-0 z-20 mb-2 min-w-48 rounded-lg border border-border-subtle bg-surface-raised p-1 shadow-lg"
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setPollDialogOpen(true);
-                  }}
-                  className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm text-text-primary hover:bg-surface-container focus:bg-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                >
-                  <span className="material-symbols-outlined text-[18px] text-text-secondary" aria-hidden>ballot</span>
-                  {t('lobbyMain.composer.createPoll')}
-                </button>
-              </div>
-            ) : null}
-          </div>
-        ) : (
-          <button type="button" disabled title={t('lobbyMain.composer.attachments')} className="w-8 h-8 rounded-full flex items-center justify-center mr-2 text-text-muted opacity-50">
-            <span className="material-symbols-outlined text-[20px]">add_circle</span>
-          </button>
-        )}
-        {canRunCommands ? (
-          <span id={hintId} className="sr-only">
-            {t('interactions.composer.hint')}
-          </span>
-        ) : null}
-        <MentionInput
-          value={value}
-          onChange={(v) => {
-            setValue(v);
-            setPickerDismissed(false);
-            if (status === t('lobbyMain.composer.sent')) setStatus(null);
-            if (v.trim() && !v.startsWith('/')) handleTyping();
+    <div ref={areaRef} className="flex-none">
+      {canPost ? (
+        <span id={hintId} className="sr-only">
+          {t('interactions.composer.hint')}
+        </span>
+      ) : null}
+      <ComposerBox
+        conversationKey={channelId}
+        value={value}
+        onChange={onChange}
+        onSend={send}
+        canSend={canSend}
+        placeholder={t('lobbyMain.composer.placeholder', { name: channelName })}
+        members={members}
+        onMention={(userId, label) => pickedMentions.current.set(userId, label)}
+        onPaste={onPaste}
+        onPickImages={canPost ? uploads.add : undefined}
+        inputRef={inputRef}
+        onBeforeKeyDown={onPickerKey}
+        onFocusChange={setFocused}
+        error={error}
+        sent={sent}
+        tray={<AttachmentTray items={uploads.items} overLimit={uploads.overLimit} onRemove={uploads.remove} onRetry={uploads.retry} />}
+        leading={pollsHere ? <ActionsMenu onCreatePoll={() => setPollDialogOpen(true)} /> : null}
+        popup={
+          pickerOpen ? (
+            <SlashCommandPicker
+              listboxId={listboxId}
+              commands={visible}
+              activeId={active?.id ?? null}
+              status={commandsState.status}
+              query={query ?? ''}
+              onSelect={pick}
+              onHover={(c) => setActiveId(c.id)}
+              onRetry={commandsState.reload}
+            />
+          ) : null
+        }
+        inputProps={
+          canPost
+            ? {
+                role: 'combobox',
+                'aria-autocomplete': 'list',
+                'aria-expanded': pickerOpen,
+                'aria-controls': pickerOpen ? listboxId : undefined,
+                'aria-activedescendant': pickerOpen && active ? commandOptionId(listboxId, active) : undefined,
+                'aria-describedby': hintId,
+              }
+            : undefined
+        }
+      />
+      {dropOverlay}
+      {/* Outside the composer's <form>: React events bubble out of a portal
+          through the component tree, and the dialog's submit must never
+          reach the composer's. */}
+      {pollsHere && serverId && channelId ? (
+        <CreatePollDialog
+          open={pollDialogOpen}
+          onClose={() => {
+            setPollDialogOpen(false);
+            focusInput();
           }}
-          members={members}
-          onMention={(userId, label) => pickedMentions.current.set(userId, label)}
-          placeholder={t('lobbyMain.composer.placeholder', { name: channelName })}
-          disabled={sending}
-          inputRef={inputRef}
-          onBeforeKeyDown={onPickerKey}
-          inputProps={{
-            'aria-label': t('lobbyMain.composer.placeholder', { name: channelName }),
-            'data-composer-input': true,
-            ...(canRunCommands
-              ? {
-                  role: 'combobox',
-                  'aria-autocomplete': 'list',
-                  'aria-expanded': pickerOpen,
-                  'aria-controls': pickerOpen ? listboxId : undefined,
-                  'aria-activedescendant': pickerOpen && active ? commandOptionId(listboxId, active) : undefined,
-                  'aria-describedby': hintId,
-                }
-              : {}),
-          }}
+          serverId={serverId}
+          channelId={channelId}
+          channelName={channelName}
+          onCreated={onPollCreated}
         />
-        <div className="flex items-center gap-1 ml-2">
-          <button type="button" disabled title={t('lobbyMain.composer.gifts')} className="hidden w-8 h-8 rounded items-center justify-center text-text-muted opacity-50 sm:flex">
-            <span className="material-symbols-outlined text-[20px]">card_giftcard</span>
-          </button>
-          <button type="button" disabled title={t('lobbyMain.composer.gifs')} className="hidden w-8 h-8 rounded items-center justify-center text-text-muted opacity-50 sm:flex">
-            <span className="material-symbols-outlined text-[20px]">gif_box</span>
-          </button>
-          <button type="submit" disabled={!value.trim() || sending} title={t('lobbyMain.composer.send')} aria-label={t('lobbyMain.composer.send')} className="w-8 h-8 rounded flex items-center justify-center hover:text-text-primary hover:bg-surface-container transition-colors text-text-secondary disabled:cursor-not-allowed disabled:opacity-40">
-            <span className="material-symbols-outlined text-[20px]" aria-hidden>send</span>
+      ) : null}
+    </div>
+  );
+}
+
+/** What else can be posted here: a poll, so far. */
+function ActionsMenu({ onCreatePoll }: { onCreatePoll: () => void }) {
+  const t = useT();
+  const menuId = useId();
+  const [open, setOpen] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  // Focus its first item when it opens; Escape or a click outside closes it.
+  useEffect(() => {
+    if (!open) return;
+    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    function onPointer(event: MouseEvent) {
+      const target = event.target as Node | null;
+      if (menuRef.current?.contains(target) || buttonRef.current?.contains(target)) return;
+      setOpen(false);
+    }
+    document.addEventListener('mousedown', onPointer);
+    return () => document.removeEventListener('mousedown', onPointer);
+  }, [open]);
+
+  return (
+    <div className="relative flex-none">
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        aria-label={t('lobbyMain.composer.moreActions')}
+        title={t('lobbyMain.composer.moreActions')}
+        data-composer-menu-button
+        onClick={() => setOpen((current) => !current)}
+        className="my-1.5 grid size-8 place-items-center rounded-lg text-text-secondary transition-colors hover:bg-surface-container hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary [@media(hover:none)]:my-0.5 [@media(hover:none)]:size-10"
+      >
+        <span className="material-symbols-outlined text-[20px]" aria-hidden>add</span>
+      </button>
+      {open ? (
+        <div
+          ref={menuRef}
+          id={menuId}
+          role="menu"
+          aria-label={t('lobbyMain.composer.moreActions')}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' || event.key === 'Tab') {
+              if (event.key === 'Escape') event.preventDefault();
+              setOpen(false);
+              buttonRef.current?.focus();
+            }
+          }}
+          className="absolute bottom-full left-0 z-20 mb-2 min-w-48 rounded-xl border border-border-strong bg-surface-raised p-1 shadow-lg"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onCreatePoll();
+            }}
+            className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm text-text-primary hover:bg-surface-container focus:bg-surface-container focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            <span className="material-symbols-outlined text-[20px] text-text-secondary" aria-hidden>ballot</span>
+            {t('lobbyMain.composer.createPoll')}
           </button>
         </div>
-      </div>
-      {status ? (
-        <p className="mt-1 text-xs text-text-muted px-2" aria-live="polite">{status}</p>
       ) : null}
-    </form>
-    {/* Outside the composer's <form>: React events bubble out of a portal
-        through the component tree, and the dialog's submit must never
-        reach the composer's. */}
-    {pollsHere && serverId && channelId ? (
-      <CreatePollDialog
-        open={pollDialogOpen}
-        onClose={() => {
-          setPollDialogOpen(false);
-          focusInput();
-        }}
-        serverId={serverId}
-        channelId={channelId}
-        channelName={channelName}
-        onCreated={onPollCreated}
-      />
-    ) : null}
-    </>
+    </div>
   );
 }

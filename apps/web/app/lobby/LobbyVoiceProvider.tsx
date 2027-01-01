@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import {
   createContext,
@@ -46,6 +46,7 @@ import { VOICE_TEST_STATE_EVENT, type VoiceTestKind } from '@/lib/voice-test-eve
 import { voiceBlockedNotice } from '@/lib/voice-block-notice';
 import { disconnectReasonNotice } from '@/lib/voice-disconnect-notice';
 import { isInVoiceRoom } from '@/lib/voice-connection';
+import { onUserSettingsChanged } from '@/lib/user-settings-event';
 import { handleEmailUnverified } from '@/components/email-verification/email-status-store';
 import {
   isMicrophoneBlocked,
@@ -282,6 +283,8 @@ function audioCaptureOptions(prefs: VoiceVideoPreferences): AudioCaptureOptions 
       : undefined,
     echoCancellation: prefs.echoCancellation,
     noiseSuppression: prefs.noiseSuppression,
+    // Where the browser has it; it takes the place of noise suppression there.
+    voiceIsolation: prefs.voiceIsolation,
     autoGainControl: prefs.automaticGainControl,
   };
 }
@@ -322,11 +325,11 @@ function localMicOn(room: Room): boolean {
  * What the voice error line shows. The provider's helpers run outside
  * React (event handlers, LiveKit callbacks) and cannot call `useT`, so
  * they hand back a catalogue KEY; the provider resolves it with the
- * viewer's translator when it renders. `text` is for messages that are
- * not ours to translate — a server `error` body, a browser or LiveKit
- * exception — and is shown as-is.
+ * viewer's translator when it renders. An exception of the browser's or
+ * LiveKit's ("could not establish pc connection") goes to the console; the
+ * person gets a sentence they can act on.
  */
-type VoiceNotice = { key: string; params?: Params } | { text: string };
+type VoiceNotice = { key: string; params?: Params };
 
 /** Thrown for failures whose message is ours, so the catch keeps the key. */
 class VoiceNoticeError extends Error {
@@ -339,7 +342,8 @@ class VoiceNoticeError extends Error {
 
 function noticeFromError(error: unknown): VoiceNotice {
   if (error instanceof VoiceNoticeError) return error.notice;
-  return { text: error instanceof Error ? error.message : String(error) };
+  console.warn('[voice] could not connect:', error);
+  return { key: 'lobby.voice.error.connectFailed' };
 }
 
 function microphoneErrorNotice(error: unknown, joinedListenOnly: boolean): VoiceNotice {
@@ -508,11 +512,7 @@ export function LobbyVoiceProvider({
   const [connecting, setConnecting] = useState(false);
   const [errorNotice, setError] = useState<VoiceNotice | null>(null);
   // Resolved on every render, so the message follows the viewer's language.
-  const error = errorNotice
-    ? 'key' in errorNotice
-      ? t(errorNotice.key, errorNotice.params)
-      : errorNotice.text
-    : null;
+  const error = errorNotice ? t(errorNotice.key, errorNotice.params) : null;
   const [micEnabled, setMicEnabled] = useState(false);
   const [cameraEnabled, setCameraEnabled] = useState(false);
   const [screenShareEnabled, setScreenShareEnabled] = useState(false);
@@ -666,6 +666,21 @@ export function LobbyVoiceProvider({
       return prefs;
     }
   }, []);
+
+  // Settings open over the lobby: what was just saved there counts from now
+  // on (keybinds, push to talk, the next time a device is opened).
+  useEffect(
+    () =>
+      onUserSettingsChanged((settings) => {
+        if (settings.keybinds !== undefined) keybindPrefsRef.current = mergeKeybindPreferences(settings.keybinds);
+        if (settings.audio !== undefined) {
+          const prefs = mergeVoiceVideoPreferences(settings.audio);
+          voicePrefsRef.current = prefs;
+          setScreenSharePreferenceState({ quality: prefs.screenQuality, fps: prefs.screenFps });
+        }
+      }),
+    []
+  );
 
   const applyRemoteAudio = useCallback((room: Room, enabled: boolean) => {
     for (const participant of room.remoteParticipants.values()) {
@@ -1067,8 +1082,9 @@ export function LobbyVoiceProvider({
           // in the viewer's language, with how long is left.
           const blockedNotice = voiceBlockedNotice(detail);
           if (blockedNotice) throw new VoiceNoticeError(blockedNotice);
-          // The server's own `error` is shown as sent; ours is only the fallback.
-          if (detail.error) throw new Error(detail.error);
+          if (res.status === 403) throw new VoiceNoticeError({ key: 'lobby.voice.error.joinForbidden' });
+          if (res.status === 409) throw new VoiceNoticeError({ key: 'lobby.voice.error.roomFull' });
+          if (res.status === 429) throw new VoiceNoticeError({ key: 'lobby.voice.error.rateLimited' });
           throw new VoiceNoticeError({ key: 'lobby.voice.error.tokenFailed', params: { status: res.status } });
         }
         const token = (await res.json()) as TokenResponse;
@@ -1133,7 +1149,7 @@ export function LobbyVoiceProvider({
           if (roomRef.current !== room) return;
           roomRef.current = null;
           // beta-review: say WHY (another tab took over, moderator removal…)
-          // instead of silently flipping back to "Voice Ready".
+          // instead of silently dropping the call panel.
           const notice = disconnectReasonNotice(reason);
           if (notice) setError(notice);
           resetPublishState();
@@ -1542,7 +1558,7 @@ export function LobbyVoiceProvider({
           void room.localParticipant.setMicrophoneEnabled(false).then(() => {
             setMicEnabled(false);
             collectParticipants(room);
-          }).catch((err) => setError(noticeFromError(err)));
+          }).catch((err) => setError(microphoneErrorNotice(err, false)));
         }
         return;
       }
@@ -1559,7 +1575,7 @@ export function LobbyVoiceProvider({
         ).then(() => {
           setMicEnabled(restore.micEnabled);
           collectParticipants(room);
-        }).catch((err) => setError(noticeFromError(err)));
+        }).catch((err) => setError(microphoneErrorNotice(err, false)));
       }
     };
 

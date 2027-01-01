@@ -3,17 +3,13 @@
 import Link from 'next/link';
 import { useT } from '@/lib/i18n/client';
 import { useLobbyVoice } from './LobbyVoiceProvider';
+import { SidebarGroup } from './SidebarGroup';
 import type { InstalledApp } from './page';
 
 /**
- * The community's activities, in the sidebar.
- *
- * design pass: this listed apps as flat text rows with a hover-only
- * play glyph and linked out to /room, so it read as a second channel
- * list and leaving the lobby was the only way to use it. It is now a
- * single "Activities" entry in the same grammar as a channel row —
- * opening the hub in the centre column — with the installed apps shown
- * beneath it as small chips.
+ * The community's activities, in the sidebar: one entry, in the grammar of
+ * a channel row, that opens the hub in the centre column. The apps
+ * themselves are listed there; the row says how many there are.
  */
 export function LobbyAppsSection({
   apps,
@@ -43,88 +39,59 @@ export function LobbyAppsSection({
   };
 
   return (
-    <div>
-      <div className="flex items-center justify-between px-2 mb-1.5">
-        <h3 className="text-[12px] font-semibold uppercase leading-4 tracking-[0.04em] text-text-secondary">
-          {t('lobby.apps.title')}
-        </h3>
-        {appSettingsHref ? (
+    <SidebarGroup
+      id="activities"
+      title={t('lobby.apps.title')}
+      action={
+        appSettingsHref ? (
           <Link
             href={appSettingsHref}
             title={t('lobby.apps.manage')}
             aria-label={t('lobby.apps.manage')}
-            className="text-text-muted hover:text-text-primary transition-colors"
+            className="grid size-7 flex-none place-items-center rounded-md text-text-muted transition-colors hover:bg-surface-container hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
           >
-            <span className="material-symbols-outlined text-[16px]">add</span>
+            <span className="material-symbols-outlined text-[18px]" aria-hidden>add</span>
           </Link>
-        ) : null}
-      </div>
-
-      <button
-        type="button"
-        data-mobile-nav-close
-        onClick={openHub}
-        disabled={!open}
-        aria-current={active ? 'page' : undefined}
-        title={
-          open
-            ? t('lobby.apps.openIn', { channel: voiceChannelName })
-            : t('lobby.apps.needsVoice')
-        }
-        className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors ${
-          active
-            ? 'bg-surface-container text-text-primary'
-            : 'text-text-secondary hover:bg-surface-container hover:text-text-primary'
-        } disabled:cursor-not-allowed disabled:opacity-40`}
-      >
-        <span
-          className={`material-symbols-outlined text-[18px] ${active ? 'text-primary' : ''}`}
-          style={active ? { fontVariationSettings: "'FILL' 1" } : undefined}
-        >
-          stadia_controller
-        </span>
-        <span className="truncate text-[15px] font-medium">
-          {apps.length > 0 ? t('lobby.apps.playTogether') : t('lobby.apps.title')}
-        </span>
-        {apps.length > 0 ? (
-          <span className="ml-auto rounded-full bg-surface-container-high px-1.5 py-0.5 font-label-xs text-[10px] text-text-muted" data-testid="lobby-apps-count">
-            {apps.length}
-          </span>
-        ) : null}
-      </button>
-
-      {apps.length === 0 ? (
-        <p className="mt-1 px-2 text-[11px] leading-relaxed text-text-muted">
-          {appSettingsHref ? (
-            <>
-              {t('lobby.apps.emptyLead')}{' '}
-              <Link href={appSettingsHref} className="text-primary hover:underline">
-                {t('lobby.apps.emptyInstallLink')}
-              </Link>
-              .
-            </>
-          ) : (
-            t('lobby.apps.emptyMember')
-          )}
-        </p>
-      ) : (
-        <ul className="mt-1.5 flex flex-wrap gap-1 px-2">
-          {apps.map((app) => (
-            <li key={app.id}>
-              <button
-                type="button"
-                data-mobile-nav-close
-                onClick={openHub}
-                disabled={!open}
-                title={app.summary ?? t('lobby.apps.start', { name: app.name })}
-                className="rounded-full border border-border-subtle px-2 py-0.5 font-label-xs text-[11px] text-text-secondary transition-colors hover:border-primary/40 hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {app.name}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+        ) : null
+      }
+    >
+      {(collapsed) =>
+        collapsed && !active ? null : apps.length === 0 ? (
+          <p className="px-2 py-1 text-[12px] leading-4 text-text-secondary">
+            {appSettingsHref ? (
+              <>
+                {t('lobby.apps.emptyLead')}{' '}
+                <Link href={appSettingsHref} className="text-primary hover:underline">
+                  {t('lobby.apps.emptyInstallLink')}
+                </Link>
+                .
+              </>
+            ) : (
+              t('lobby.apps.emptyMember')
+            )}
+          </p>
+        ) : (
+          <button
+            type="button"
+            data-mobile-nav-close
+            onClick={openHub}
+            disabled={!open}
+            aria-current={active ? 'page' : undefined}
+            title={open ? apps.map((app) => app.name).join(', ') : t('lobby.apps.needsVoice')}
+            className={`flex min-h-8 w-full items-center gap-2 rounded-md px-2 py-1 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-40 [.lf-density-compact_&]:min-h-7 [.lf-density-compact_&]:py-0.5 ${
+              active
+                ? 'bg-surface-container-high text-text-primary'
+                : 'text-text-secondary hover:bg-surface-container hover:text-text-primary'
+            }`}
+          >
+            <span className={`material-symbols-outlined flex-none text-[20px] ${active ? 'text-primary' : 'text-text-muted'}`} aria-hidden>
+              stadia_controller
+            </span>
+            <span className="min-w-0 flex-1 truncate text-[14px] font-medium leading-5">{t('lobby.apps.playTogether')}</span>
+            <span className="flex-none text-[12px] text-text-secondary" data-testid="lobby-apps-count">{apps.length}</span>
+          </button>
+        )
+      }
+    </SidebarGroup>
   );
 }

@@ -35,7 +35,7 @@ WebView2 (Windows) / WKWebView (macOS) / WebKitGTK (Linux) window.
 - [ ] **Two-user test:** User A in Tauri, User B in browser — they can hear each other
 - [ ] Speaking indicator (green ring) appears when the other user talks
 - [ ] Deafen toggle mutes all incoming audio
-- [ ] Disconnect returns to "Voice Ready" state
+- [ ] Disconnect removes the call panel from the sidebar
 
 ### C. Camera (Video)
 - [ ] Camera toggle shows local video tile

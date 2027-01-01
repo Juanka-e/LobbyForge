@@ -89,7 +89,7 @@ async function shootBothThemes(page: Page, path: (theme: string) => string, targ
 }
 
 function composer(page: Page) {
-  return page.locator('input[data-composer-input], input[placeholder^="Message #"]').first();
+  return page.locator('[data-composer-input]').first();
 }
 
 test.describe('Bot API v2: commands, interactions, events, access and webhooks', () => {

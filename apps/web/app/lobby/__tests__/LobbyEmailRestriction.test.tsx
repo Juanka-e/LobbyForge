@@ -6,6 +6,7 @@ import { providerPropsFor } from '@/lib/i18n/catalogue';
 import { EmailStatusSeed, __resetEmailStatusStoreForTests } from '@/components/email-verification/email-status-store';
 import type { EmailStatus } from '@/components/email-verification/email-status';
 import { LobbyComposer } from '../LobbyComposer';
+import { __resetDraftsForTests } from '@/lib/chat/drafts';
 
 /**
  * EMAIL.md §4.2 in the lobby: a restricted account reads but does not post.
@@ -50,6 +51,7 @@ function renderComposer(locale = 'en') {
 }
 
 beforeEach(() => {
+  __resetDraftsForTests();
   __resetEmailStatusStoreForTests();
   current = status();
   fetchMock.mockClear();

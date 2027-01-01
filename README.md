@@ -110,6 +110,12 @@ setup wizard. (See `infra/docker/README.md` for the optional
 > anywhere else, web and the gateway refuse to start with a placeholder
 > session secret. To run LobbyForge for other people, use the production
 > installer (`install.sh`, see [docs/BETA_RELEASE.md](docs/BETA_RELEASE.md)).
+>
+> **Windows: voice says it could not connect?** Once the page may use the
+> microphone, the browser refuses to send media to `127.0.0.1`. Put an address
+> of this machine in `infra/docker/.env` as `LIVEKIT_NODE_IP` (the WSL
+> adapter's, shown by `ipconfig`, stays off your LAN) and run the `up` command
+> again.
 
 ### 2. Work on the code (hot reload)
 

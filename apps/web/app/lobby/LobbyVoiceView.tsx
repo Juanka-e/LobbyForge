@@ -90,18 +90,18 @@ export function LobbyVoiceView({ channelId, channelName }: { channelId: string; 
     <div
       ref={rootRef}
       data-testid="voice-focus-view"
-      className="fixed inset-0 z-50 flex min-h-0 flex-col overflow-hidden bg-[#111318] text-white"
+      className="fixed inset-0 z-50 flex min-h-0 flex-col overflow-hidden bg-[#0a0c12] text-white"
     >
-      <header className="flex h-12 flex-none items-center justify-between gap-3 border-b border-white/10 bg-[#17191f] px-2.5 sm:px-4">
+      <header className="flex h-14 flex-none items-center justify-between gap-3 border-b border-white/10 bg-[#11141d] px-2.5 sm:px-4">
         <div className="flex min-w-0 items-center gap-2">
           <IconButton label={t('lobbyMain.voice.backToChat')} icon="arrow_back" onClick={() => voice.setMainViewMode('chat')} />
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
-              <span className="material-symbols-outlined text-[17px] text-white/55" aria-hidden>volume_up</span>
+              <span className="material-symbols-outlined text-[17px] text-white/65" aria-hidden>volume_up</span>
               <h1 className="truncate text-sm font-semibold text-white">{channelName}</h1>
             </div>
           </div>
-          <span className="hidden h-5 items-center gap-1.5 rounded bg-white/7 px-2 text-[11px] text-white/60 sm:flex">
+          <span className="hidden h-5 items-center gap-1.5 rounded bg-white/7 px-2 text-[12px] text-white/60 sm:flex">
             <span className={cn('size-1.5 rounded-full', isVoiceReconnecting(voice.connectionState) ? 'bg-amber-300' : 'bg-emerald-400')} aria-hidden />
             {isVoiceReconnecting(voice.connectionState)
               ? t('lobby.voice.reconnecting')
@@ -110,7 +110,7 @@ export function LobbyVoiceView({ channelId, channelName }: { channelId: string; 
         </div>
 
         <div className="flex flex-none items-center gap-0.5">
-          <label className="mr-1 hidden items-center gap-1.5 text-[11px] text-white/45 sm:flex">
+          <label className="mr-1 hidden items-center gap-1.5 text-[12px] text-white/60 sm:flex">
             <span className="material-symbols-outlined text-[16px]" aria-hidden>sort</span>
             <select
               value={participantSort}
@@ -134,7 +134,7 @@ export function LobbyVoiceView({ channelId, channelName }: { channelId: string; 
                 >
                   {screenSharers.map((participant) => <option key={participant.identity} value={participant.identity}>{participant.name}</option>)}
                 </select>
-              ) : <span className="max-w-44 truncate text-xs text-white/55">{t('lobbyMain.voice.sharing', { name: screenSharer.name })}</span>}
+              ) : <span className="max-w-44 truncate text-xs text-white/65">{t('lobbyMain.voice.sharing', { name: screenSharer.name })}</span>}
               <button
                 type="button"
                 onClick={() => void (screenShareJoined
@@ -258,9 +258,9 @@ export function LobbyVoiceView({ channelId, channelName }: { channelId: string; 
         ) : (
           <div className="grid min-h-0 flex-1 place-items-center text-center">
             <div>
-              <span className="material-symbols-outlined text-4xl text-white/35" aria-hidden>graphic_eq</span>
+              <span className="material-symbols-outlined text-4xl text-white/60" aria-hidden>graphic_eq</span>
               <p className="mt-2 text-sm font-medium">{t('lobbyMain.voice.connectingTitle')}</p>
-              <p className="mt-1 text-xs text-white/45">{t('lobbyMain.voice.connectingHint')}</p>
+              <p className="mt-1 text-xs text-white/60">{t('lobbyMain.voice.connectingHint')}</p>
             </div>
           </div>
         )}
@@ -311,13 +311,13 @@ function VoiceOnlyStage({ participants }: { participants: LobbyVoiceParticipant[
           <div
             key={participant.id}
             className={cn(
-              'flex h-28 w-36 flex-col items-center justify-center gap-2 rounded-md border bg-[#1a1d23] px-3 sm:h-32 sm:w-44',
+              'flex h-28 w-36 flex-col items-center justify-center gap-2 rounded-md border bg-[#171b26] px-3 sm:h-32 sm:w-44',
               participant.isSpeaking ? 'border-emerald-400/80' : 'border-white/10'
             )}
           >
             <div
               className={cn(
-                'grid size-12 place-items-center overflow-hidden rounded-full bg-[#343943] text-base font-semibold text-white/90 ring-2 ring-white/8 sm:size-14 sm:text-lg',
+                'grid size-12 place-items-center overflow-hidden rounded-full bg-[#2d3447] text-base font-semibold text-white/90 ring-2 ring-white/8 sm:size-14 sm:text-lg',
                 participant.isSpeaking && 'ring-emerald-400'
               )}
               aria-hidden
@@ -382,7 +382,7 @@ function VoiceControls({ channelName }: { channelName: string }) {
     <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center px-2 pb-[max(10px,env(safe-area-inset-bottom))]">
       <div
         data-testid="voice-control-dock"
-        className="pointer-events-auto flex h-16 max-w-full items-center gap-1.5 rounded-lg border border-white/10 bg-[#17191f] px-2 shadow-2xl sm:gap-2 sm:px-3"
+        className="pointer-events-auto flex h-16 max-w-full items-center gap-1.5 rounded-lg border border-white/10 bg-[#11141d] px-2 shadow-2xl sm:gap-2 sm:px-3"
       >
         <div className="hidden min-w-0 items-center gap-2 border-r border-white/10 pr-3 md:flex">
           <span className={cn('grid size-8 flex-none place-items-center rounded-full', reconnecting ? 'bg-amber-300/15 text-amber-200' : 'bg-emerald-400/15 text-emerald-300')}>
@@ -392,7 +392,7 @@ function VoiceControls({ channelName }: { channelName: string }) {
           </span>
           <div className="min-w-0 leading-tight">
             <p className="max-w-28 truncate text-xs font-semibold text-white/90">{channelName}</p>
-            <p className={cn('text-[10px]', reconnecting ? 'text-amber-200/90' : 'text-emerald-300/80')} role="status" data-testid="voice-dock-state">
+            <p className={cn('text-[12px]', reconnecting ? 'text-amber-200/90' : 'text-emerald-300/80')} role="status" data-testid="voice-dock-state">
               {reconnecting ? t('lobby.voice.reconnecting') : t('lobby.voice.connected')}
             </p>
           </div>
@@ -439,25 +439,25 @@ function VoiceControls({ channelName }: { channelName: string }) {
             <span className="material-symbols-outlined text-[21px]" aria-hidden>{voice.screenShareEnabled ? 'stop_screen_share' : 'screen_share'}</span>
           </button>
           {!voice.screenShareEnabled ? (
-            <button type="button" onClick={() => setShareMenuOpen((open) => !open)} disabled={screenShareBlocked} aria-label={t('lobbyMain.voice.streamQuality')} aria-expanded={shareMenuOpen} className="grid w-6 place-items-center rounded-r-full border-l border-white/10 text-white/55 hover:text-white disabled:cursor-not-allowed">
+            <button type="button" onClick={() => setShareMenuOpen((open) => !open)} disabled={screenShareBlocked} aria-label={t('lobbyMain.voice.streamQuality')} aria-expanded={shareMenuOpen} className="grid w-6 place-items-center rounded-r-full border-l border-white/10 text-white/65 hover:text-white disabled:cursor-not-allowed">
               <span className="material-symbols-outlined text-[16px]" aria-hidden>expand_less</span>
             </button>
           ) : null}
           {shareMenuOpen && !voice.screenShareEnabled && !screenShareBlocked ? (
-            <div className="absolute bottom-14 right-0 z-30 w-60 rounded-md border border-white/10 bg-[#252830] p-2.5 text-white shadow-2xl">
-              <p className="px-1 pb-1.5 text-[10px] font-semibold uppercase text-white/45">{t('lobbyMain.voice.streamQuality')}</p>
+            <div className="absolute bottom-14 right-0 z-30 w-60 rounded-md border border-white/10 bg-[#1f2431] p-2.5 text-white shadow-2xl">
+              <p className="px-1 pb-1.5 text-[12px] font-semibold text-white/60">{t('lobbyMain.voice.streamQuality')}</p>
               <div className="grid grid-cols-2 gap-1">
                 {qualityOptions.map((option) => (
                   <button key={option.value} type="button" onClick={() => void voice.setScreenSharePreference(option.value as 'low' | 'standard' | 'high' | 'q1440' | 'q2160', voice.screenSharePreference.fps)} className={cn('rounded-md px-2 py-1.5 text-xs text-white/65 hover:bg-white/8', voice.screenSharePreference.quality === option.value && 'bg-primary/20 text-primary')}>{option.label}</button>
                 ))}
               </div>
-              <p className="mt-2 px-1 pb-1.5 text-[10px] font-semibold uppercase text-white/45">{t('lobbyMain.voice.frameRate')}</p>
+              <p className="mt-2 px-1 pb-1.5 text-[12px] font-semibold text-white/60">{t('lobbyMain.voice.frameRate')}</p>
               <div className="grid grid-cols-3 gap-1">
                 {fpsOptions.map((fps) => (
                   <button key={fps} type="button" onClick={() => void voice.setScreenSharePreference(voice.screenSharePreference.quality, fps as '15' | '30' | '60')} className={cn('rounded-md px-2 py-1.5 text-xs text-white/65 hover:bg-white/8', voice.screenSharePreference.fps === fps && 'bg-primary/20 text-primary')}>{fps}</button>
                 ))}
               </div>
-              <p className="mt-2 px-1 text-[10px] text-white/35">{t('lobbyMain.voice.serverMaximum', { height: voice.screenSharePolicy.maxHeight, fps: voice.screenSharePolicy.maxFps })}</p>
+              <p className="mt-2 px-1 text-[12px] text-white/60">{t('lobbyMain.voice.serverMaximum', { height: voice.screenSharePolicy.maxHeight, fps: voice.screenSharePolicy.maxFps })}</p>
             </div>
           ) : null}
         </div>
@@ -513,7 +513,7 @@ function CallControlButton({
         danger
           ? 'bg-red-500/20 text-red-200 hover:bg-red-500/30'
           : pressed
-            ? 'bg-white text-[#111318] hover:bg-white/90'
+            ? 'bg-white text-[#0a0c12] hover:bg-white/90'
             : 'bg-white/10 text-white/80 hover:bg-white/15 hover:text-white'
       )}
     >
@@ -561,7 +561,7 @@ function StreamPreviewCard({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   useVideoTrack(videoRef, track);
   return (
-    <div className="flex h-16 w-64 flex-none items-center gap-2 rounded-md border border-white/10 bg-[#20232a] p-2 shadow-lg">
+    <div className="flex h-16 w-64 flex-none items-center gap-2 rounded-md border border-white/10 bg-[#1f2431] p-2 shadow-lg">
       <div className="grid h-12 w-20 flex-none place-items-center overflow-hidden rounded bg-black/60">
         {track ? <video ref={videoRef} autoPlay playsInline muted className="size-full object-contain" /> : <span className="material-symbols-outlined text-[20px] text-emerald-300" aria-hidden>present_to_all</span>}
       </div>
@@ -654,7 +654,7 @@ function CameraTile({
       onClick={onClick}
       aria-label={t('lobbyMain.voice.focusParticipant', { name: participant.name })}
       className={cn(
-        'group relative min-w-0 overflow-hidden rounded-md border bg-[#1a1d23] text-left',
+        'group relative min-w-0 overflow-hidden rounded-md border bg-[#171b26] text-left',
         compact ? 'h-full w-36 flex-none lg:h-28 lg:w-full' : 'aspect-video w-full min-h-28 max-h-[42vh]',
         participant.isSpeaking
           ? 'border-emerald-400/80'
@@ -691,9 +691,9 @@ function ParticipantPlaceholder({
   compact?: boolean;
 }) {
   return (
-    <div className="absolute inset-0 grid place-items-center bg-[#1a1d23]">
+    <div className="absolute inset-0 grid place-items-center bg-[#171b26]">
       <div className={cn(
-        'grid place-items-center overflow-hidden rounded-full bg-[#343943] font-semibold text-white/90 ring-2 ring-white/8',
+        'grid place-items-center overflow-hidden rounded-full bg-[#2d3447] font-semibold text-white/90 ring-2 ring-white/8',
         large ? 'size-20 text-2xl sm:size-24 sm:text-3xl' : compact ? 'size-11 text-sm' : 'size-14 text-lg sm:size-16 sm:text-xl',
         participant.isSpeaking && 'ring-emerald-400'
       )}>

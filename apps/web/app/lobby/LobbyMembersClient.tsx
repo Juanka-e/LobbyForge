@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { getRealtimeClient } from '@/lib/realtime-client';
@@ -8,7 +8,8 @@ import { useProfileCard } from './ProfileCardProvider';
 import { useLiveMembers } from './LiveMembersProvider';
 import { VoiceStatusIcon } from './VoiceStatusIcon';
 import { useT } from '@/lib/i18n/client';
-import { initialOf } from '@/lib/initial';
+import { Avatar } from '@/components/Avatar';
+import { closeMembersOverlay, useMembersPanel } from './members-panel-state';
 import { displayRoleOf } from '@/lib/display-role';
 import type { ProfileRoleView } from '@/lib/member-profile';
 import {
@@ -163,6 +164,24 @@ export function LobbyMembersClient({
   const [openBotId, setOpenBotId] = useState<string | null>(null);
   const closeBotPopover = useCallback(() => setOpenBotId(null), []);
 
+  // Over the chat on a narrow screen: focus goes in, Escape brings it back.
+  const panel = useMembersPanel();
+  const asideRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!panel.overlay) return;
+    const before = document.activeElement as HTMLElement | null;
+    asideRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      // A profile card opened from here closes first.
+      if (event.key === 'Escape' && asideRef.current?.contains(document.activeElement)) closeMembersOverlay();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      before?.focus?.();
+    };
+  }, [panel.overlay]);
+
   // Polling fallback
   const refresh = useCallback(async () => {
     try {
@@ -292,8 +311,16 @@ export function LobbyMembersClient({
 
   return (
     <>
+      {panel.overlay ? (
+        <div className="fixed inset-0 z-40 bg-black/50 lg:hidden" onClick={closeMembersOverlay} aria-hidden data-testid="members-backdrop" />
+      ) : null}
       <aside
-        className="w-[200px] lg:w-[240px] flex-shrink-0 bg-surface-dim border-l border-border-subtle hidden lg:flex flex-col h-full z-20 overflow-y-auto px-2 py-4 animate-fade-in-left"
+        ref={asideRef}
+        tabIndex={-1}
+        aria-label={t('lobby.members.title')}
+        className={`h-full w-[260px] flex-shrink-0 flex-col overflow-y-auto border-l border-border-subtle bg-surface-dim px-2 py-4 outline-none lg:static lg:z-20 lg:w-[240px] lg:shadow-none ${
+          panel.overlay ? 'fixed inset-y-0 right-0 z-50 flex shadow-2xl' : 'hidden'
+        } ${panel.docked ? 'lg:flex' : 'lg:hidden'}`}
         data-members-panel
       >
         {members.length === 0 ? (
@@ -322,7 +349,7 @@ export function LobbyMembersClient({
  */
 function GroupHeading({ label, roleColor, roleIcon }: { label: string; roleColor?: string | null; roleIcon?: string | null }) {
   return (
-    <h3 className="mb-1 flex min-w-0 items-center gap-1.5 px-2 text-[12px] font-semibold uppercase leading-4 tracking-[0.04em] text-text-secondary">
+    <h3 className="mb-1 flex min-w-0 items-center gap-1.5 px-2 text-[12px] font-semibold leading-4 text-text-secondary">
       {roleIcon ? <span className="material-symbols-outlined text-[14px]" style={{ color: roleColor ?? undefined }} aria-hidden>{roleIcon}</span> : null}
       <span className="truncate" style={{ color: roleColor ?? undefined }}>{label}</span>
     </h3>
@@ -355,7 +382,7 @@ function BotSection({
                 event.stopPropagation();
                 onToggle(bot, event.currentTarget.getBoundingClientRect());
               }}
-              className={`group flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-[5px] text-left transition-colors hover:bg-surface-container/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${openBotId === bot.id ? 'bg-surface-container/60' : ''}`}
+              className={`group flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-[5px] text-left [.lf-density-compact_&]:py-0.5 transition-colors hover:bg-surface-container/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${openBotId === bot.id ? 'bg-surface-container/60' : ''}`}
             >
               <BotAvatar size="sm" />
               <span className="min-w-0 flex-1 truncate text-[14px] font-medium leading-5 text-text-secondary transition-colors group-hover:text-text-primary">{bot.name}</span>
@@ -451,17 +478,16 @@ function MemberRow({
           aria-haspopup="dialog"
           aria-expanded={isOpen}
           onClick={handleClick}
-          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 py-[5px] text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
+          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-2 py-[5px] text-left [.lf-density-compact_&]:py-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"
         >
           <div className={dimmed ? 'relative size-8 flex-shrink-0 opacity-50' : 'relative size-8 flex-shrink-0'} data-member-avatar>
-            <div className={member.grayscale ? 'size-8 overflow-hidden rounded-full bg-secondary-container grayscale' : 'size-8 overflow-hidden rounded-full bg-secondary-container'}>
-              {member.avatarUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element -- User avatars may be validated data URLs.
-                <img src={member.avatarUrl} alt="" className="size-full object-cover" />
-              ) : (
-                <span className="flex size-full items-center justify-center text-[13px] font-semibold text-text-primary">{initialOf(member.name, { locale: t.locale })}</span>
-              )}
-            </div>
+            <Avatar
+              userId={member.id}
+              name={member.name}
+              avatarUrl={member.avatarUrl}
+              locale={t.locale}
+              size={32}
+            />
             {member.status !== 'offline' ? (
               <span
                 className={`absolute -bottom-0.5 -right-0.5 size-3.5 rounded-full border-[3px] border-surface-dim ${PRESENCE_DOT_CLASS[member.presence ?? 'online']}`}

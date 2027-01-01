@@ -42,7 +42,9 @@
 }
 
 @layer base {
-  :root {
+  /* `.lf-theme-dark` scopes the dark tokens to one element (a theme preview). */
+  :root,
+  .lf-theme-dark {
     /* One hue, evenly stepped: the sidebars recede, the centre column is
        the lightest large surface, popovers and cards sit above both. */
     --lf-page-bg: #0a0c12;
@@ -350,18 +352,28 @@
   .force-large-text {
     font-size: 115%;
   }
-
-  .force-high-contrast body {
-    background-image: none;
+  /* The app's own sizes are in px, which the root size does not move. */
+  .force-large-text .text-\[11px\] {
+    font-size: 13px;
+  }
+  .force-large-text .text-\[12px\] {
+    font-size: 14px;
+  }
+  .force-large-text .text-\[13px\] {
+    font-size: 15px;
+  }
+  .force-large-text .text-\[14px\] {
+    font-size: 16px;
+  }
+  .force-large-text :is(.text-\[15px\], .text-body-md) {
+    font-size: 17px;
   }
 
-  .force-high-contrast .bg-surface,
-  .force-high-contrast .bg-surface\/80,
-  .force-high-contrast .bg-surface-raised,
-  .force-high-contrast .bg-surface-container,
-  .force-high-contrast .bg-surface-container-low,
-  .force-high-contrast .bg-surface-container-high {
-    border-color: rgba(244, 247, 251, 0.42) !important;
+  /* Every theme: quiet text and lines step up to the next stronger token.
+     On <body>, so the variables still resolve to the theme's own values. */
+  .force-high-contrast body {
+    --lf-text-muted: var(--lf-text-secondary);
+    --lf-border-subtle: var(--lf-border-strong);
   }
 
   .force-visible-focus :where(a, button, input, select, textarea, [tabindex]):focus {
@@ -371,12 +383,6 @@
 
   .lf-density-compact body {
     --lf-density-scale: 0.88;
-  }
-
-  .lf-chat-compact .chat-message,
-  .lf-chat-compact [data-chat-message] {
-    padding-top: 0.25rem !important;
-    padding-bottom: 0.25rem !important;
   }
 
   .lf-chat-hide-avatars .chat-avatar,
@@ -410,17 +416,15 @@
     }
   }
 
-  .force-reduced-motion .animate-fade-in-right,
-  .force-reduced-motion .animate-fade-in-left,
-  .force-reduced-motion .animate-fade-in-up,
-  .force-reduced-motion .animate-pulse-soft,
-  .force-reduced-motion .animate-speaking-pulse,
-  .force-reduced-motion .is-speaking,
-  .force-reduced-motion .speaking-ring {
-    animation: none !important;
-    transition: none !important;
-    transform: none !important;
-    opacity: 1 !important;
+  /* Near zero, not `none`: code that waits for transitionend still runs. */
+  .force-reduced-motion *,
+  .force-reduced-motion *::before,
+  .force-reduced-motion *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

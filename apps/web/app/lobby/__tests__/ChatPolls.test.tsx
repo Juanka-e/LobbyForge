@@ -9,6 +9,7 @@ import type { ChatPollView } from '@/lib/chat-polls';
 import { ChatPollCard } from '../ChatPollCard';
 import { CreatePollDialog } from '../CreatePollDialog';
 import { LobbyComposer } from '../LobbyComposer';
+import { __resetDraftsForTests } from '@/lib/chat/drafts';
 
 /**
  * Polls in text channels (docs/CHAT_POLLS.md) in the lobby: the poll card
@@ -51,6 +52,7 @@ const counted = (votes: number[], extra: Partial<ChatPollView> = {}) =>
   view({ options: view().options.map((o, i) => ({ ...o, votes: votes[i] ?? 0 })), resultsVisible: true, ...extra });
 
 beforeEach(() => {
+  __resetDraftsForTests();
   calls = [];
   respond = () => Response.json({});
   vi.stubGlobal(
@@ -348,9 +350,9 @@ describe('the composer’s Create poll menu', () => {
     expect(screen.getByRole('dialog', { name: 'Create a poll' })).toBeInTheDocument();
   });
 
-  it('keeps the old disabled placeholder for a member who may not post polls', () => {
+  it('has no menu for a member who may not post polls', () => {
     renderComposer(false);
     expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull();
-    expect(screen.getByTitle('Attachments are not enabled yet')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Add images' })).toBeEnabled();
   });
 });

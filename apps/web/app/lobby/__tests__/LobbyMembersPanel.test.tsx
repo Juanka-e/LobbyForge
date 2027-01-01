@@ -71,7 +71,7 @@ describe('members panel rows', () => {
     await renderPanel();
     const heading = screen.getByText('Online - 2').closest('h3')!;
     expect(heading.className).toContain('text-[12px]');
-    expect(heading.className).toContain('uppercase');
+    expect(heading.className).not.toContain('uppercase');
     const name = screen.getByText('Ada');
     expect(name.className).toContain('text-[14px]');
     expect(name.className).not.toMatch(/font-label/);
