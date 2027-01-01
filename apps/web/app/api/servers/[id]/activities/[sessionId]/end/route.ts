@@ -98,7 +98,7 @@ async function handlePost(
       const permissions = await getUserPermissions(getDb(), session.uid, serverId);
       if (!hasPermission(permissions, CorePermission.START_ACTIVITY)) {
         const plugin = getPluginServer(row.pluginId);
-        const voice = pluginRequiresVoice(plugin) ? await getVoiceRoomSnapshot(serverId, row.channelId) : null;
+        const voice = pluginRequiresVoice(plugin) ? await getVoiceRoomSnapshot(serverId, row.channelId, session.uid) : null;
         const host =
           plugin && voice
             ? await resolveActivityHost({

@@ -3,13 +3,16 @@ import { z } from 'zod';
 import { ChannelNameSchema } from '@lobbyforge/core';
 import {
   createChannel,
+  deleteChannel,
   getAllChannelRoleOverridesForServer,
   getServerById,
   getUserPermissions,
   isServerMember,
   listChannelsForServer,
+  listRolesBriefForServer,
   listVisibleChannelsForMember,
   logAction,
+  setChannelRoleOverrides,
   type ChannelRow,
   type ChannelType,
 } from '@lobbyforge/db';
@@ -31,6 +34,8 @@ const CreateChannelSchema = z.object({
   type: z.enum(CHANNEL_TYPES),
   topic: z.string().max(512).nullish(),
   pluginId: z.string().max(64).optional(),
+  /** A private channel: only these roles see it. Empty or absent: everyone. */
+  visibleToRoleIds: z.array(z.guid()).max(100).optional(),
   position: z.number().int().min(0).max(1_000_000).optional(),
 });
 
@@ -179,6 +184,18 @@ async function handlePost(req: Request, ctx: { params: Promise<{ id: string }> }
     const timedOut = await refuseTimedOutActor(serverId, session.uid, access.server.ownerUserId);
     if (timedOut) return timedOut;
 
+    const roleIds = [...new Set(body.visibleToRoleIds ?? [])];
+    if (roleIds.length > 0) {
+      const known = new Set((await listRolesBriefForServer(getDb(), serverId)).map((role) => role.id));
+      const unknown = roleIds.filter((id) => !known.has(id));
+      if (unknown.length > 0) {
+        return NextResponse.json(
+          { error: 'visibleToRoleIds contains roles not in this server', unknown },
+          { status: 400 }
+        );
+      }
+    }
+
     const created = await createChannel(getDb(), {
       serverId,
       name: body.name,
@@ -187,13 +204,22 @@ async function handlePost(req: Request, ctx: { params: Promise<{ id: string }> }
       pluginId: body.pluginId ?? null,
       ...(body.position !== undefined ? { position: body.position } : {}),
     });
+    if (roleIds.length > 0) {
+      try {
+        await setChannelRoleOverrides(getDb(), created.id, roleIds);
+      } catch (error) {
+        // Meant to be private: better no channel than one everybody sees.
+        await deleteChannel(getDb(), created.id);
+        throw error;
+      }
+    }
     void logAction(getDb(), {
       serverId,
       actorUserId: session.uid,
       action: 'channel.create',
       targetType: 'channel',
       targetId: created.id,
-      metadata: { name: body.name, type: body.type },
+      metadata: { name: body.name, type: body.type, ...(roleIds.length > 0 ? { visibleToRoleIds: roleIds } : {}) },
     }).catch((err) => console.error('[audit] channel.create failed:', (err as Error).message));
     // Every open lobby of the server shows it without a reload (docs/REALTIME.md).
     publishChannelsChanged(serverId);

@@ -7,7 +7,7 @@ import { buttonOutline, buttonPrimary } from '@/app/(marketing)/_components/styl
 import { useT } from '@/lib/i18n/client';
 import EmailUnverifiedNotice, {
   handleEmailUnverified,
-  useEmailRestriction,
+  useEmailLock,
 } from '@/components/email-verification/EmailUnverifiedNotice';
 
 export default function CreateInstanceForm() {
@@ -17,12 +17,12 @@ export default function CreateInstanceForm() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   // EMAIL.md §4.2: creating a community needs a verified email in `required` mode.
-  const emailLock = useEmailRestriction();
-  const [emailRefused, setEmailRefused] = useState(false);
-  const locked = emailLock.restricted || emailRefused;
+  const emailLock = useEmailLock();
+  const locked = emailLock.locked;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving || locked) return;
     setSaving(true);
     setError(null);
     let response: Response;
@@ -40,7 +40,7 @@ export default function CreateInstanceForm() {
     }
     const body = (await response.json().catch(() => ({}))) as { server?: { id: string } };
     if (handleEmailUnverified(response.status, body)) {
-      setEmailRefused(true);
+      emailLock.refuse();
       setSaving(false);
       return;
     }

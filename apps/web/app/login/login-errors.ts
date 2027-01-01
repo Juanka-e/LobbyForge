@@ -31,11 +31,24 @@ export function retryAfterMinutes(retryAfterSeconds: unknown): number {
 
 interface RefusalBody {
   error?: string;
+  /** Why, for the refusals a person can do something about. */
+  code?: string;
   retryAfter?: number;
 }
 
-/** The API's English answers that mean "your invite code is no good". */
-const INVITE_REFUSALS = new Set(['A valid invite code is required.', 'Invite is unavailable.', 'Invite is unavailable']);
+/** The reasons the register and guest routes name. */
+const REFUSAL_KEYS: Record<string, string> = {
+  invite_invalid: 'auth.login.error.invite',
+  registration_closed: 'auth.login.error.registrationClosed',
+  local_accounts_disabled: 'auth.login.error.localAccountsDisabled',
+  approval_required: 'auth.login.error.approvalRequired',
+  not_permitted: 'auth.login.error.notPermitted',
+  guest_disabled: 'auth.login.error.guestDisabled',
+};
+
+function refusalKey(body: RefusalBody): string | undefined {
+  return body.code && Object.hasOwn(REFUSAL_KEYS, body.code) ? REFUSAL_KEYS[body.code] : undefined;
+}
 
 const waitMessage = (t: Translator, body: RefusalBody) =>
   t('auth.login.error.rateLimited', { minutes: retryAfterMinutes(body.retryAfter) });
@@ -53,7 +66,8 @@ export function signUpRefusal(t: Translator, status: number, body: RefusalBody):
   if (status === 429) return waitMessage(t, body);
   const known = signUpRefusalKey(status, body.error);
   if (known) return t(known);
-  if (body.error && INVITE_REFUSALS.has(body.error)) return t('auth.login.error.invite');
+  const reason = refusalKey(body);
+  if (reason) return t(reason);
   if (status === 403) return t('auth.login.error.registrationClosed');
   if (status === 503) return t('auth.official.error.signUpUnavailable');
   return t('auth.login.registerFailed');
@@ -62,7 +76,8 @@ export function signUpRefusal(t: Translator, status: number, body: RefusalBody):
 /** Why joining as a guest was refused. */
 export function guestRefusal(t: Translator, status: number, body: RefusalBody): string {
   if (status === 429) return waitMessage(t, body);
-  if (body.error && INVITE_REFUSALS.has(body.error)) return t('auth.login.error.invite');
+  const reason = refusalKey(body);
+  if (reason) return t(reason);
   if (status === 503) return t('auth.login.error.sessionUnavailable');
   return t('auth.login.guestFailed');
 }

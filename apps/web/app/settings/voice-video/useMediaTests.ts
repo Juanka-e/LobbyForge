@@ -36,6 +36,8 @@ export function useMediaTests(): MediaTests {
   const previewRef = useRef<HTMLVideoElement | null>(null);
   const cameraStream = useRef<MediaStream | null>(null);
   const stopMic = useRef<(() => void) | null>(null);
+  /** The page closed while the browser was still asking: what it then hands over is let go. */
+  const closed = useRef(false);
 
   const stopCamera = useCallback(() => {
     cameraStream.current?.getTracks().forEach((track) => track.stop());
@@ -51,6 +53,7 @@ export function useMediaTests(): MediaTests {
         video: { deviceId: exactDevice(prefs.cameraDeviceId) },
         audio: false,
       });
+      if (closed.current) return stream.getTracks().forEach((track) => track.stop());
       cameraStream.current = stream;
       if (previewRef.current) {
         previewRef.current.srcObject = stream;
@@ -75,6 +78,7 @@ export function useMediaTests(): MediaTests {
       },
       video: false,
     });
+    if (closed.current) return stream.getTracks().forEach((track) => track.stop());
     setVoiceTestState('microphone', true);
     const monitor: WithSink = new Audio();
     const context = new AudioContext();
@@ -143,14 +147,15 @@ export function useMediaTests(): MediaTests {
     }
   }, []);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
       stopMic.current?.();
       cameraStream.current?.getTracks().forEach((track) => track.stop());
       cameraStream.current = null;
-    },
-    []
-  );
+    };
+  }, []);
 
   return { micTesting, micLevel, cameraOn, previewRef, toggleMic, playSpeakers, startCamera, stopCamera };
 }

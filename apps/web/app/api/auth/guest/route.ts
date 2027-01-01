@@ -93,7 +93,7 @@ async function handlePost(req: Request): Promise<NextResponse> {
     return NextResponse.json({ error: 'Registration policy is temporarily unavailable.' }, { status: 503 });
   }
   if (!access.ok) {
-    return NextResponse.json({ error: access.error }, { status: access.status });
+    return NextResponse.json({ error: access.error, code: access.code }, { status: access.status });
   }
 
   // Bot protection: only a NEW guest identity needs the challenge — a valid

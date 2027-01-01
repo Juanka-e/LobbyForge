@@ -14,7 +14,7 @@ import {
 import { BotAvatar, BotBadge, TrustBadge } from '@/app/lobby/BotIdentity';
 import { botApi, permissionHint, permissionLabel, type BotResponse } from './api-client';
 import { BotIntegrations } from './BotIntegrations';
-import EmailUnverifiedNotice, { useEmailRestriction } from '@/components/email-verification/EmailUnverifiedNotice';
+import EmailUnverifiedNotice, { useEmailLock } from '@/components/email-verification/EmailUnverifiedNotice';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Checkbox, Field, Switch, TextInput } from '@/components/ui/Controls';
@@ -97,14 +97,13 @@ export function CustomBots({
   const [editing, setEditing] = useState<{ id: string; name: string; permissions: BotPermissionId[] } | null>(null);
 
   // EMAIL.md §4.2: creating bots and tokens needs a verified email.
-  const emailLock = useEmailRestriction();
-  const [emailRefused, setEmailRefused] = useState(false);
-  const createLocked = emailLock.restricted || emailRefused;
+  const emailLock = useEmailLock();
+  const createLocked = emailLock.locked;
   const disabled = !canMutate || busy;
   const atLimit = bots.length >= MAX_CUSTOM_BOTS_PER_SERVER;
 
   async function create() {
-    if (!name.trim()) return;
+    if (!name.trim() || busy || createLocked) return;
     setBusy(true);
     setNotice(null);
     const result = await botApi<BotResponse>(t, `/api/servers/${serverId}/bots`, {
@@ -113,7 +112,7 @@ export function CustomBots({
     });
     setBusy(false);
     if (!result.ok && result.emailUnverified) {
-      setEmailRefused(true);
+      emailLock.refuse();
       return;
     }
     if (!result.ok) {

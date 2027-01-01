@@ -165,7 +165,7 @@ describe('voice_required', () => {
     expect(res.status).toBe(403);
     expect(await res.json()).toMatchObject({ code: 'voice_required', error: expect.any(String) });
     expect(dbFns.setGameSessionStateCAS).not.toHaveBeenCalled();
-    expect(getVoiceRoomSnapshot).toHaveBeenCalledWith('srv-1', 'ch-voice');
+    expect(getVoiceRoomSnapshot).toHaveBeenCalledWith('srv-1', 'ch-voice', expect.any(String));
   });
 
   it('lets the same member act from inside the room', async () => {

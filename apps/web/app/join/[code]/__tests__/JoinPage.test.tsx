@@ -10,7 +10,7 @@ const SERVER = '11111111-1111-4111-8111-111111111111';
 
 type Call = { url: string; method: string; body: unknown };
 let calls: Call[] = [];
-let mine: { request: { status: 'pending' | 'rejected'; retryAfter: string | null } | null } = { request: null };
+let mine: { member?: boolean; request: { status: 'pending' | 'rejected'; retryAfter: string | null } | null } = { request: null };
 let redeem: () => Response = () => Response.json({}, { status: 500 });
 let cancel: () => Response = () => Response.json({ cancelled: true });
 
@@ -109,6 +109,16 @@ describe('/join/[code] under an approval policy', () => {
     renderPage();
     expect(await screen.findByText(/A moderator declined your request to join\. You can ask again after/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Ask to join' })).toBeNull();
+  });
+
+  it('a member gets the way in, not an invite to accept again', async () => {
+    stubFetch(false);
+    mine = { member: true, request: null };
+    renderPage();
+    const open = await screen.findByRole('link', { name: 'Open the community' });
+    expect(open.getAttribute('href')).toBe(`/lobby?server=${SERVER}`);
+    expect(screen.getByText('You are already a member of this server.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Accept invite' })).toBeNull();
   });
 
   it('a plain server keeps the plain accept button and sends no body', async () => {

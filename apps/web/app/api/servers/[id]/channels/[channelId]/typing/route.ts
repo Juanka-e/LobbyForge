@@ -106,7 +106,7 @@ async function handleGet(
 
 export const POST = withApiSecurity(handlePost, {
   allowedMethods: ['POST'],
-  rateLimit: { identifier: 'typing-post', config: { windowMs: 10_000, maxRequests: 30 } },
+  rateLimit: { identifier: 'typing-post', config: { windowMs: 10_000, maxRequests: 30 }, per: 'person' },
 });
 
 export const GET = withApiSecurity(handleGet, {

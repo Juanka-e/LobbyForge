@@ -123,7 +123,7 @@ describe('POST /api/auth/register', { timeout: 20_000 }, () => {
     getInviteMetadata.mockResolvedValue(null);
     const response = await post({ ...validBody, inviteCode: 'abcd2345efgh' });
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: 'Invite is unavailable.' });
+    expect(await response.json()).toEqual({ error: 'Invite is unavailable.', code: 'invite_invalid' });
     expect(hashPassword).not.toHaveBeenCalled();
   });
 

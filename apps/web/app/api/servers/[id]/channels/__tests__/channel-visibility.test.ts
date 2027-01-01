@@ -10,7 +10,6 @@ import { buildGuestSessionCookie, type GuestIdentity } from '@/lib/guest-session
  */
 
 const dbFns = {
-  createChannel: vi.fn(),
   getChannelById: vi.fn(),
   getServerById: vi.fn(),
   getUserPermissions: vi.fn(),
@@ -21,6 +20,8 @@ const dbFns = {
   listRolesBriefForServer: vi.fn(),
   setChannelRoleOverrides: vi.fn(),
   updateChannel: vi.fn(),
+  createChannel: vi.fn(),
+  deleteChannel: vi.fn(),
   logAction: vi.fn(),
   // Bot API v2 §1.1: restricting a channel re-checks bot grants on it.
   listBotChannelGrantsForChannel: vi.fn(),
@@ -104,6 +105,41 @@ describe('GET /api/servers/{id}/channels — visibility filtering', () => {
     );
     expect(res.status).toBe(200);
     expect(dbFns.listChannelsForServer).toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/servers/{id}/channels — visibleToRoleIds', () => {
+  const create = async (visibleToRoleIds: string[]) => {
+    const { POST } = await import('../route.js');
+    return POST(
+      new Request(`https://e.test/api/servers/${SERVER_ID}/channels`, {
+        method: 'POST',
+        headers: { cookie: cookie(OWNER) },
+        body: JSON.stringify({ name: 'officers', type: 'text', visibleToRoleIds }),
+      }),
+      { params: Promise.resolve({ id: SERVER_ID }) }
+    );
+  };
+  beforeEach(() => {
+    dbFns.getUserPermissions.mockResolvedValue(['administrator']);
+    dbFns.listRolesBriefForServer.mockResolvedValue([{ id: ROLE_ID, name: 'Officer', position: 1 }]);
+    dbFns.createChannel.mockResolvedValue({ id: CHANNEL_ID, serverId: SERVER_ID, name: 'officers', type: 'text', position: 3, pluginId: null, topic: null, createdAt: new Date() });
+  });
+
+  it('a private channel has its roles before anyone hears of it', async () => {
+    expect((await create([ROLE_ID])).status).toBe(201);
+    expect(dbFns.setChannelRoleOverrides).toHaveBeenCalledWith(expect.anything(), CHANNEL_ID, [ROLE_ID]);
+  });
+
+  it('a role of another server creates nothing', async () => {
+    expect((await create(['77777777-7777-4777-8777-777777777777'])).status).toBe(400);
+    expect(dbFns.createChannel).not.toHaveBeenCalled();
+  });
+
+  it('roles that could not be saved leave no open channel behind', async () => {
+    dbFns.setChannelRoleOverrides.mockRejectedValue(new Error('db'));
+    expect((await create([ROLE_ID])).status).toBe(500);
+    expect(dbFns.deleteChannel).toHaveBeenCalledWith(expect.anything(), CHANNEL_ID);
   });
 });
 

@@ -95,6 +95,18 @@ describe('private channels', () => {
     expect(rename()!.body).not.toHaveProperty('visibleToRoleIds');
   });
 
+  it('makes a private channel in one request, never open to everyone first', async () => {
+    page();
+    fireEvent.click(screen.getByRole('button', { name: 'Create channel' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText('Name'), { target: { value: 'officers' } });
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Moderator' }));
+    fireEvent.submit(within(dialog).getByLabelText('Name').closest('form')!);
+    await waitFor(() => expect(calls[0]).toMatchObject({ method: 'POST', body: { name: 'officers', visibleToRoleIds: ['r-mod'] } }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(calls.some((call) => call.method === 'PATCH')).toBe(false);
+  });
+
   it('sends the roles when they change', async () => {
     page();
     fireEvent.click(screen.getByRole('button', { name: 'Edit general' }));

@@ -24,8 +24,12 @@ describe('why signing in did not work', () => {
   it('tells how long to wait, and when the invite is the problem', () => {
     expect(signInRefusal(tr, 429, { retryAfter: 130 })).toBe(tr('auth.login.error.rateLimited', { minutes: 3 }));
     for (const refusal of [signUpRefusal, guestRefusal]) {
-      expect(refusal(tr, 403, { error: 'Invite is unavailable' })).toBe(tr('auth.login.error.invite'));
+      expect(refusal(tr, 403, { error: 'Invite is unavailable.', code: 'invite_invalid' })).toBe(tr('auth.login.error.invite'));
     }
     expect(signUpRefusal(tr, 403, { error: 'Registration is closed' })).toBe(tr('auth.login.error.registrationClosed'));
+    // Not "closed": there is something else to do about these.
+    expect(signUpRefusal(tr, 403, { code: 'approval_required' })).toBe(tr('auth.login.error.approvalRequired'));
+    expect(signUpRefusal(tr, 403, { code: 'local_accounts_disabled' })).toBe(tr('auth.login.error.localAccountsDisabled'));
+    expect(guestRefusal(tr, 403, { code: 'guest_disabled' })).toBe(tr('auth.login.error.guestDisabled'));
   });
 });

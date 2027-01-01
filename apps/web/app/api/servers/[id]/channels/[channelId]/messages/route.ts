@@ -335,5 +335,5 @@ export const GET = withApiSecurity(handleGet, {
 export const POST = withApiSecurity(handlePost, {
   allowedMethods: ['POST'],
   maxBodyBytes: MESSAGE_BODY_MAX_BYTES,
-  rateLimit: { identifier: 'messages-create', config: { windowMs: 60_000, maxRequests: 30 } },
+  rateLimit: { identifier: 'messages-create', config: { windowMs: 60_000, maxRequests: 30 }, per: 'person' },
 });

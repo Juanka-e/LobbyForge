@@ -174,7 +174,7 @@ async function handleGet(req: Request): Promise<NextResponse> {
 
 export const POST = withApiSecurity(handlePost, {
   allowedMethods: ['POST'],
-  rateLimit: { identifier: 'presence-update', config: { windowMs: 60_000, maxRequests: 60 } },
+  rateLimit: { identifier: 'presence-update', config: { windowMs: 60_000, maxRequests: 60 }, per: 'person' },
 });
 
 export const GET = withApiSecurity(handleGet, {

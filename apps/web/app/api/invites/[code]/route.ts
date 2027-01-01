@@ -57,5 +57,5 @@ async function handleGet(_req: Request, ctx: { params: Promise<{ code: string }>
 
 export const GET = withApiSecurity(handleGet, {
   allowedMethods: ['GET'],
-  rateLimit: { identifier: 'invite-metadata', config: { windowMs: 60_000, maxRequests: 10 } },
+  rateLimit: { identifier: 'invite-metadata', config: { windowMs: 60_000, maxRequests: 10 }, per: 'address' },
 });

@@ -36,5 +36,5 @@ async function handlePost(req: Request, ctx: { params: Promise<{ id: string; cha
 export const POST = withApiSecurity(handlePost, {
   allowedMethods: ['POST'],
   maxBodyBytes: 1024,
-  rateLimit: { identifier: 'channel-read', config: { windowMs: 60_000, maxRequests: 240 } },
+  rateLimit: { identifier: 'channel-read', config: { windowMs: 60_000, maxRequests: 240 }, per: 'person' },
 });

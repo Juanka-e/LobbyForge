@@ -97,6 +97,9 @@ export default function EmailCodeEntry({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    // React passes a submit on through a portal: the form this dialog was
+    // opened from (a new channel, a new bot) must not be sent with it.
+    event.stopPropagation();
     if (code.length !== CODE_LENGTH || busy || disabled) return;
     setBusy(true);
     setFeedback(null);

@@ -30,9 +30,9 @@ interface UsageRow {
  */
 async function loadUsage(): Promise<{ total: number; attachmentCount: number; rows: UsageRow[] }> {
   const db = getDb();
-  const [stored, [chat]] = await Promise.all([
-    getInstanceStoredImageBytes(db),
+  const [[chat], stored] = await Promise.all([
     db.select({ count: sql<number>`COUNT(*)::int` }).from(attachments),
+    getInstanceStoredImageBytes(db),
   ]);
   return {
     total: stored.totalBytes,

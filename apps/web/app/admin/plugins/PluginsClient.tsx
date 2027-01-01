@@ -177,15 +177,24 @@ export default function PluginsClient({
     }
   }
 
+  /** An old failure is not about the dialog opening now. */
+  function openDialog(open: () => void) {
+    setMessage(null);
+    open();
+  }
+  const dialogError = message?.tone === 'danger' ? message.text : null;
+
   async function createPack(name: string, language: string, description: string) {
     const ok = await call(
       { action: 'create-pack', name, language, description: description || undefined },
       t('admin.plugins.packCreated', { name })
     );
+    // A refused pack stays open with what was typed; the dialog shows why.
+    if (!ok) return;
     setCreatingPack(false);
     // V5-008: open the new pack (found by its name in the RELOADED list —
     // `packs` here would be a stale closure).
-    const created = ok?.find((p) => p.name === name);
+    const created = ok.find((p) => p.name === name);
     if (created) {
       setSelectedPackId(created.id);
       invalidateCards(created.id);
@@ -201,11 +210,11 @@ export default function PluginsClient({
       difficulty: draft.difficulty,
       category: draft.category.trim() || 'general',
     };
-    await call(
+    const ok = await call(
       card ? { action: 'update-card', cardId: card.id, ...fields } : { action: 'add-card', packId: selectedPack.id, ...fields },
       card ? t('admin.plugins.wordUpdated', { word }) : t('admin.plugins.wordAdded', { word, pack: selectedPack.name })
     );
-    setWordDialog(null);
+    if (ok) setWordDialog(null);
   }
 
   async function deleteCard(card: CardView) {
@@ -246,7 +255,7 @@ export default function PluginsClient({
         title={t('admin.plugins.title')}
         description={t('admin.plugins.intro')}
         actions={
-          <Button variant="primary" icon="add" onClick={() => setCreatingPack(true)}>
+          <Button variant="primary" icon="add" onClick={() => openDialog(() => setCreatingPack(true))}>
             {t('admin.plugins.newPack')}
           </Button>
         }
@@ -317,7 +326,7 @@ export default function PluginsClient({
                   <Button size="sm" variant="danger" icon="delete" onClick={() => setPendingDeletePack(selectedPack)} disabled={busy}>
                     {t('admin.plugins.deletePack')}
                   </Button>
-                  <Button size="sm" variant="primary" icon="add" onClick={() => setWordDialog({ card: null })} disabled={busy}>
+                  <Button size="sm" variant="primary" icon="add" onClick={() => openDialog(() => setWordDialog({ card: null }))} disabled={busy}>
                     {t('admin.plugins.addWord')}
                   </Button>
                 </>
@@ -363,7 +372,7 @@ export default function PluginsClient({
                           <IconButton
                             icon="edit"
                             label={t('admin.plugins.editWord', { word: card.word })}
-                            onClick={() => setWordDialog({ card })}
+                            onClick={() => openDialog(() => setWordDialog({ card }))}
                             disabled={busy}
                           />
                           <IconButton
@@ -384,9 +393,9 @@ export default function PluginsClient({
         </Section>
       ) : null}
 
-      {creatingPack ? <PackDialog busy={busy} onClose={() => setCreatingPack(false)} onCreate={createPack} /> : null}
+      {creatingPack ? <PackDialog busy={busy} error={dialogError} onClose={() => setCreatingPack(false)} onCreate={createPack} /> : null}
       {wordDialog ? (
-        <WordDialog card={wordDialog.card} busy={busy} onClose={() => setWordDialog(null)} onSave={(draft) => saveWord(wordDialog.card, draft)} />
+        <WordDialog card={wordDialog.card} busy={busy} error={dialogError} onClose={() => setWordDialog(null)} onSave={(draft) => saveWord(wordDialog.card, draft)} />
       ) : null}
       {pendingDeleteCard ? (
         <ConfirmDialog
@@ -416,10 +425,13 @@ export default function PluginsClient({
 
 function PackDialog({
   busy,
+  error,
   onClose,
   onCreate,
 }: {
   busy: boolean;
+  /** Why the last try was refused. */
+  error: string | null;
   onClose: () => void;
   onCreate: (name: string, language: string, description: string) => Promise<void>;
 }) {
@@ -472,6 +484,7 @@ function PackDialog({
         <Field label={t('admin.plugins.description')}>
           {(ids) => <TextArea {...ids} rows={2} value={description} onChange={(event) => setDescription(event.target.value)} maxLength={500} />}
         </Field>
+        {error ? <Notice tone="danger">{error}</Notice> : null}
       </form>
     </Modal>
   );
@@ -480,11 +493,14 @@ function PackDialog({
 function WordDialog({
   card,
   busy,
+  error,
   onClose,
   onSave,
 }: {
   card: CardView | null;
   busy: boolean;
+  /** Why the last try was refused. */
+  error: string | null;
   onClose: () => void;
   onSave: (draft: Draft) => Promise<void>;
 }) {
@@ -555,6 +571,7 @@ function WordDialog({
             {(ids) => <TextInput {...ids} value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value })} maxLength={60} />}
           </Field>
         </div>
+        {error ? <Notice tone="danger">{error}</Notice> : null}
       </form>
     </Modal>
   );

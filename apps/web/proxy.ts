@@ -174,6 +174,8 @@ export async function proxy(request: NextRequest) {
   // production hydration could break under strict CSP.
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-nonce', nonce);
+  // Always set, so a visitor's own header never gets through (lib/maintenance-guard.ts PATHNAME_HEADER).
+  requestHeaders.set('x-lf-pathname', rawUrl.pathname);
   requestHeaders.set('Content-Security-Policy', csp);
 
   const response = NextResponse.next({

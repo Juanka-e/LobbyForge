@@ -399,10 +399,10 @@ export const GET = withApiSecurity(handleGet, {
 export const PATCH = withApiSecurity(handlePatch, {
   allowedMethods: ['PATCH'],
   maxBodyBytes: MESSAGE_BODY_MAX_BYTES,
-  rateLimit: { identifier: 'messages-patch', config: { windowMs: 60_000, maxRequests: 30 } },
+  rateLimit: { identifier: 'messages-patch', config: { windowMs: 60_000, maxRequests: 30 }, per: 'person' },
 });
 
 export const DELETE = withApiSecurity(handleDelete, {
   allowedMethods: ['DELETE'],
-  rateLimit: { identifier: 'messages-delete', config: { windowMs: 60_000, maxRequests: 10 } },
+  rateLimit: { identifier: 'messages-delete', config: { windowMs: 60_000, maxRequests: 10 }, per: 'person' },
 });

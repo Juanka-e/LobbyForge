@@ -344,7 +344,7 @@
   "admin.updates.gateSignature": "Sürümün imzası doğrulanmış olmalı",
   "admin.updates.gatesHeading": "Buradan güncellemek için:",
   "admin.updates.historyUnavailable": "Son çalıştırmalar yüklenemedi.",
-  "admin.updates.maintenance.confirmBody": "Sen kapatana kadar yöneticiler dışında kimse giremez.",
+  "admin.updates.maintenance.confirmBody": "Sen kapatana kadar sahip dışında kimse giremez. Oturumun kapanırsa /login adresinden yeniden giriş yap.",
   "admin.updates.maintenance.confirmTitle": "Uygulama üyelere kapatılsın mı?",
   "admin.updates.maintenance.description": "Açıkken üyeler uygulama yerine bir bildirim görür. Yöneticiler girmeye devam eder.",
   "admin.updates.maintenance.failed": "Bakım modu değiştirilemedi. Tekrar dene.",

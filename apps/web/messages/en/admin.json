@@ -344,7 +344,7 @@
   "admin.updates.gateSignature": "The release needs a verified signature",
   "admin.updates.gatesHeading": "To update from here:",
   "admin.updates.historyUnavailable": "Recent runs could not be loaded.",
-  "admin.updates.maintenance.confirmBody": "Everyone but administrators is locked out until you turn it off.",
+  "admin.updates.maintenance.confirmBody": "Everyone but the owner is locked out until you turn it off. If you get signed out, sign in again at /login.",
   "admin.updates.maintenance.confirmTitle": "Close the app for members?",
   "admin.updates.maintenance.description": "While it is on, members see a notice instead of the app. Administrators can still get in.",
   "admin.updates.maintenance.failed": "Maintenance mode could not be changed. Try again.",

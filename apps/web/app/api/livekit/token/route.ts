@@ -290,5 +290,5 @@ async function voiceBlockResponse(serverId: string, channelId: string, userId: s
 export const POST = withApiSecurity(handler, {
   allowedMethods: ['POST'],
   // Token issuance is moderately expensive (HMAC + JWT serialization).
-  rateLimit: { identifier: 'livekit-token', config: { windowMs: 60_000, maxRequests: 30 } },
+  rateLimit: { identifier: 'livekit-token', config: { windowMs: 60_000, maxRequests: 30 }, per: 'person' },
 });

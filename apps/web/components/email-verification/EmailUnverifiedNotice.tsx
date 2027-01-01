@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
 import { useT } from '@/lib/i18n/client';
 import { isRestricted, RESTRICTED_ACTION_KEYS, type RestrictedAction } from './email-status';
@@ -26,6 +26,21 @@ export { handleEmailUnverified };
 export function useEmailRestriction({ enabled = true }: { enabled?: boolean } = {}) {
   const { status, loaded } = useEmailStatus({ enabled });
   return { restricted: isRestricted(status), status, loaded };
+}
+
+/**
+ * A restriction that also remembers a 403 `email_unverified` — and forgets
+ * it once the address is verified, so the control opens again by itself.
+ */
+export function useEmailLock(): { locked: boolean; refuse: () => void } {
+  const { restricted, status } = useEmailRestriction();
+  const [refused, setRefused] = useState(false);
+  const verified = status?.verified ?? false;
+  useEffect(() => {
+    if (verified) setRefused(false);
+  }, [verified]);
+  const refuse = useCallback(() => setRefused(true), []);
+  return { locked: restricted || refused, refuse };
 }
 
 /**

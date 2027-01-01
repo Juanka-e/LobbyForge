@@ -108,7 +108,10 @@ export default function LoginForm({
     ) {
       return;
     }
-    router.replace(nextPath as Route);
+    // Signing up with an invite has used it: back on its page there would be
+    // nothing left to accept, so go to the community it opened.
+    const joined = mode === 'register' && inviteCode.trim() ? (result.body as { serverId?: string }).serverId : undefined;
+    router.replace((joined ? `/lobby?server=${encodeURIComponent(joined)}` : nextPath) as Route);
     router.refresh();
   }
 

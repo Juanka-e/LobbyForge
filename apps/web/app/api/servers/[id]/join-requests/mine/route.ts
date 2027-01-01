@@ -4,6 +4,7 @@ import {
   cancelJoinRequest,
   getOpenJoinRequest,
   getServerById,
+  isServerMember,
   JOIN_REQUEST_NOTE_MAX_LENGTH,
   joinRequestRetryAfter,
   requestToJoinServer,
@@ -22,7 +23,7 @@ export const runtime = 'nodejs';
  * The caller's own join request to a server — no membership needed (the
  * caller is, by definition, not a member yet), and only ever their own row.
  *
- * GET: `{ request: null | { id, status: 'pending' | 'rejected', createdAt,
+ * GET: `{ member, request: null | { id, status: 'pending' | 'rejected', createdAt,
  * decidedAt, retryAfter } }` — the request that still decides what the join
  * page shows (pending, or a moderator's rejection in its cooldown). The
  * note and the moderator's identity are not echoed.
@@ -39,9 +40,14 @@ async function handleGet(req: Request, ctx: { params: Promise<{ id: string }> })
   if (!isUuid(serverId)) return serverNotFound();
   try {
     if (!(await getServerById(getDb(), serverId))) return serverNotFound();
-    const open = await getOpenJoinRequest(getDb(), serverId, session.session.uid);
+    const [open, member] = await Promise.all([
+      getOpenJoinRequest(getDb(), serverId, session.session.uid),
+      isServerMember(getDb(), session.session.uid, serverId),
+    ]);
     return NextResponse.json(
       {
+        // The join page sends a member straight on, whatever became of the invite.
+        member,
         request: open
           ? {
               id: open.id,

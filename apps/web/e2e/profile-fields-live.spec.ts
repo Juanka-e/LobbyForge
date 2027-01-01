@@ -301,7 +301,7 @@ test.describe('profile fields, mentions and live updates', () => {
     await expect(row).toBeVisible({ timeout: 10_000 });
     await expect(row.getByTestId('dm-unread-dot')).toBeVisible();
     await row.click();
-    await expect(ivy.page.getByText(`psst ${RUN}`)).toBeVisible();
+    await expect(ivy.page.getByText(`psst ${RUN}`, { exact: true })).toBeVisible();
     await expect(row.getByTestId('dm-unread-dot')).toHaveCount(0);
   });
 

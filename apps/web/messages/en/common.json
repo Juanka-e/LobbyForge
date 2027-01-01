@@ -5,6 +5,7 @@
   "common.copyCommand": "Copy command",
   "common.guest": "Guest",
   "common.loading": "Loading…",
+  "common.maintenance.adminSignIn": "Administrator sign-in",
   "common.maintenance.body": "LobbyForge is temporarily in maintenance mode.",
   "common.maintenance.startedAt": "Started {time} (UTC)",
   "common.maintenance.title": "Maintenance",

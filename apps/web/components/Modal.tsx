@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, IconButton } from '@/components/ui/Button';
 import { useT } from '@/lib/i18n/client';
@@ -29,6 +29,9 @@ const SIZE_CLASS: Record<ModalSize, string> = {
   lg: 'max-w-lg',
   xl: 'max-w-2xl',
 };
+
+/** The open dialogs, oldest first: Escape belongs to the last one only. */
+const openDialogs: symbol[] = [];
 
 /**
  * Every dialog's shell: title, scrolling body, buttons. Rendered into
@@ -75,16 +78,25 @@ export function Modal({
   }, [open]);
   useFocusTrap(panelRef, { active: open, initialFocus: firstControl });
 
+  const [dialogId] = useState(() => Symbol('dialog'));
+  useEffect(() => {
+    if (!open) return;
+    openDialogs.push(dialogId);
+    return () => {
+      openDialogs.splice(openDialogs.indexOf(dialogId), 1);
+    };
+  }, [open, dialogId]);
+
   useEffect(() => {
     if (!open || disableEscape) return;
     function onKey(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || openDialogs.at(-1) !== dialogId) return;
       event.preventDefault();
       onClose();
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, disableEscape, onClose]);
+  }, [open, disableEscape, onClose, dialogId]);
 
   if (!open || typeof document === 'undefined') return null;
 

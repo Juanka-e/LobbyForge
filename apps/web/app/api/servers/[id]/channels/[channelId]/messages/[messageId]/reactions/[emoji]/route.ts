@@ -142,7 +142,7 @@ async function handleGet(req: Request, ctx: RouteContext): Promise<NextResponse>
   }
 }
 
-const rateLimit = { identifier: 'message-reactions', config: { windowMs: 60_000, maxRequests: 90 } };
+const rateLimit = { identifier: 'message-reactions', config: { windowMs: 60_000, maxRequests: 90 }, per: 'person' } as const;
 
 export const PUT = withApiSecurity(handlePut, { allowedMethods: ['PUT'], maxBodyBytes: 1024, rateLimit });
 export const DELETE = withApiSecurity(handleDelete, { allowedMethods: ['DELETE'], maxBodyBytes: 1024, rateLimit });

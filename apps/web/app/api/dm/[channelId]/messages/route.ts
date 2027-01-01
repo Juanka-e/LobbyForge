@@ -205,5 +205,5 @@ export const POST = withApiSecurity(handlePost, {
   // The same cap as channel messages (lib/message-limits.ts): the old 8 KiB
   // refused a legitimate 4000-character message in a 3-byte script.
   maxBodyBytes: MESSAGE_BODY_MAX_BYTES,
-  rateLimit: { identifier: 'dm-messages-send', config: { windowMs: 60_000, maxRequests: 60 } },
+  rateLimit: { identifier: 'dm-messages-send', config: { windowMs: 60_000, maxRequests: 60 }, per: 'person' },
 });

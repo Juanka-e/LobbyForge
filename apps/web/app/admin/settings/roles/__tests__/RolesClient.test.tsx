@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { I18nProvider } from '@/lib/i18n/client';
 import { providerPropsFor } from '@/lib/i18n/catalogue';
-import RolesClient, { movedRolePosition, newRolePosition, type RoleView } from '../RolesClient';
+import RolesClient, { movedRolePosition, NEW_ROLE_POSITION, type RoleView } from '../RolesClient';
 
 const SERVER = '11111111-1111-4111-8111-111111111111';
 const role = (name: string, position: number, patch: Partial<RoleView> = {}): RoleView => ({
@@ -48,9 +48,10 @@ const page = () =>
   );
 
 describe('role order', () => {
-  it('puts a new role at the lowest free place, never above the admin role', () => {
-    expect(newRolePosition(ROLES)).toBe(3);
-    expect(newRolePosition([{ position: 0 }, { position: 100 }])).toBe(1);
+  it('puts a new role under every other, so it outranks nobody', () => {
+    const others = ROLES.filter((role) => role.name !== '@everyone').map((role) => role.position);
+    expect(NEW_ROLE_POSITION).toBeLessThanOrEqual(Math.min(...others));
+    expect(NEW_ROLE_POSITION).toBeGreaterThan(0);
   });
 
   it('moves past the neighbour, and never past @everyone', () => {

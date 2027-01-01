@@ -170,7 +170,6 @@
   "adminSettings.channels.updated": "{name} kaydedildi.",
   "adminSettings.channels.visibleTo": "Kimler görebilir",
   "adminSettings.channels.editTitle": "{name} kanalını düzenle",
-  "adminSettings.channels.createdNotPrivate": "Kanal oluşturuldu ama rollere sınırlanamadı: şu an herkes görüyor. Düzenleyip tekrar dene.",
   "adminSettings.channels.confirmDeleteAction": "Kanalı sil",
   "adminSettings.channels.confirmDeleteText": "İçindeki mesajlar da silinir. Bu işlem geri alınamaz.",
   "adminSettings.channels.confirmDeleteVoice": "İçindekilerin bağlantısı kesilir. Bu işlem geri alınamaz.",

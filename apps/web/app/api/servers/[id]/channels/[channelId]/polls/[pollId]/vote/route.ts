@@ -117,7 +117,7 @@ async function handleDelete(req: Request, ctx: RouteContext): Promise<NextRespon
   }
 }
 
-const rateLimit = { identifier: 'poll-vote', config: { windowMs: 60_000, maxRequests: 60 } };
+const rateLimit = { identifier: 'poll-vote', config: { windowMs: 60_000, maxRequests: 60 }, per: 'person' } as const;
 
 export const PUT = withApiSecurity(handlePut, { allowedMethods: ['PUT'], rateLimit });
 export const DELETE = withApiSecurity(handleDelete, { allowedMethods: ['DELETE'], rateLimit });

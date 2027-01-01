@@ -1,10 +1,10 @@
 import { Suspense, type ReactNode } from 'react';
 import type { Metadata } from 'next';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { Geist } from 'next/font/google';
 import { ADMIN_TOKEN_COOKIE, isInstanceAdminAllowed } from '@/lib/admin-auth';
 import { isOfficialDeployment } from '@/lib/deployment-mode';
-import { readMaintenanceSnapshot } from '@/lib/maintenance-guard';
+import { MAINTENANCE_SIGN_IN_PATH, PATHNAME_HEADER, readMaintenanceSnapshot } from '@/lib/maintenance-guard';
 import { GUEST_COOKIE_NAME } from '@lobbyforge/core';
 import { getEffectiveInstanceAccessSettings, getInstanceSetupStatus } from '@lobbyforge/db';
 import { getDb } from '@/lib/db';
@@ -57,7 +57,9 @@ export default async function RootLayout({ children, modal }: { children: ReactN
   const t = await getTranslator();
   const official = isOfficialDeployment();
   const themeClass = themeClassFor(cookieStore.get(THEME_COOKIE)?.value);
-  const content = maintenance?.maintenanceMode ? (
+  // The sign-in page stays open, or an administrator who signed out could not come back.
+  const signingIn = (await headers()).get(PATHNAME_HEADER) === MAINTENANCE_SIGN_IN_PATH;
+  const content = maintenance?.maintenanceMode && !signingIn ? (
     <section className="mx-auto grid min-h-[70dvh] w-full max-w-md content-center gap-3 px-5 py-10 text-center">
       <h1 className="text-balance text-xl font-semibold text-text-primary">{t('common.maintenance.title')}</h1>
       <p className="whitespace-pre-line text-pretty text-sm leading-6 text-text-secondary">
@@ -72,6 +74,12 @@ export default async function RootLayout({ children, modal }: { children: ReactN
           })}
         </p>
       ) : null}
+      {/* A full load: this layout decides what shows, and a client-side hop would keep it. */}
+      <p className="mt-2 text-[0.8125rem]">
+        <a href={MAINTENANCE_SIGN_IN_PATH} className="text-text-muted underline underline-offset-4 hover:text-text-primary">
+          {t('common.maintenance.adminSignIn')}
+        </a>
+      </p>
     </section>
   ) : (
     children

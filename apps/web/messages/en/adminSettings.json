@@ -170,7 +170,6 @@
   "adminSettings.channels.updated": "{name} was saved.",
   "adminSettings.channels.visibleTo": "Who can see it",
   "adminSettings.channels.editTitle": "Edit {name}",
-  "adminSettings.channels.createdNotPrivate": "The channel was created, but limiting it to roles failed: everyone can see it. Edit it to try again.",
   "adminSettings.channels.confirmDeleteAction": "Delete channel",
   "adminSettings.channels.confirmDeleteText": "Its messages go with it. This cannot be undone.",
   "adminSettings.channels.confirmDeleteVoice": "Anyone in it is disconnected. This cannot be undone.",

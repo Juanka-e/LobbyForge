@@ -298,6 +298,7 @@ export default function AppearanceSettingsPage() {
         <div aria-busy={languageBusy || undefined}>
           <RadioList
             label={t('settings.language.title')}
+            manual
             value={localeOptions.choice}
             disabled={languageBusy}
             onChange={(choice) => void pickLanguage(choice)}

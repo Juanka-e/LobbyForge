@@ -116,16 +116,11 @@ const ADMINISTRATOR = 'administrator';
 const COLORS = ['#7c8cff', '#4aa8ff', '#2fbf9b', '#57b560', '#e0a630', '#ec7f45', '#e5646e', '#d869b8', '#a07be6', '#8a97a8'] as const;
 
 /**
- * Where a new role goes: the lowest free place above @everyone, so it
- * outranks nobody by accident — and a moderator, who may only create roles
- * below their own, is not refused.
+ * Where a new role goes: right above @everyone, sharing the place if it is
+ * taken (the older role is listed first). So it outranks nobody by accident,
+ * and a moderator, who may only create roles below their own, is not refused.
  */
-export function newRolePosition(roles: readonly Pick<RoleView, 'position'>[]): number {
-  const taken = new Set(roles.map((role) => role.position));
-  let position = 1;
-  while (taken.has(position)) position += 1;
-  return position;
-}
+export const NEW_ROLE_POSITION = 1;
 
 /** The position that takes a role past its neighbour in the list (highest first), or null at an end. */
 export function movedRolePosition(sorted: readonly RoleView[], id: string, direction: -1 | 1): number | null {
@@ -190,7 +185,7 @@ export default function RolesClient({
       await send(
         'POST',
         base,
-        { ...rest, ...(color ? { color } : {}), name, position: newRolePosition(roles) },
+        { ...rest, ...(color ? { color } : {}), name, position: NEW_ROLE_POSITION },
         'adminSettings.roles.createFailed'
       );
     }

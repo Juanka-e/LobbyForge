@@ -179,9 +179,16 @@ export default function JoinClient({
         });
         if (!res.ok) return;
         const data = (await res.json()) as {
+          member?: boolean;
           request: { status: 'pending' | 'rejected'; retryAfter: string | null } | null;
         };
-        if (cancelled || !data.request) return;
+        if (cancelled) return;
+        if (data.member) {
+          setJoinedServerId(serverId);
+          setStatus({ kind: 'ok', message: t('auth.join.alreadyMember') });
+          return;
+        }
+        if (!data.request) return;
         setJoinRequest(
           data.request.status === 'pending'
             ? { status: 'pending' }
@@ -194,7 +201,7 @@ export default function JoinClient({
     return () => {
       cancelled = true;
     };
-  }, [serverId, signedInUid]);
+  }, [serverId, signedInUid, t]);
 
   const { submit: submitGuest } = guestGate;
   const createGuest = useCallback(async () => {
@@ -293,6 +300,8 @@ export default function JoinClient({
         // Expired, used up, revoked, banned, rate limited, session gone,
         // already a member, or a server error: each in words, no details.
         await showRedeemFailure(res.status, detail);
+        // The sign-in choices come back with the sentence that asks for them.
+        if (res.status === 401) setGuest(null);
         return;
       }
       const data = (await res.json()) as RedeemResponse;

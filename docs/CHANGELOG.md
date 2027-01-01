@@ -36,6 +36,7 @@ Visual rules and the chat API contract: docs/superpowers/specs/2027-01-01-lobby-
 
 - **A slow answer no longer puts an old round back.** A panel re-reading the session could overwrite a live change that arrived meanwhile: a player stayed on "waiting for the host" while the quiz ran. Answers carry the session's revision now, and the state only moves forward.
 - **A session that could not be read is tried again**, and the panel says so instead of offering to start another game.
+- Someone who has just joined the voice channel is no longer told to join it first: before refusing a move the server asks LiveKit again instead of trusting a list up to two seconds old.
 
 ### Settings, community settings and sign-in
 
@@ -48,6 +49,14 @@ Visual rules and the chat API contract: docs/superpowers/specs/2027-01-01-lobby-
 - **Doctor & Health warns** about low memory and a filling disk; the page said "Everything works" above "Less than 10% of RAM is free".
 - **The bandwidth alert counts the month.** `LOBBYFORGE_BANDWIDTH_ALERT_BYTES` was compared with the total since the start, so it went off once and for good. Now it is this month's traffic (UTC), one alert a month. The count starts at this update.
 - A self-hosted instance's download page no longer links to the official hub's Home and Communities.
+- Maintenance mode no longer locks out the administrator: instance admins keep using the site, and `/login` stays open so they can sign in again. Everyone else sees the maintenance page.
+- A new channel that only some roles may see is created that way in one request. Before, it was open to everyone until a second request closed it.
+- Dialogs: Escape closes only the one on top, a refused word pack or word stays open with what was typed and why, and a one-time token is not lost to a click beside the dialog.
+- Invites: a member who opens an invite gets the way into the community. Signing up with an invite goes straight there. Closed sign-ups, approval and guests being off each say so.
+- A new role starts below the others, so it outranks nobody until it is moved up.
+
+### Rate limits
+- Reading, chatting, reactions, typing, presence and joining voice are now counted per signed-in account. Before, everyone behind one connection (a household, a LAN party, or a whole install without `LOBBYFORGE_TRUSTED_PROXY`) shared one allowance, which could leave a game stuck on "Could not load the activity". Each address keeps a ceiling ten times as high. Signing in, invites and other writes still count by address.
 
 ### Upgrading
 

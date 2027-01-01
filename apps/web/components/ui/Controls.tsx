@@ -197,19 +197,25 @@ export function RadioMark({ selected }: { selected: boolean }) {
   );
 }
 
-/** One of a few options that each need a sentence. A radio group of rows. */
+/**
+ * One of a few options that each need a sentence. A radio group of rows.
+ * `manual`: the arrow keys only move, Space or Enter picks — for a choice
+ * that cannot be passed through on the way to another (it reloads the page).
+ */
 export function RadioList<T extends string>({
   label,
   value,
   options,
   onChange,
   disabled = false,
+  manual = false,
 }: {
   label: string;
   value: T | null;
   options: readonly Choice<T>[];
   onChange: (value: T) => void;
   disabled?: boolean;
+  manual?: boolean;
 }) {
   const group = useRef<HTMLDivElement | null>(null);
   const selectedIndex = options.findIndex((option) => option.value === value);
@@ -230,7 +236,7 @@ export function RadioList<T extends string>({
               const next = nextChoice(event, index, options.length);
               if (next === null) return;
               event.preventDefault();
-              onChange(options[next]!.value);
+              if (!manual) onChange(options[next]!.value);
               group.current?.querySelectorAll<HTMLButtonElement>('[role="radio"]')[next]?.focus();
             }}
             className={`flex w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60 ${

@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { Modal } from '@/components/Modal';
 
 
-/** The shared dialog with its buttons as `footer`; mark the button it opens on with `data-autofocus`. */
+/** The shared dialog for a secret shown once: a stray click beside it does not close it. Its buttons are `footer`; mark the button it opens on with `data-autofocus`. */
 export function Dialog({
   title,
   onClose,
@@ -17,7 +17,7 @@ export function Dialog({
   footer: ReactNode;
 }) {
   return (
-    <Modal open title={title} onClose={onClose} footer={footer} size="lg">
+    <Modal open title={title} onClose={onClose} footer={footer} size="lg" disableBackdropClose>
       <div className="text-pretty text-sm leading-6 text-text-secondary">{children}</div>
     </Modal>
   );

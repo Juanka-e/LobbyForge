@@ -58,7 +58,9 @@ export default function UpdateControls({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action, adminConfirmed: true, majorConfirmed: true, execute: action !== 'dry-run' }),
       });
-      setResult(response.ok ? ((await response.json()) as UpdateResponse) : { error: t('admin.updates.requestFailed') });
+      const body = (await response.json().catch(() => null)) as UpdateResponse | null;
+      // A refused run says what it was missing (`policy.failures`); its `error` is a developer's sentence.
+      setResult(response.ok && body ? body : { ...body, error: t('admin.updates.requestFailed') });
       router.refresh();
     } catch {
       setResult({ error: t('admin.updates.requestFailed') });

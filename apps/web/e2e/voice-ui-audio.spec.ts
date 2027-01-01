@@ -332,9 +332,10 @@ test.describe('voice through the real lobby UI', () => {
     await expect(input).toBeVisible();
     await input.fill(text);
     await input.press('Enter');
-    await expect(owner.getByText(text)).toBeVisible({ timeout: 10_000 });
+    await expect(owner.getByText(text, { exact: true })).toBeVisible({ timeout: 10_000 });
     // No reload on the guest side: delivery must come over the realtime channel.
-    await expect(guest.getByText(text)).toBeVisible({ timeout: 10_000 });
+    // Exact: the line that reads new messages to screen readers has the author's name too.
+    await expect(guest.getByText(text, { exact: true })).toBeVisible({ timeout: 10_000 });
   });
 
   /** A fresh invited guest context (optionally with a broken microphone). */

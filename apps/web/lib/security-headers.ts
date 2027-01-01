@@ -308,6 +308,49 @@ export function rateLimitKey(req: Request, identifier: string): string {
   return `${identifier}:${resolveClientAddress(req)}`;
 }
 
+/**
+ * Whose allowance a request uses up.
+ *  - `person`: the signed-in account, so friends behind one home connection
+ *    (or an install whose proxy header is not set) do not share one limit.
+ *    The address keeps a ceiling of its own, `ADDRESS_CEILING` times as high:
+ *    many accounts are no way around the limit.
+ *  - `address`: where the caller is what is being guarded against — guessing
+ *    codes, signing in.
+ * Reads count per person unless they say otherwise; writes opt in.
+ */
+export type RateLimitPer = 'person' | 'address';
+export const ADDRESS_CEILING = 10;
+
+interface RouteRateLimit {
+  identifier: string;
+  config: RateLimitConfig;
+  per?: RateLimitPer;
+}
+
+/** The account of a validly signed session, or null. */
+async function signedInUser(req: Request): Promise<string | null> {
+  const cookie = req.headers.get('cookie');
+  const secret = process.env.LOBBYFORGE_SESSION_SECRET;
+  if (!cookie?.includes(`${GUEST_COOKIE_NAME}=`) || !secret || secret.length < 32) return null;
+  const { readGuestSession } = await import('@/lib/guest-session');
+  return readGuestSession(cookie, secret)?.uid ?? null;
+}
+
+async function routeRateLimit(req: Request, limit: RouteRateLimit): Promise<RateLimitResult> {
+  const per = limit.per ?? (req.method === 'GET' || req.method === 'HEAD' ? 'person' : 'address');
+  const addressKey = rateLimitKey(req, limit.identifier);
+  const userId = per === 'person' ? await signedInUser(req) : null;
+  if (!userId) return distributedRateLimit(addressKey, limit.config);
+  const own = await distributedRateLimit(`${limit.identifier}:person:${userId}`, limit.config);
+  if (!own.allowed) return own;
+  // Its own key: signed-out callers must not eat into it, nor it into theirs.
+  const ceiling = await distributedRateLimit(`${addressKey}:ceiling`, {
+    ...limit.config,
+    maxRequests: limit.config.maxRequests * ADDRESS_CEILING,
+  });
+  return ceiling.allowed ? own : ceiling;
+}
+
 const REDIS_RATE_LIMIT_SCRIPT = `
 local count = redis.call('INCR', KEYS[1])
 if count == 1 then
@@ -385,7 +428,7 @@ export function withApiSecurity<TContext = unknown>(
   handler: (req: Request, ctx: TContext) => Promise<NextResponse> | NextResponse,
   options: {
     allowedMethods: string[];
-    rateLimit?: { identifier: string; config: RateLimitConfig };
+    rateLimit?: RouteRateLimit;
     maintenanceMode?: 'enforce' | 'bypass';
     sessionRevocation?: 'enforce' | 'bypass';
     maxBodyBytes?: number;
@@ -414,9 +457,10 @@ export function withApiSecurity<TContext = unknown>(
     }
 
     if (options.rateLimit) {
-      const result = await distributedRateLimit(
-        rateLimitKey(req, options.rateLimit.identifier),
-        options.rateLimit.config
+      // The sign-in routes skip the revocation check: no account to count by.
+      const result = await routeRateLimit(
+        req,
+        options.sessionRevocation === 'bypass' ? { ...options.rateLimit, per: 'address' } : options.rateLimit
       );
       const blocked = rateLimitResponse(result, options.rateLimit.identifier);
       if (blocked) return applySecurityHeaders(blocked);

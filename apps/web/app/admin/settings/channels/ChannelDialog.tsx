@@ -7,7 +7,7 @@ import { Notice } from '@/components/ui/Page';
 import { Modal, ModalCancelButton } from '@/components/Modal';
 import EmailUnverifiedNotice, {
   handleEmailUnverified,
-  useEmailRestriction,
+  useEmailLock,
 } from '@/components/email-verification/EmailUnverifiedNotice';
 import { useT } from '@/lib/i18n/client';
 import type { Translator } from '@/lib/i18n/core';
@@ -24,7 +24,7 @@ export interface ChannelView {
   pluginId: string | null;
   topic: string | null;
   createdAt: string;
-  /** The roles a private channel is for; empty for everyone. Absent in what the channels API answers. */
+  /** The roles a private channel is for; empty for everyone. The channels API tells managers only. */
   visibleToRoleIds?: string[];
 }
 
@@ -105,11 +105,11 @@ export function ChannelDialog({
   const [nameError, setNameError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // EMAIL.md §4.2: creating channels needs a verified email in `required` mode.
-  const emailLock = useEmailRestriction();
-  const [emailRefused, setEmailRefused] = useState(false);
-  const locked = !channel && (emailLock.restricted || emailRefused);
+  const emailLock = useEmailLock();
+  const locked = !channel && emailLock.locked;
 
   async function submit() {
+    if (busy || locked) return;
     const trimmed = name.trim();
     if (trimmed.length < 2) return setNameError(t('adminSettings.channels.nameTooShort'));
     setBusy(true);
@@ -133,14 +133,17 @@ export function ChannelDialog({
       const response = await fetch(base, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: trimmed, type, topic: topic.trim() || undefined }),
+        // In one request: a channel meant for some roles is never open to everyone first.
+        body: JSON.stringify({
+          name: trimmed,
+          type,
+          topic: topic.trim() || undefined,
+          ...(roleIds.length > 0 ? { visibleToRoleIds: roleIds } : {}),
+        }),
       });
       const data = (await response.json().catch(() => ({}))) as ApiChannelResponse;
-      if (handleEmailUnverified(response.status, data)) return setEmailRefused(true);
+      if (handleEmailUnverified(response.status, data)) return emailLock.refuse();
       if (!response.ok || !data.channel) throw new Error(adminRefusalText(t, data, t('adminSettings.channels.createFailed')));
-      if (roleIds.length > 0) {
-        await patchChannel(t, base, data.channel.id, { visibleToRoleIds: roleIds }, 'adminSettings.channels.createdNotPrivate');
-      }
       await onDone('adminSettings.channels.created', trimmed, { id: data.channel.id, visibleToRoleIds: roleIds });
     } catch (err) {
       setError((err as Error).message);

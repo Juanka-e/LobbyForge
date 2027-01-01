@@ -116,13 +116,27 @@ async function loadSnapshot(room: string): Promise<VoiceRoomSnapshot> {
   }
 }
 
-/** Who is in the activity's voice room right now (cached for 2 s per process). */
-export function getVoiceRoomSnapshot(serverId: string, channelId: string): Promise<VoiceRoomSnapshot> {
+/**
+ * Who is in the activity's voice room right now (cached for 2 s per process).
+ *
+ * `actorUserId`: the person about to be let in or refused. A cached answer
+ * without them may be from just before they joined (their client already
+ * shows "Voice Connected"), so LiveKit is asked again before anybody is told
+ * to join a room they are in.
+ */
+export async function getVoiceRoomSnapshot(
+  serverId: string,
+  channelId: string,
+  actorUserId?: string
+): Promise<VoiceRoomSnapshot> {
   const room = liveKitRoomName(serverId, channelId);
   const now = Date.now();
   const hit = snapshots.get(room);
-  if (hit && hit.expiresAt > now) return hit.value;
-  if (hit) snapshots.delete(room);
+  if (hit && hit.expiresAt > now) {
+    const cached = await hit.value;
+    if (!actorUserId || !cached.available || isInVoice(cached, actorUserId)) return cached;
+  }
+  if (hit && snapshots.get(room) === hit) snapshots.delete(room);
   while (snapshots.size >= SNAPSHOT_CACHE_MAX) {
     const oldest = snapshots.keys().next().value;
     if (oldest === undefined) break;
